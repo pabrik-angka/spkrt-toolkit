@@ -1,0 +1,64 @@
+# Architecture
+
+<!-- Diisi dan dijaga oleh Planner. Dibaca agent hanya jika task menyentuh struktur sistem. Jaga tetap ringkas. -->
+
+## Gambaran Umum
+
+SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub Pages. Aplikasi terdiri dari dua fitur utama: (1) **pencarian kode komoditas** dari master data yang diimpor dari Excel ke SQLite/DuckDB, dengan input berupa kata kunci teks atau hasil scan kamera; (2) **validasi konsistensi kuesioner** berdasarkan rule .json yang dapat diperbarui. Semua data (database master dan rule) diambil dari GitHub Pages saat pertama kali diakses, lalu disimpan di storage lokal perangkat (IndexedDB / Cache API) agar bisa dipakai offline.
+
+## Komponen
+
+| Komponen | Lokasi | Tanggung jawab |
+| --- | --- | --- |
+| Shell UI | `index.html` + `css/` | Layout utama, navigasi tab, wrapper PWA |
+| Halaman Pencarian | `pages/search/` | Input kata kunci, trigger scan kamera, tampil hasil kode komoditas + letak halaman kuesioner |
+| Scanner Kamera | `js/scanner.js` | Akses kamera via `getUserMedia`, decode teks/barcode (mis. pakai `Tesseract.js` atau `ZXing`) |
+| Halaman Validasi | `pages/validate/` | Muat rule .json, terima input data kuesioner, tampilkan rekomendasi pengecekan |
+| DB Engine | `js/db.js` | Wrapper SQLite (sql.js via CDN) atau DuckDB-WASM untuk query master komoditas |
+| Rule Engine | `js/rules.js` | Load, parse, dan evaluasi rule .json konsistensi antar-isian kuesioner |
+| Sync Manager | `js/sync.js` | Unduh DB master dan rule dari GitHub Pages, simpan ke IndexedDB / Cache API, cek versi |
+| Service Worker | `sw.js` | Cache shell + asset, offline fallback, intercept fetch untuk data lokal |
+| Data Master | `data/master-komoditas.sqlite` atau `.duckdb` | Database komoditas (di-generate dari Excel saat build awal, di-host di GitHub Pages) |
+| Rule JSON | `data/rules/` | File .json per jenis kuesioner berisi aturan konsistensi; dapat diperbarui mandiri tanpa rebuild |
+| Manifest PWA | `manifest.json` | Metadata installable app (nama, ikon, start_url, display: standalone) |
+
+## Alur Data
+
+```mermaid
+flowchart TD
+    A["User"] -->|"Ketik kata kunci"| B["Halaman Pencarian"]
+    A -->|"Scan kamera"| C["Scanner Kamera"]
+    C -->|"Teks hasil scan"| B
+    B -->|"Query"| D["DB Engine (SQLite/DuckDB-WASM)"]
+    D -->|"Hasil: kode + halaman kuesioner"| B
+
+    A -->|"Buka validasi"| E["Halaman Validasi"]
+    E -->|"Load rule"| F["Rule Engine (.json)"]
+    F -->|"Rekomendasi pengecekan"| E
+
+    G["GitHub Pages"] -->|"Unduh DB master"| H["Sync Manager"]
+    G -->|"Unduh rule .json"| H
+    H -->|"Simpan"| I["IndexedDB / Cache API"]
+    I -->|"Serve lokal"| D
+    I -->|"Serve lokal"| F
+
+    J["Service Worker"] -->|"Offline cache"| A
+```
+
+## Dependensi Eksternal
+
+| Dependensi | Sumber | Keterangan |
+| --- | --- | --- |
+| DaisyUI + Tailwind CSS | CDN (via `<link>`) | Komponen UI; Zero Build, tidak perlu PostCSS |
+| sql.js atau DuckDB-WASM | CDN / ES module | Query SQLite/DuckDB di browser tanpa server |
+| Tesseract.js atau ZXing-js | CDN / ES module | OCR atau barcode scan dari kamera |
+| GitHub Pages | `github.io` | Hosting static; sumber DB master dan rule .json |
+
+## Batasan Teknis
+
+1. **Zero Build** — tidak boleh ada bundler (Webpack, Vite, Rollup, dll.) atau compile step dalam workflow normal. Semua JS adalah ES module native.
+2. **Static only** — tidak ada backend server, tidak ada API endpoint buatan sendiri. Semua logika berjalan di browser.
+3. **Offline-first** — fitur pencarian dan validasi harus tetap berjalan setelah DB dan rule berhasil diunduh sekali.
+4. **Tidak ada secret di repo** — tidak ada API key, token, atau kredensial yang di-commit.
+5. **Data master hanya diperbarui oleh Planner** melalui proses konversi Excel → DB yang terdokumentasi di `decisions.md`; tidak diubah langsung di browser.
+6. **Rule .json harus backward-compatible** — perubahan rule tidak boleh membreak rule lama tanpa versi eksplisit.

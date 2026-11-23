@@ -1,0 +1,21 @@
+# Secret dan kredensial
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cookie
+
+# State sementara agent (handoff). .memory/ TETAP di-commit.
+.agents/inbox/
+
+# Sistem operasi dan editor
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# Log dan file sementara
+*.log
+*.tmp
+tmp/

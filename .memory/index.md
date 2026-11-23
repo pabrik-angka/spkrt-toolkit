@@ -1,0 +1,14 @@
+# Index Memory
+
+Satu baris per file di `.memory/` dan `.docs/`. HANYA deskripsi; jangan menyalin isi file. Maks ~40 baris, dan kelompokkan per folder jika lewat. Tanpa tanggal.
+
+Pemilik: Planner (role lain mengusulkan lewat `.agents/inbox/planner.md`). Setelah menambah atau menghapus file di `.memory/` atau `.docs/`, tambah atau hapus barisnya tepat sebelum marker INDEX_INSERT (komentar HTML di akhir tabel), pertahankan marker, lalu cocokkan dengan `list_tree`. Jangan pakai `write_file`.
+
+Cara pakai: baca tabel ini, lalu buka HANYA file yang kolom "Baca saat"-nya cocok dengan task. `.memory/tasks.md` dibaca tiap sesi lewat `START.md`. File `.docs/refs/<lib>.md` dibaca hanya jika disebut di handoff; Planner menambah satu baris per file saat membuatnya.
+
+| File | Isi | Baca saat |
+| --- | --- | --- |
+| `.memory/project.md` | nama, tujuan, stack, batasan project | butuh detail tujuan atau stack |
+| `.memory/architecture.md` | struktur sistem dan komponen | task menyentuh struktur sistem |
+| `.memory/decisions.md` | keputusan desain final beserta alasan | sebelum mengusulkan perubahan desain |
+<!-- INDEX_INSERT -->
