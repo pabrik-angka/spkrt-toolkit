@@ -9,5 +9,7 @@ Tanpa tanggal: agent tidak tahu tanggal dan akan mengarangnya. Waktu keputusan d
 
 ---
 | D-001 | Tidak memakai CapacitorJS; tetap Pure PWA + Zero Build | CapacitorJS membutuhkan build step native (Android Studio/Xcode) dan tidak bisa dipakai via CDN tanpa native wrapper. Akses kamera cukup via `getUserMedia` + ZXing-js/Barcode Detection API di Chrome Android. Deploy tetap di GitHub Pages sebagai static site. | — |
+| D-002 | Menggunakan SQLite (sql.js) + FTS5 untuk Database Client-Side | Data master (~41k baris hierarki/kualitas) murni pencarian/lookup, bukan analitik. Ukuran bundle sql.js ~1.5MB cocok untuk browser/PWA, mendukung FTS5 untuk fuzzy/full-text search, dan mudah disimpan di IndexedDB/Cache API. | — |
+| D-003 | Strategi Pemetaan Kode ke Halaman Menggunakan Script Parser Otomatis | Mapping manual 41k entri tidak realistis. Pemetaan hal_lk dan hal_s diekstrak secara otomatis dari PDF kuesioner (VPKRT27-LK dan VPKRT27-S) menggunakan script parser (Python), lalu digabungkan dengan master Excel menjadi file SQLite offline. | — |
 
 <!-- DECISIONS_INSERT -->

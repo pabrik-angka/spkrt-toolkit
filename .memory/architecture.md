@@ -14,13 +14,46 @@ SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub P
 | Halaman Pencarian | `pages/search/` | Input kata kunci, trigger scan kamera, tampil hasil kode komoditas + letak halaman kuesioner |
 | Scanner Kamera | `js/scanner.js` | Akses kamera via `getUserMedia`, decode teks/barcode (mis. pakai `Tesseract.js` atau `ZXing`) |
 | Halaman Validasi | `pages/validate/` | Muat rule .json, terima input data kuesioner, tampilkan rekomendasi pengecekan |
-| DB Engine | `js/db.js` | Wrapper SQLite (sql.js via CDN) atau DuckDB-WASM untuk query master komoditas |
+| DB Engine | `js/db.js` | Wrapper SQLite (sql.js via CDN) untuk query master komoditas |
 | Rule Engine | `js/rules.js` | Load, parse, dan evaluasi rule .json konsistensi antar-isian kuesioner |
 | Sync Manager | `js/sync.js` | Unduh DB master dan rule dari GitHub Pages, simpan ke IndexedDB / Cache API, cek versi |
 | Service Worker | `sw.js` | Cache shell + asset, offline fallback, intercept fetch untuk data lokal |
-| Data Master | `data/master-komoditas.sqlite` atau `.duckdb` | Database komoditas (di-generate dari Excel saat build awal, di-host di GitHub Pages) |
+| Data Master | `data/master-komoditas.sqlite` | Database komoditas SQLite (hasil ekstraksi PDF + konversi Excel, di-host di GitHub Pages) |
+| Pipeline Ekstraksi & Build | `tools/` / `scripts/` | Script offline (Python) untuk parse PDF kuesioner, memetakan nomor halaman, dan meng-generate SQLite |
 | Rule JSON | `data/rules/` | File .json per jenis kuesioner berisi aturan konsistensi; dapat diperbarui mandiri tanpa rebuild |
 | Manifest PWA | `manifest.json` | Metadata installable app (nama, ikon, start_url, display: standalone) |
+
+## Skema Database (SQLite)
+
+```sql
+-- Tabel utama komoditas & hierarki
+CREATE TABLE komoditas (
+  id          INTEGER PRIMARY KEY,
+  kode_k      TEXT NOT NULL,   -- Kode Kelompok
+  kode_sk     TEXT NOT NULL,   -- Kode Subkelompok
+  kode_kl     TEXT NOT NULL,   -- Kode Kelas
+  kode_kom    TEXT NOT NULL,   -- Kode Komoditas
+  nama        TEXT NOT NULL,   -- Nama Komoditas
+  level       TEXT NOT NULL,   -- KELOMPOK/SUBKELOMPOK/KELAS/KOMODITAS
+  hal_lk      INTEGER,         -- Halaman di VPKRT27-LK
+  hal_s       INTEGER          -- Halaman di VPKRT27-S
+);
+
+-- Tabel variasi kualitas (hanya untuk level KOMODITAS)
+CREATE TABLE kualitas (
+  id           INTEGER PRIMARY KEY,
+  komoditas_id INTEGER NOT NULL REFERENCES komoditas(id),
+  kode_kual    TEXT,
+  nama_kual    TEXT
+);
+
+-- Virtual table FTS5 untuk pencarian teks super cepat
+CREATE VIRTUAL TABLE komoditas_fts USING fts5(
+  nama,
+  content = komoditas,
+  content_rowid = id
+);
+```
 
 ## Alur Data
 

@@ -10,7 +10,7 @@
 - **Tujuan:** Aplikasi web PWA untuk pencarian kode komoditas (kata kunci / scan kamera) dan validasi konsistensi data kuesioner SPKRT 2027 berbasis rule .json, deploy di GitHub Pages dengan database & rule tersimpan lokal.
 - **Stack:** HTML + JS + CSS + DaisyUI + PWA + Zero Build (file aturan stack: tidak ada)
 - **Status saat ini (satu-satunya sumber status, maks 5 baris, hanya Planner yang mengubah):**
-  - Inisialisasi project selesai. Belum ada task aktif. Langkah berikutnya: Planner membuat rencana awal.
+  - Rencana tahap mapping kode-halaman dan database SQLite telah disusun (T-001 s/d T-004). Handoff T-001 (Recon PDF kuesioner) siap dikerjakan oleh Coder.
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
