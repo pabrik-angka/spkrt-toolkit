@@ -9,9 +9,9 @@ Tambah baris task baru tepat sebelum marker TASKS_INSERT (komentar HTML di akhir
 | ID | Task | Owner | Status | Handoff |
 | --- | --- | --- | --- | --- |
 | T-001 | Recon layout PDF kuesioner VPKRT27-LK & VPKRT27-S (analisis pola kode vs halaman) | Coder | done | - |
-| T-002 | Script parser otomatis ekstraksi pemetaan kode komoditas ke halaman kuesioner | Coder | todo | - |
-| T-003 | Script pipeline konversi Master Excel + Mapping JSON -> SQLite DB dengan FTS5 | Coder | todo | - |
-| T-004 | Verifikasi coverage dan integrity data master SQLite | Coder | todo | - |
+| T-002 | Script parser otomatis ekstraksi pemetaan kode komoditas ke halaman kuesioner | Coder | done | mapping_halaman.json tergenerate (3213 kode, D-006) |
+| T-003 | Script pipeline konversi Master Excel + Mapping JSON -> SQLite DB dengan FTS5 | Coder | in-progress | siap lanjut setelah audit mapping_halaman.json |
+| T-004 | Verifikasi coverage dan integrity data master SQLite | Coder | todo | menunggu pipeline T-003 |
 <!-- TASKS_INSERT -->
 
 ## Arsip
