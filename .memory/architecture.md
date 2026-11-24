@@ -4,7 +4,7 @@
 
 ## Gambaran Umum
 
-SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub Pages. Aplikasi terdiri dari dua fitur utama: (1) **pencarian kode komoditas** dari master data yang diimpor dari Excel ke SQLite/DuckDB, dengan input berupa kata kunci teks atau hasil scan kamera; (2) **validasi konsistensi kuesioner** berdasarkan rule .json yang dapat diperbarui. Semua data (database master dan rule) diambil dari GitHub Pages saat pertama kali diakses, lalu disimpan di storage lokal perangkat (IndexedDB / Cache API) agar bisa dipakai offline.
+SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub Pages. Aplikasi terdiri dari dua fitur utama: (1) **pencarian & drill-down kode komoditas** dari master data yang diimpor dari Excel ke SQLite, dengan input berupa kata kunci teks atau hasil scan kamera; (2) **validasi konsistensi kuesioner** berdasarkan rule .json yang dapat diperbarui. Data master disajikan dalam dua format: `hierarchy.json` (hierarki KELOMPOK/SUBKELOMPOK/KELAS, dimuat instan) dan `master-komoditas.sqlite` (data penuh + FTS5, dimuat lazy). Semua data diambil dari GitHub Pages saat pertama kali diakses, lalu disimpan di storage lokal perangkat (IndexedDB / Cache API / OPFS) agar bisa dipakai offline.
 
 ## Komponen
 
@@ -14,11 +14,12 @@ SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub P
 | Halaman Pencarian | `pages/search/` | Input kata kunci, trigger scan kamera, tampil hasil kode komoditas + letak halaman kuesioner |
 | Scanner Kamera | `js/scanner.js` | Akses kamera via `getUserMedia`, decode teks/barcode (mis. pakai `Tesseract.js` atau `ZXing`) |
 | Halaman Validasi | `pages/validate/` | Muat rule .json, terima input data kuesioner, tampilkan rekomendasi pengecekan |
-| DB Engine | `js/db.js` | Wrapper SQLite (sql.js via CDN) untuk query master komoditas |
+| DB Engine | `js/db.js` | Wrapper `@sqlite.org/sqlite-wasm` (CDN/ESM) untuk query master komoditas via OPFS atau in-memory |
 | Rule Engine | `js/rules.js` | Load, parse, dan evaluasi rule .json konsistensi antar-isian kuesioner |
 | Sync Manager | `js/sync.js` | Unduh DB master dan rule dari GitHub Pages, simpan ke IndexedDB / Cache API, cek versi |
 | Service Worker | `sw.js` | Cache shell + asset, offline fallback, intercept fetch untuk data lokal |
 | Data Master | `data/master-komoditas.sqlite` | Database komoditas SQLite (hasil ekstraksi PDF + konversi Excel, di-host di GitHub Pages) |
+| Hierarki Cache | `data/hierarchy.json` | Snapshot level KELOMPOK/SUBKELOMPOK/KELAS saja (~50–200 KB); dimuat instan saat app buka untuk drill-down awal sebelum SQLite siap |
 | Pipeline Ekstraksi & Build | `tools/` / `scripts/` | Script offline (Python) untuk parse PDF kuesioner, memetakan nomor halaman, dan meng-generate SQLite |
 | Rule JSON | `data/rules/` | File .json per jenis kuesioner berisi aturan konsistensi; dapat diperbarui mandiri tanpa rebuild |
 | Manifest PWA | `manifest.json` | Metadata installable app (nama, ikon, start_url, display: standalone) |
@@ -47,9 +48,16 @@ CREATE TABLE kualitas (
   nama_kual    TEXT
 );
 
--- Virtual table FTS5 untuk pencarian teks super cepat
+-- Index untuk drill-down query bertingkat
+CREATE INDEX idx_level_k  ON komoditas(level, kode_k);
+CREATE INDEX idx_level_sk ON komoditas(level, kode_k, kode_sk);
+CREATE INDEX idx_level_kl ON komoditas(level, kode_k, kode_sk, kode_kl);
+
+-- Virtual table FTS5 untuk pencarian teks cepat (nama + kode)
+-- Gunakan tokenize="trigram" jika sqlite-wasm menyertakan SQLite 3.44+
 CREATE VIRTUAL TABLE komoditas_fts USING fts5(
   nama,
+  kode_kom,
   content = komoditas,
   content_rowid = id
 );
@@ -59,20 +67,26 @@ CREATE VIRTUAL TABLE komoditas_fts USING fts5(
 
 ```mermaid
 flowchart TD
-    A["User"] -->|"Ketik kata kunci"| B["Halaman Pencarian"]
+    A["User"] -->|"Buka app"| N["Drill-down View"]
+    N -->|"Load instan"| HJ["hierarchy.json (KELOMPOK/SK/KELAS)"]
+    HJ -->|"Render hierarki"| N
+    N -->|"Drill ke KOMODITAS"| D["DB Engine (sqlite-wasm)"]
+
+    A -->|"Ketik kata kunci"| B["Halaman Pencarian"]
     A -->|"Scan kamera"| C["Scanner Kamera"]
     C -->|"Teks hasil scan"| B
-    B -->|"Query"| D["DB Engine (SQLite/DuckDB-WASM)"]
+    B -->|"Query FTS5 / filter hierarki"| D
     D -->|"Hasil: kode + halaman kuesioner"| B
 
     A -->|"Buka validasi"| E["Halaman Validasi"]
     E -->|"Load rule"| F["Rule Engine (.json)"]
     F -->|"Rekomendasi pengecekan"| E
 
-    G["GitHub Pages"] -->|"Unduh DB master"| H["Sync Manager"]
+    G["GitHub Pages"] -->|"Unduh DB master + hierarchy.json"| H["Sync Manager"]
     G -->|"Unduh rule .json"| H
     H -->|"Simpan"| I["IndexedDB / Cache API"]
     I -->|"Serve lokal"| D
+    I -->|"Serve lokal"| HJ
     I -->|"Serve lokal"| F
 
     J["Service Worker"] -->|"Offline cache"| A
@@ -83,7 +97,7 @@ flowchart TD
 | Dependensi | Sumber | Keterangan |
 | --- | --- | --- |
 | DaisyUI + Tailwind CSS | CDN (via `<link>`) | Komponen UI; Zero Build, tidak perlu PostCSS |
-| sql.js atau DuckDB-WASM | CDN / ES module | Query SQLite/DuckDB di browser tanpa server |
+| `@sqlite.org/sqlite-wasm` | CDN / ES module (official SQLite WASM build) | Query SQLite di browser tanpa server; mendukung OPFS untuk persistent storage |
 | Tesseract.js atau ZXing-js | CDN / ES module | OCR atau barcode scan dari kamera |
 | GitHub Pages | `github.io` | Hosting static; sumber DB master dan rule .json |
 
