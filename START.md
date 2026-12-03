@@ -6,7 +6,7 @@
 
 ## Project (ISI SAAT INISIALISASI)
 
-- **Nama:** SPKRT R&D
+- **Nama:** SPKRT Toolkit
 - **Tujuan:** Aplikasi web PWA untuk pencarian kode komoditas (kata kunci / scan kamera) dan validasi konsistensi data kuesioner SPKRT 2027 berbasis rule .json, deploy di GitHub Pages dengan database & rule tersimpan lokal.
 - **Stack:** HTML + JS + CSS + DaisyUI + PWA + Zero Build (file aturan stack: tidak ada)
 - **Status saat ini (satu-satunya sumber status, maks 5 baris, hanya Planner yang mengubah):**

@@ -27,20 +27,27 @@ SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub P
 ## Skema Database (SQLite)
 
 ```sql
--- Tabel utama komoditas & hierarki
+-- Tabel utama: 1 baris per kode unik (12 KELOMPOK + 46 SUBKELOMPOK + 131 KELAS + 3.213 KOMODITAS)
 CREATE TABLE komoditas (
   id          INTEGER PRIMARY KEY,
-  kode_k      TEXT NOT NULL,   -- Kode Kelompok
-  kode_sk     TEXT NOT NULL,   -- Kode Subkelompok
-  kode_kl     TEXT NOT NULL,   -- Kode Kelas
-  kode_kom    TEXT NOT NULL,   -- Kode Komoditas
+  kode_k      TEXT NOT NULL,   -- Kode Kelompok (2 digit)
+  kode_sk     TEXT NOT NULL,   -- Kode Subkelompok kumulatif (3 digit)
+  kode_kl     TEXT NOT NULL,   -- Kode Kelas kumulatif (4 digit)
+  kode_kom    TEXT NOT NULL UNIQUE, -- Kode 7 digit (KK+S+C+KKK); hierarki dipadatkan nol: KELOMPOK KK00000, SUBKELOMPOK KKS0000, KELAS KKSC000
   nama        TEXT NOT NULL,   -- Nama Komoditas
   level       TEXT NOT NULL,   -- KELOMPOK/SUBKELOMPOK/KELAS/KOMODITAS
-  hal_lk      INTEGER,         -- Halaman di VPKRT27-LK
-  hal_s       INTEGER          -- Halaman di VPKRT27-S
+  hal_lk_min  INTEGER,         -- Halaman VPKRT27-LK (awal)
+  hal_lk_max  INTEGER,         -- Halaman VPKRT27-LK (akhir; sama dengan min jika 1 halaman)
+  method_lk   TEXT,            -- exact / fallback_kelas / none / derived (baris hierarki)
+  hal_s_min   INTEGER,         -- Halaman VPKRT27-S (awal)
+  hal_s_max   INTEGER,         -- Halaman VPKRT27-S (akhir)
+  method_s    TEXT             -- exact / fallback_kelas / none / derived (baris hierarki)
 );
+-- Halaman kosong ([] di mapping_halaman.json) disimpan NULL dengan method = none (bukan 0). Pada fallback_kelas, min/max adalah batas rentang kelas, bukan dua halaman pasti.
+-- Baris KELOMPOK/SUBKELOMPOK/KELAS: method = derived. KELAS: rentang dari anak ber-method exact saja; jika tidak ada, dari semua anak yang punya halaman. SUBKELOMPOK/KELOMPOK: dari rentang anak hierarkinya. Rentang kasar, UI menampilkannya sebagai rentang.
+-- PRAGMA user_version = 1.
 
--- Tabel variasi kualitas (hanya untuk level KOMODITAS)
+-- Tabel variasi kualitas: 1 baris per baris Excel level KOMODITAS (40.998 baris)
 CREATE TABLE kualitas (
   id           INTEGER PRIMARY KEY,
   komoditas_id INTEGER NOT NULL REFERENCES komoditas(id),
@@ -48,18 +55,40 @@ CREATE TABLE kualitas (
   nama_kual    TEXT
 );
 
+CREATE INDEX idx_kual_komoditas ON kualitas(komoditas_id);
+
+-- Query < 3 karakter (mis. kualitas "77") memakai LIKE 'q%', bukan FTS (trigram butuh >= 3 karakter)
+CREATE INDEX idx_kual_nama ON kualitas(nama_kual COLLATE NOCASE);
+
+-- Versi data & skema (juga PRAGMA user_version = versi skema)
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+-- Isi: schema_version, excel_filename, excel_sha256, mapping_sha256, build_utc, jumlah baris per tabel.
+-- Sync Manager membandingkan excel_sha256 untuk menentukan versi data.
+
 -- Index untuk drill-down query bertingkat
 CREATE INDEX idx_level_k  ON komoditas(level, kode_k);
 CREATE INDEX idx_level_sk ON komoditas(level, kode_k, kode_sk);
 CREATE INDEX idx_level_kl ON komoditas(level, kode_k, kode_sk, kode_kl);
 
--- Virtual table FTS5 untuk pencarian teks cepat (nama + kode)
--- Gunakan tokenize="trigram" jika sqlite-wasm menyertakan SQLite 3.44+
+-- Virtual table FTS5 (content table). Tokenizer trigram ditetapkan eksplisit (D-008), tanpa fallback;
+-- build gagal jika trigram tidak didukung (tersedia sejak SQLite 3.34).
 CREATE VIRTUAL TABLE komoditas_fts USING fts5(
   nama,
   kode_kom,
   content = komoditas,
-  content_rowid = id
+  content_rowid = id,
+  tokenize = 'trigram'
+);
+
+-- FTS5 untuk merek/varian kualitas (mis. "118 SUPER")
+CREATE VIRTUAL TABLE kualitas_fts USING fts5(
+  nama_kual,
+  content = kualitas,
+  content_rowid = id,
+  tokenize = 'trigram'
 );
 ```
 
