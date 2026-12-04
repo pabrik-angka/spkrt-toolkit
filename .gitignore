@@ -8,6 +8,7 @@
 
 # State sementara agent (handoff). .memory/ TETAP di-commit.
 .agents/inbox/
+.agents/skills/
 
 # Sistem operasi dan editor
 .DS_Store

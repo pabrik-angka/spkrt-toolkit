@@ -8,21 +8,57 @@ SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub P
 
 ## Komponen
 
-| Komponen | Lokasi | Tanggung jawab |
-| --- | --- | --- |
-| Shell UI | `index.html` + `css/` | Layout utama, navigasi tab, wrapper PWA |
-| Halaman Pencarian | `pages/search/` | Input kata kunci, trigger scan kamera, tampil hasil kode komoditas + letak halaman kuesioner |
-| Scanner Kamera | `js/scanner.js` | Akses kamera via `getUserMedia`, decode teks/barcode (mis. pakai `Tesseract.js` atau `ZXing`) |
-| Halaman Validasi | `pages/validate/` | Muat rule .json, terima input data kuesioner, tampilkan rekomendasi pengecekan |
-| DB Engine | `js/db.js` | Wrapper `@sqlite.org/sqlite-wasm` (CDN/ESM) untuk query master komoditas via OPFS atau in-memory |
-| Rule Engine | `js/rules.js` | Load, parse, dan evaluasi rule .json konsistensi antar-isian kuesioner |
-| Sync Manager | `js/sync.js` | Unduh DB master dan rule dari GitHub Pages, simpan ke IndexedDB / Cache API, cek versi |
-| Service Worker | `sw.js` | Cache shell + asset, offline fallback, intercept fetch untuk data lokal |
-| Data Master | `data/master-komoditas.sqlite` | Database komoditas SQLite (hasil ekstraksi PDF + konversi Excel, di-host di GitHub Pages) |
-| Hierarki Cache | `data/hierarchy.json` | Snapshot level KELOMPOK/SUBKELOMPOK/KELAS saja (~50–200 KB); dimuat instan saat app buka untuk drill-down awal sebelum SQLite siap |
-| Pipeline Ekstraksi & Build | `tools/` / `scripts/` | Script offline (Python) untuk parse PDF kuesioner, memetakan nomor halaman, dan meng-generate SQLite |
-| Rule JSON | `data/rules/` | File .json per jenis kuesioner berisi aturan konsistensi; dapat diperbarui mandiri tanpa rebuild |
-| Manifest PWA | `manifest.json` | Metadata installable app (nama, ikon, start_url, display: standalone) |
+| Komponen                   | Lokasi                                                     | Tanggung jawab                                                                                                                              |
+| -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shell UI                   | `index.html`, `css/app.css`, `js/app.js`                   | Layout utama, navigasi tab, bootstrap aplikasi, wrapper PWA                                                                                 |
+| Halaman Pencarian          | `pages/search/` (`search.js`, `format.js`, `drilldown.js`) | Layar Search-first (Opsi A): input kata kunci + drill-down kategori, hasil tergabung komoditas/kualitas, modal variasi kualitas, salin kode |
+| Scanner Kamera             | `js/scanner.js`                                            | Akses kamera via `getUserMedia`, decode teks/barcode (fase berikut; placeholder non-aktif di Jalur A)                                       |
+| Halaman Validasi           | `pages/validate/`                                          | Muat rule .json, terima input data kuesioner, tampilkan rekomendasi pengecekan (Jalur B)                                                    |
+| DB Engine                  | `js/db.js`, `js/db-worker.js`, `js/db-queries.js`          | Query builder + Web Worker `@sqlite.org/sqlite-wasm` (`opfs-sahpool` tanpa COOP/COEP + fallback `sqlite3_deserialize`)                      |
+| Rule Engine                | `js/rules.js`                                              | Load, parse, dan evaluasi rule .json konsistensi antar-isian kuesioner (Jalur B)                                                            |
+| Sync Manager               | `js/sync.js`                                               | Unduh `hierarchy.json` & DB master dari GitHub Pages, cek `excel_sha256`, fallback offline via Cache API                                    |
+| Service Worker             | `sw.js`                                                    | Cache app shell, aset CDN ter-pin (`sqlite3.mjs`/`sqlite3.wasm`/DaisyUI), offline fallback                                                  |
+| Data Master                | `data/master-komoditas.sqlite`                             | Database komoditas SQLite (hasil ekstraksi PDF + konversi Excel, di-host di GitHub Pages)                                                   |
+| Hierarki Cache             | `data/hierarchy.json`                                      | Snapshot level KELOMPOK/SUBKELOMPOK/KELAS saja (~76,6 KB); dimuat instan saat app buka untuk drill-down awal sebelum SQLite siap            |
+| Pipeline Ekstraksi & Build | `tools/`                                                   | Script offline (Python) untuk parse PDF kuesioner, generate SQLite, dan audit data master                                                   |
+| Rule JSON                  | `data/rules/`                                              | File .json per jenis kuesioner berisi aturan konsistensi; dapat diperbarui mandiri tanpa rebuild (Jalur B)                                  |
+| Manifest PWA & Aset        | `manifest.json`, `assets/icon.svg`                         | Metadata installable app (`start_url: "./"`, `display: "standalone"`)                                                                       |
+
+## Struktur Folder
+
+```text
+spkrt-toolkit/
+├── index.html              # Shell UI PWA (DaisyUI 5 + Tailwind 4 CDN)
+├── manifest.json           # Manifest PWA (path relatif ./)
+├── sw.js                   # Service Worker (cache shell + CDN ter-pin + data)
+├── assets/
+│   └── icon.svg            # Ikon PWA
+├── css/
+│   └── app.css             # Styling tambahan di atas DaisyUI
+├── js/
+│   ├── app.js              # Bootstrap aplikasi, tab, registrasi SW
+│   ├── db-queries.js       # Pure SQL builder & FTS5 escaping
+│   ├── db-worker.js        # Web Worker @sqlite.org/sqlite-wasm (opfs-sahpool / fallback memory)
+│   ├── db.js               # Promise RPC client ke db-worker
+│   ├── sync.js             # Sync Manager (cek excel_sha256, progress, Cache API)
+│   ├── scanner.js          # [fase lanjut] Scanner kamera OCR/barcode
+│   └── rules.js            # [Jalur B] Rule engine validasi
+├── pages/
+│   ├── search/
+│   │   ├── format.js       # Formatter badge halaman (exact/fallback_kelas/derived/none)
+│   │   ├── drilldown.js    # Navigator tree hierarchy.json
+│   │   └── search.js       # Controller & UI Search-first + modal kualitas
+│   └── validate/           # [Jalur B] UI validasi konsistensi
+├── data/
+│   ├── hierarchy.json
+│   ├── mapping_halaman.json
+│   ├── master-komoditas.sqlite
+│   └── rules/              # [Jalur B]
+├── tools/                  # Script Python pipeline & audit master
+├── tests/                  # Unit test Python (test_*.py) & JS native node --test (test_*.test.js)
+├── docs/superpowers/plans/ # Rencana implementasi
+└── doc/                    # Sumber PDF/Excel & laporan audit (read-only bagi app)
+```
 
 ## Skema Database (SQLite)
 
@@ -123,12 +159,12 @@ flowchart TD
 
 ## Dependensi Eksternal
 
-| Dependensi | Sumber | Keterangan |
-| --- | --- | --- |
-| DaisyUI + Tailwind CSS | CDN (via `<link>`) | Komponen UI; Zero Build, tidak perlu PostCSS |
-| `@sqlite.org/sqlite-wasm` | CDN / ES module (official SQLite WASM build) | Query SQLite di browser tanpa server; mendukung OPFS untuk persistent storage |
-| Tesseract.js atau ZXing-js | CDN / ES module | OCR atau barcode scan dari kamera |
-| GitHub Pages | `github.io` | Hosting static; sumber DB master dan rule .json |
+| Dependensi                 | Sumber                                                     | Keterangan                                                                                         |
+| -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| DaisyUI 5 + Tailwind CSS 4 | CDN (`daisyui@5` + `@tailwindcss/browser@4`)               | Komponen UI sesuai `.agents/skills/daisyui/`; Zero Build                                           |
+| `@sqlite.org/sqlite-wasm`  | CDN ESM (`@3.46.1-build4`, `sqlite3.mjs` + `sqlite3.wasm`) | Query SQLite di browser; memakai `opfs-sahpool` (tanpa COOP/COEP) + fallback `sqlite3_deserialize` |
+| Tesseract.js atau ZXing-js | CDN / ES module                                            | OCR atau barcode scan dari kamera                                                                  |
+| GitHub Pages               | `github.io`                                                | Hosting static; sumber DB master dan rule .json                                                    |
 
 ## Batasan Teknis
 
