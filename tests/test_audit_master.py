@@ -3,6 +3,7 @@
 Fixture DB dibuat langsung di sini agar tidak bergantung pada build_sqlite.
 """
 
+import copy
 import hashlib
 import json
 import sqlite3
@@ -100,6 +101,24 @@ class Fixture:
         conn.commit()
         conn.close()
 
+    @staticmethod
+    def _edit_json(path, fn):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        fn(data)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def edit_hierarchy(self, fn):
+        self._edit_json(self.hierarchy, fn)
+
+    def edit_mapping(self, fn):
+        self._edit_json(self.mapping, fn)
+
+    def add_excel_row(self, values):
+        wb = openpyxl.load_workbook(self.excel)
+        wb["Lengkap"].append(values)
+        wb.save(self.excel)
+        wb.close()
+
     def run(self, **kwargs):
         return run(self.excel, self.mapping, self.db, self.hierarchy, self.report, **kwargs)
 
@@ -165,6 +184,58 @@ class TestAuditMaster(unittest.TestCase):
         failures, _ = check_search(conn)
         conn.rollback()
         self.assertTrue(failures)
+
+    def test_hierarchy_field_mismatch_fails(self):
+        self.fx.edit_hierarchy(lambda t: t["items"][0].update(nama="SALAH"))
+        failures = self.fx.run()["failures"]
+        self.assertTrue(any(f.startswith("hierarchy.json 1100000.nama") for f in failures))
+
+    def test_hierarchy_missing_node_fails(self):
+        self.fx.edit_hierarchy(lambda t: t["items"][0].update(children=[]))
+        failures = self.fx.run()["failures"]
+        self.assertIn("hierarchy.json: 1190000 hilang", failures)
+        self.assertIn("hierarchy.json: 1191000 hilang", failures)
+
+    def test_hierarchy_duplicate_node_fails(self):
+        self.fx.edit_hierarchy(lambda t: t["items"].append(copy.deepcopy(t["items"][0])))
+        failures = self.fx.run()["failures"]
+        self.assertIn("hierarchy.json: 1100000 ganda", failures)
+
+    def test_hierarchy_excel_hash_mismatch_fails(self):
+        self.fx.edit_hierarchy(lambda t: t.update(excel_sha256="0" * 64))
+        failures = self.fx.run()["failures"]
+        self.assertIn("hierarchy.json: excel_sha256 tidak cocok", failures)
+
+    def test_meta_mismatch_fails(self):
+        self.fx.sql("UPDATE meta SET value = '999' WHERE key IN ('count_komoditas', 'mapping_sha256')")
+        failures = self.fx.run()["failures"]
+        self.assertTrue(any(f.startswith("meta.count_komoditas") for f in failures))
+        self.assertTrue(any(f.startswith("meta.mapping_sha256") for f in failures))
+
+    def test_fts_integrity_failure_is_reported(self):
+        self.fx.sql("INSERT INTO kualitas_fts(kualitas_fts) VALUES('delete-all')")
+        failures = self.fx.run()["failures"]
+        self.assertTrue(any(f.startswith("FTS integrity-check kualitas_fts") for f in failures))
+
+    def test_foreign_key_violation_is_reported(self):
+        self.fx.sql("INSERT INTO kualitas VALUES (3, 999, '03', 'YATIM')")
+        failures = self.fx.run()["failures"]
+        self.assertTrue(any(f.startswith("foreign_key_check") for f in failures))
+
+    def test_duplicate_hierarchy_code_in_excel_fails(self):
+        self.fx.add_excel_row([None, 11, 9, 1, 0, "KLS2", None, None, "KELAS"])
+        failures = self.fx.run()["failures"]
+        self.assertTrue(any(f.startswith("kode hierarki ganda") for f in failures))
+
+    def test_mapping_code_missing_in_db_fails(self):
+        self.fx.edit_mapping(lambda m: m.update({"9999999": dict(m["1191031"])}))
+        failures = self.fx.run()["failures"]
+        self.assertIn("kode 9999999 hanya ada di mapping", failures)
+
+    def test_old_schema_without_meta_aborts(self):
+        self.fx.sql("DROP TABLE meta")
+        with self.assertRaises(sqlite3.Error):
+            self.fx.run()
 
 
 if __name__ == "__main__":
