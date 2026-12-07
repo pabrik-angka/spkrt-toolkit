@@ -23,9 +23,9 @@ Tulis ringkas dan jelas agar mudah dibaca maupun diedit:
 
 Agent tidak bisa saling memanggil. Inbox hanya catatan di file; user yang menggerakkan giliran agent.
 
-1. **Kirim:** Baca inbox penerima, lalu sisipkan entri handoff baru tepat sebelum `<!-- INBOX_INSERT -->` (terbaru di atas) memakai `vscode/edit_file` atau `apply_patch`, dengan tetap menyertakan `<!-- INBOX_INSERT -->` di akhir `new_text`. Jangan pakai `vscode/write_file`. Jangan menaruh marker `<!-- INBOX_INSERT -->` di dalam isi handoff.
+1. **Kirim:** Baca inbox penerima, lalu sisipkan entri handoff baru tepat sebelum `<!-- INBOX_INSERT -->` (terbaru di atas) memakai `edit_file` atau `apply_patch`, dengan tetap menyertakan `<!-- INBOX_INSERT -->` di akhir `new_string`. Jangan pakai `write_file`. Jangan menaruh marker `<!-- INBOX_INSERT -->` di dalam isi handoff.
 2. **Beri tahu user:** Tutup balasan dengan singkat: `Handoff <ID-task> dikirim ke <role>; buka chat <role> dan kirim kalimat bootstrap.`
-3. **Terima:** Di awal sesi, baca inbox sendiri. Lanjutkan dulu entri `in-progress` mulai dari field `Berikutnya`, lalu kerjakan entri `todo` dari atas ke bawah. Saat mulai mengerjakan sebuah entri, ubah statusnya menjadi `in-progress`.
+3. **Terima:** Di awal sesi, baca inbox sendiri (hanya bagian di atas `## Arsip`, lihat `.rules/core.md`). Lanjutkan dulu entri `in-progress` mulai dari field `Berikutnya`, lalu kerjakan entri `todo` dari atas ke bawah. Saat mulai mengerjakan sebuah entri, ubah statusnya menjadi `in-progress`.
 4. **Kepemilikan:** Hanya penerima yang mengubah status entri di inbox miliknya. Role lain hanya boleh menambahkan entri baru.
 5. **Tutup:** Saat entri sudah dijawab (diselesaikan atau ditolak), penerima mengubah statusnya menjadi `ditutup`, menambah satu baris hasil singkat, lalu memindahkannya ke bagian `## Arsip` (tanpa menghapus riwayat). `ditutup` hanya berarti entri sudah dijawab, bukan task selesai: status task ada di `.memory/tasks.md`, dan `done` hanya sah setelah commit berhasil. Pembersihan arsip dilakukan oleh user atau Planner.
 6. **ID task:** Samakan ID handoff dengan ID di `.memory/tasks.md` (`T-nnn` dari Planner, atau `F-nnn` untuk jalur cepat). Cek nomor tertinggi yang ada di `tasks.md` agar tidak duplikat.
@@ -37,7 +37,7 @@ Untuk perubahan kecil dan berisiko rendah tanpa Planner:
 
 1. Coder menambah satu baris task baru di `.memory/tasks.md` dengan ID `F-nnn`, owner `Coder`, status `in-progress`, lalu menetapkan `Verifikasi: test` atau `manual` (beserta checklist jika `manual`).
 2. Coder mengerjakan perubahan dengan langkah dan bukti yang sama seperti di `.agents/roles/coder.md` (tree bersih, Progres, Bukti), lalu mengirim handoff ke `.agents/inbox/reviewer.md`.
-3. Reviewer tetap melakukan verifikasi penuh dan `git_commit` sebelum task ditandai `done`.
+3. Reviewer tetap melakukan verifikasi penuh dan commit (`git commit` lewat `run_command`) sebelum task ditandai `done`.
 
 ## Rollback dan Commit
 

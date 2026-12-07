@@ -15,10 +15,10 @@
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
 1. Tentukan role dari instruksi user (Planner / Coder / Reviewer).
-2. Baca semua file bertanda **Setiap sesi** di Peta File di bawah dalam SATU panggilan `read_files` (bukan satu per satu), ditambah file aturan stack dari baris Stack di atas (jika ada).
+2. Baca semua file bertanda **Setiap sesi** di Peta File di bawah dalam SATU balasan (panggilan `read_file` yang saling bebas digabung, bukan satu per satu), ditambah file aturan stack dari baris Stack di atas (jika ada). Khusus file inbox, baca hanya bagian di atas `## Arsip` (caranya di `.rules/core.md`, bagian Handoff dan Inbox).
 3. Kerjakan hanya task milik role-mu, mengikuti langkah di `.agents/roles/<role>.md` secara berurutan tanpa melewati satu pun. Hak tulis, bukti selesai, laporan, dan keamanan perintah diatur di `.rules/core.md`.
 4. Jangan membaca seluruh repo. Buka file lain di Peta File atau file kode hanya jika task membutuhkannya.
-5. Satu perintah per balasan. Tunggu hasilnya sebelum perintah berikutnya.
+5. Tunggu hasil sebuah aksi sebelum aksi lain yang bergantung padanya (detail di `.rules/core.md`, bagian Keamanan Perintah).
 
 ## Mode Satu-Chat (opsional)
 

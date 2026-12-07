@@ -1,0 +1,54 @@
+# Prosedur Uji Web (runner `webcheck` via `run_command`)
+
+Baca file ini HANYA saat task menyentuh UI, halaman web, PWA, atau URL `http`/`https`. Berlaku untuk Coder (verifikasi perubahan terdampak) dan Reviewer (menjalankan ulang sendiri, tidak menyalin bukti Coder).
+
+Pada setup **VS Code + LocalBridge**, tool `browser_*` dari MCP `playwright` (`.vscode/mcp.json`) umumnya tidak tersedia di chat AI. Karena itu, **seluruh uji web mandiri berjalan lewat `run_command` memakai runner `node tools/webcheck.mjs`** dengan tiga mode (`spike`, `check`, `run`). Ketiadaan `browser_*` BUKAN alasan `blocked` atau meminta user membuka URL manual.
+
+## Jalur utama: tiga mode `node tools/webcheck.mjs`
+
+Runner menyalakan server statis `127.0.0.1` port acak (`0`) untuk path lokal (atau membuka URL `http://`/`https://` langsung pada mode `check`), menjalankan Chromium headless (Playwright di `WEBCHECK_PW_DIR`, default `<folder home>\spike-runner`), lalu mematikan server dan browser di akhir. Jangan memakai `start_process`/`stop_process` atau port 8765 untuk jalur runner ini.
+
+1. **Mode `spike` (harness DB/worker/OPFS):**
+   - Kapan: task menyentuh `js/db*.js`, `tests/browser/spike_db.html`, atau perilaku worker/OPFS.
+   - Perintah: `node tools/webcheck.mjs` (atau `node tools/webcheck.mjs spike`, tanpa argumen skenario untuk bukti resmi; timeout 400000 ms).
+   - Menyiapkan DB spike otomatis, lalu menjalankan `opfs` → `resume` → `memory` berurutan.
+2. **Mode `check` (inspeksi cepat halaman lokal atau URL `http`/`https`):**
+   - Kapan: mengecek halaman UI (`index.html`, `pages/...`), URL `http://`/`https://`, error konsol, HTTP `>= 400`, atau diagnosis bug cepat.
+   - Perintah: `node tools/webcheck.mjs check <path-atau-url> [opsi]`
+   - Opsi (dijalankan berurutan): `--click <selector>`, `--fill <selector>=<nilai>`, `--wait-for <selector>`, `--wait-text <teks>`, `--reload-offline` (uji offline Service Worker), `--timeout <ms>`.
+   - Output: status HTTP, title, jumlah `console.error`/`pageerror` dan HTTP `>= 400` (404 `/favicon.ico` diabaikan), pratinjau teks DOM, serta artefak lengkap `<slug>.log`, `<slug>.dom.txt`, dan `<slug>.png` di `tmp/webcheck/`.
+3. **Mode `run` (skenario E2E terstruktur):**
+   - Kapan: alur UI/PWA multi-langkah yang perlu diulang sebagai regresi (mis. `T-007` s/d `T-010`).
+   - Perintah: `node tools/webcheck.mjs run <path-skenario.mjs>` (modul mengekspor `name` dan `async function run({ page, context, baseUrl, root, timeout })` → `{ pass, fail, logText }`; file skenario TIDAK boleh berpola `*.test.*`).
+
+### Arti kode keluar `webcheck`
+
+- **Kode keluar `0`:** lulus (untuk `spike`/`run` semua cek lulus; untuk `check` HTTP `< 400`, langkah selesai, tanpa `console.error`/`pageerror`/`requestfailed`/HTTP error). Tempel baris `webcheck:` / `webcheck-check:` sampai `RESULT:` beserta kode keluarnya sebagai bukti.
+- **Kode keluar `1`:** ada yang gagal atau error browser/HTTP. Baca berkas di `tmp/webcheck/` (`.log`, `.dom.txt`, `.png`), perbaiki akar masalahnya, lalu jalankan ulang (maksimal dua percobaan per gejala; jika masih gagal ikuti bagian "Jika gagal").
+- **Kode keluar `2`:** `ENV ERROR:` (mis. Playwright/Chromium belum terpasang di `WEBCHECK_PW_DIR`, argumen tidak valid, atau DB spike gagal dibangun). Jangan memasang paket apa pun sendiri tanpa persetujuan user; laporkan pesan `ENV ERROR` apa adanya ke user.
+
+## Format bukti (field Bukti atau laporan)
+
+Tulis bagian terpisah **"Uji web"**:
+- **Mode `spike` / `run`:** tempel keluaran `webcheck:` sampai `RESULT:` beserta kode keluar (`0`).
+- **Mode `check`:** sebutkan perintah yang dijalankan, tempel keluaran `webcheck-check:` sampai `RESULT:` (status, jumlah error konsol/HTTP, ringkasan DOM) beserta kode keluar (`0`) dan path artefak di `tmp/webcheck/` bila relevan.
+
+## Batasan
+
+- Alur yang butuh **kamera fisik** atau **izin perangkat keras** tidak bisa diuji dengan runner headless ini. Tandai sebagai **"butuh uji manual user"** di `Masalah tersisa`; jangan diklaim lulus.
+- Hanya skema `http://`, `https://`, atau path lokal repo yang diizinkan pada mode `check`; skema `file://`/`javascript:` ditolak.
+- Jangan mengubah `data/master-komoditas.sqlite` atau `.vscode/mcp.json`.
+- Jangan mengklaim lulus untuk halaman/alur yang tidak dijalankan.
+
+## Jika gagal
+
+Diagnosis satu gejala sekali, maksimal dua percobaan per gejala:
+- **Kode keluar `1` (`FAIL` / `console.error` / HTTP `>= 400`):** periksa `tmp/webcheck/<nama>.log`, `.dom.txt`, dan `.png`, perbaiki penyebabnya, lalu jalankan ulang.
+- **Kode keluar `2` (`ENV ERROR` Playwright/Chromium belum terpasang):** berhenti dan minta persetujuan user untuk memasang Playwright `1.52.0` + Chromium di `<folder home>\spike-runner` (`npm install playwright@1.52.0`, `npx playwright install chromium`; jangan dipasang ke `P:\`).
+- **Batas waktu tercapai:** periksa apakah halaman menunggu kondisi yang tidak muncul atau server eksternal tidak terjangkau; sesuaikan `--wait-text`/`--wait-for` atau `--timeout <ms>`.
+
+Jika masih gagal sesudah 2 percobaan, berhenti dan jangan mengarang hasil. Tulis gejala, kode keluar, dan isi `tmp/webcheck/*.log` di `Masalah tersisa`. Coder tetap mengirim handoff dengan catatan "uji web BELUM lulus" agar Reviewer meninjau/menguji; Reviewer yang juga gagal men-set `blocked` dan melapor ke user.
+
+## Opsional: jalur MCP Playwright (`browser_*`)
+
+Hanya dipakai bila tool `browser_*` benar-benar muncul di sesi chat agent dan dibutuhkan diagnosis interaktif tambahan di luar `webcheck`. Rekomendasi untuk user (jangan ubah `.vscode/mcp.json` sepihak): tambahkan `--isolated` pada argumen server `playwright` bila memakainya agar state OPFS/service worker tidak terbawa antar-sesi. Jika memakai jalur ini, pastikan server lokal (`start_process`) dan browser (`browser_close`) selalu ditutup kembali.
