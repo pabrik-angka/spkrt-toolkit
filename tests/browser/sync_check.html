@@ -1,0 +1,23 @@
+<!doctype html>
+<!--
+  Harness browser T-007 untuk js/sync.js (Sync Manager) + js/db.js.
+  Halaman ini hanya memuat modul; seluruh logika skenario ada di
+  tests/browser/sync_scenario.mjs (page.evaluate).
+  Menjalankan: node tools/webcheck.mjs run tests/browser/sync_scenario.mjs
+-->
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>Sync check</title>
+</head>
+<body>
+<pre id="log"></pre>
+<script type="module">
+import { createDbClient } from "../../js/db.js";
+import { createSyncManager } from "../../js/sync.js";
+
+window.__sync = { createDbClient, createSyncManager };
+window.__ready = true;
+</script>
+</body>
+</html>
