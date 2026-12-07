@@ -1,0 +1,235 @@
+<!doctype html>
+<!--
+  SPIKE T-006: bukti browser untuk js/db-worker.js + js/db.js (reload / OPFS / fallback memori).
+  Harness ini DISIMPAN (jangan dihapus sesudah dipakai). Worker tidak bisa diuji di Node.
+  Tanpa COOP/COEP (D-016): cukup server statis biasa.
+
+  CARA MENJALANKAN
+  1. Siapkan DB B dan B' (langkah di bawah) dan jalankan server dari ROOT repo:
+       python -m http.server 8000
+  2. Buka satu per satu, berurutan, di SATU tab (tutup tab spike lain dulu: pool OPFS hanya
+     boleh dipegang satu worker). Tunggu baris "RESULT ..." lalu salin seluruh isi <pre> ke chat:
+       (i)  + (iv, OPFS)   http://localhost:8000/tests/browser/spike_db.html?s=opfs
+       (ii)                http://localhost:8000/tests/browser/spike_db.html?s=resume
+       (iii) + (iv, mem)   http://localhost:8000/tests/browser/spike_db.html?s=memory
+     Pembantu: ?s=reset hanya mengosongkan OPFS (folder spkrt-sahpool).
+     URUTAN WAJIB opfs -> resume -> memory: `resume` membuktikan isi OPFS sisa dari `opfs`
+     (B'), sedangkan `opfs` dan `memory` selalu memulai dari OPFS kosong (reset otomatis).
+
+  SKENARIO
+  (i)   s=opfs   : init A (bufferProvider dipanggil 1x), reload B (LEBIH BESAR dari A), lalu
+                   reload B' (LEBIH KECIL dari A). Tiap kali: reload().meta dan getMeta()
+                   .excel_sha256 sama dengan milik DB itu, istilah khusus DB itu ditemukan
+                   search(), istilah DB satunya tidak, search("beras") tetap jalan.
+  (ii)  s=resume : sesi baru: init() TANPA mengunduh (providerCalls=0) dan excel_sha256 = B'
+                   (bukti persisten di OPFS).
+  (iii) s=memory : paksa backend memory TANPA mengubah worker: satu klien memegang pool OPFS,
+                   klien kedua dibuat di halaman yang sama sehingga installOpfsSAHPoolVfs-nya
+                   gagal. Swap B -> B' yang sama di klien kedua + isolasi (klien pemegang pool
+                   tetap melihat A).
+  (iv)  s=opfs & s=memory : reload buffer korup (100 byte acak, dan B' terpotong setengah)
+                   harus ditolak, klien tetap ready, getMeta() tetap milik B', search("beras") jalan.
+
+  CARA MENYIAPKAN DB B dan B' (dari SALINAN; data/master-komoditas.sqlite TIDAK diubah;
+  simpan di .spike-data/ yang tidak di-stage, JANGAN taruh di tests/)
+  Python (sqlite3), untuk tiap DB: salin berkas A, ubah salinan, lalu
+    rebuild kedua FTS (external content, tanpa trigger):
+      INSERT INTO komoditas_fts(komoditas_fts) VALUES('rebuild');
+      INSERT INTO kualitas_fts(kualitas_fts)   VALUES('rebuild');
+    commit, lalu VACUUM, lalu pastikan PRAGMA quick_check = ok.
+  B  (LEBIH BESAR, ~12 MB): tambah 1200 komoditas (kode_kom ZB00000.., level KOMODITAS,
+     kode_k/kode_sk/kode_kl = ZB, nama "qwertyzbeta komoditas uji N") dan 15 kualitas tiap
+     komoditas baru ("kualitas uji qwertyzbeta <id>-<j> <6 kata acak>"); UPDATE meta:
+     excel_sha256 = sha256("spike-B"), excel_filename, build_utc, count_komoditas, count_kualitas.
+  B' (LEBIH KECIL, ~2,9 MB): dari A, DELETE FROM kualitas WHERE id % 2 = 0; tambah 40 komoditas
+     (ZP00000.., nama "plokmijngamma komoditas uji N") + 1 kualitas tiap komoditas baru;
+     UPDATE meta: excel_sha256 = sha256("spike-Bp"), dst.
+  Tulis .spike-data/manifest.json berbentuk
+    { "A":  {url:"/data/master-komoditas.sqlite", size, excel_sha256, term:null},
+      "B":  {url:"/.spike-data/B.sqlite",  size, excel_sha256, term:"qwertyzbeta"},
+      "Bp": {url:"/.spike-data/Bp.sqlite", size, excel_sha256, term:"plokmijngamma"} }
+  (size = ukuran berkas dalam byte; harness memeriksa B > A > B' dan ukuran yang diunduh.)
+-->
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>Spike T-006 db</title>
+  <style>body{font:13px/1.4 ui-monospace,Consolas,monospace;margin:12px}pre{white-space:pre-wrap}</style>
+</head>
+<body>
+<pre id="log"></pre>
+<script type="module">
+import { createDbClient } from "../../js/db.js";
+
+const logEl = document.getElementById("log");
+const scenario = new URLSearchParams(location.search).get("s");
+let pass = 0;
+let fail = 0;
+
+function log(msg) {
+  logEl.textContent += msg + "\n";
+  console.log(msg);
+}
+function check(name, cond, detail = "") {
+  if (cond) pass++; else fail++;
+  log(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " | " + detail : ""}`);
+}
+async function safe(fn) {
+  try { return { value: await fn() }; } catch (error) { return { error }; }
+}
+async function fetchBuf(entry) {
+  const res = await fetch(entry.url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`fetch ${entry.url} -> HTTP ${res.status}`);
+  const buf = await res.arrayBuffer();
+  check(`unduh ${entry.url}: ukuran sama dengan manifest`, buf.byteLength === entry.size, `${buf.byteLength} byte`);
+  return buf;
+}
+async function resetOpfs() {
+  const root = await navigator.storage.getDirectory();
+  const names = async () => { const out = []; for await (const k of root.keys()) out.push(k); return out; };
+  log(`OPFS root sebelum reset: [${(await names()).join(", ")}]`);
+  const r = await safe(() => root.removeEntry("spkrt-sahpool", { recursive: true }));
+  if (r.error && r.error.name !== "NotFoundError") {
+    check("reset OPFS (spkrt-sahpool)", false, `${r.error.name}: ${r.error.message} (tutup tab lain yang memegang pool)`);
+    throw new Error("reset OPFS gagal");
+  }
+  log(`OPFS root sesudah reset: [${(await names()).join(", ")}]`);
+}
+async function metaOf(client, label) {
+  const meta = await client.getMeta();
+  log(`  [${label}] meta.excel_sha256=${meta.excel_sha256} count_komoditas=${meta.count_komoditas} build_utc=${meta.build_utc}`);
+  return meta;
+}
+async function hits(client, term) {
+  return (await client.search(term)).length;
+}
+function providerOf(buf) {
+  const state = { calls: 0 };
+  state.fn = async () => { state.calls++; return buf; };
+  return state;
+}
+
+async function swap(client, expectedBackend, m, bufs) {
+  for (const [key, label] of [["B", "B (lebih besar dari A)"], ["Bp", "B' (lebih kecil dari A)"]]) {
+    const exp = m[key];
+    const otherTerm = key === "B" ? m.Bp.term : m.B.term;
+    const res = await client.reload(bufs[key]);
+    log(`reload ${label}: backend=${res.backend} opfsError=${res.opfsError ?? "-"} reload.meta.excel_sha256=${res.meta?.excel_sha256}`);
+    check(`${label}: backend ${expectedBackend}`, res.backend === expectedBackend, String(res.backend));
+    check(`${label}: reload().meta.excel_sha256 sesuai`, res.meta?.excel_sha256 === exp.excel_sha256);
+    const meta = await metaOf(client, `sesudah reload ${key}`);
+    check(`${label}: getMeta().excel_sha256 sesuai`, meta.excel_sha256 === exp.excel_sha256, exp.excel_sha256);
+    const own = await hits(client, exp.term);
+    check(`${label}: istilah khusus "${exp.term}" ditemukan`, own > 0, `hits=${own}`);
+    const other = await hits(client, otherTerm);
+    check(`${label}: istilah DB lain "${otherTerm}" TIDAK ada`, other === 0, `hits=${other}`);
+    const beras = await hits(client, "beras");
+    check(`${label}: search("beras") jalan`, beras > 0, `hits=${beras}`);
+  }
+}
+
+async function corrupt(client, expectedSha, bpBuf) {
+  const random = crypto.getRandomValues(new Uint8Array(100));
+  const half = new Uint8Array(bpBuf).slice(0, Math.floor(bpBuf.byteLength / 2));
+  for (const [label, buf] of [["100 byte acak", random.buffer], ["B' terpotong setengah", half.buffer]]) {
+    const r = await safe(() => client.reload(buf));
+    check(`reload buffer korup (${label}) ditolak`, !!r.error, r.error ? String(r.error.message) : "TIDAK ditolak");
+    check(`klien tetap ready sesudah ${label}`, client.isReady());
+    const m = await safe(() => metaOf(client, `sesudah korup ${label}`));
+    check(`getMeta() tetap milik DB sebelumnya sesudah ${label}`, m.value?.excel_sha256 === expectedSha, m.error ? String(m.error.message) : "");
+    const b = await safe(() => hits(client, "beras"));
+    check(`search("beras") tetap jalan sesudah ${label}`, (b.value ?? 0) > 0, b.error ? String(b.error.message) : `hits=${b.value}`);
+  }
+}
+
+async function main() {
+  log(`spike_db.html s=${scenario} | ${new Date().toISOString()}`);
+  log(`UA: ${navigator.userAgent}`);
+  if (!["opfs", "resume", "memory", "reset"].includes(scenario)) {
+    log("Parameter ?s= wajib: opfs | resume | memory | reset. Lihat komentar di kepala berkas.");
+    return;
+  }
+  if (scenario === "reset") { await resetOpfs(); return; }
+
+  const manifest = await (await fetch("/.spike-data/manifest.json", { cache: "no-store" })).json()
+    .catch(() => { throw new Error("manifest.json tidak ada: siapkan DB B dan B' (lihat komentar kepala)"); });
+  const m = manifest;
+  log(`manifest: A=${m.A.size}B excel_sha256=${m.A.excel_sha256}`);
+  log(`          B=${m.B.size}B excel_sha256=${m.B.excel_sha256} term=${m.B.term}`);
+  log(`          B'=${m.Bp.size}B excel_sha256=${m.Bp.excel_sha256} term=${m.Bp.term}`);
+  check("ukuran B > A > B'", m.B.size > m.A.size && m.A.size > m.Bp.size);
+  check("excel_sha256 A, B, B' berbeda semua", new Set([m.A.excel_sha256, m.B.excel_sha256, m.Bp.excel_sha256]).size === 3);
+
+  if (scenario === "resume") {
+    // (ii) sesi baru: tidak boleh mengunduh, isi OPFS = B'
+    const provider = providerOf(null);
+    const client = createDbClient();
+    const info = await client.init(provider.fn);
+    log(`INIT backend=${info.backend} providerCalls=${provider.calls} meta.excel_sha256=${info.meta?.excel_sha256}`);
+    check("(ii) providerCalls=0", provider.calls === 0, `providerCalls=${provider.calls}`);
+    check("(ii) backend opfs-sahpool", info.backend === "opfs-sahpool", info.backend);
+    check("(ii) INIT meta.excel_sha256 = B'", info.meta?.excel_sha256 === m.Bp.excel_sha256);
+    const meta = await metaOf(client, "resume");
+    check("(ii) getMeta().excel_sha256 = B'", meta.excel_sha256 === m.Bp.excel_sha256);
+    check(`(ii) istilah khusus B' "${m.Bp.term}" ditemukan`, (await hits(client, m.Bp.term)) > 0);
+    check(`(ii) istilah B "${m.B.term}" TIDAK ada`, (await hits(client, m.B.term)) === 0);
+    check('(ii) search("beras") jalan', (await hits(client, "beras")) > 0);
+    client.close();
+    return;
+  }
+
+  const bufs = { A: await fetchBuf(m.A), B: await fetchBuf(m.B), Bp: await fetchBuf(m.Bp) };
+  await resetOpfs();
+
+  if (scenario === "opfs") {
+    // (i) + (iv, OPFS)
+    const provider = providerOf(bufs.A);
+    const client = createDbClient();
+    const info = await client.init(provider.fn);
+    log(`INIT backend=${info.backend} providerCalls=${provider.calls} meta.excel_sha256=${info.meta?.excel_sha256}`);
+    check("(i) backend opfs-sahpool", info.backend === "opfs-sahpool", info.backend);
+    check("(i) OPFS kosong: bufferProvider dipanggil 1x", provider.calls === 1, `providerCalls=${provider.calls}`);
+    check("(i) INIT meta.excel_sha256 = A", info.meta?.excel_sha256 === m.A.excel_sha256);
+    check('(i) search("beras") di A jalan', (await hits(client, "beras")) > 0);
+    await swap(client, "opfs-sahpool", m, bufs);
+    log("--- (iv) reload buffer korup, backend OPFS ---");
+    await corrupt(client, m.Bp.excel_sha256, bufs.Bp);
+    client.close();
+    return;
+  }
+
+  if (scenario === "memory") {
+    // (iii) + (iv, memori)
+    const holder = createDbClient();
+    const hp = providerOf(bufs.A);
+    const hinfo = await holder.init(hp.fn);
+    log(`pemegang pool: backend=${hinfo.backend} providerCalls=${hp.calls}`);
+    check("(iii) pemegang pool memakai opfs-sahpool", hinfo.backend === "opfs-sahpool", hinfo.backend);
+
+    const provider = providerOf(bufs.A);
+    const client = createDbClient();
+    const info = await client.init(provider.fn);
+    log(`klien kedua: backend=${info.backend} providerCalls=${provider.calls} meta.excel_sha256=${info.meta?.excel_sha256}`);
+    check("(iii) klien kedua jatuh ke backend memory", info.backend === "memory", info.backend);
+    check("(iii) klien kedua mengunduh buffer 1x", provider.calls === 1, `providerCalls=${provider.calls}`);
+    check('(iii) search("beras") di A (memory) jalan', (await hits(client, "beras")) > 0);
+    await swap(client, "memory", m, bufs);
+    log("--- (iv) reload buffer korup, backend memory ---");
+    await corrupt(client, m.Bp.excel_sha256, bufs.Bp);
+    const hmeta = await metaOf(holder, "pemegang pool (isolasi)");
+    check("(iii) pemegang pool tetap melihat A (isolasi)", hmeta.excel_sha256 === m.A.excel_sha256);
+    client.close();
+    holder.close();
+  }
+}
+
+main()
+  .catch((error) => { fail++; log(`FATAL ${error?.stack ?? error}`); })
+  .finally(() => {
+    log(`RESULT s=${scenario} checks=${pass + fail} pass=${pass} fail=${fail}`);
+    document.title = `spike ${scenario}: ${fail === 0 && pass > 0 ? "OK" : "GAGAL"}`;
+    window.__spike = { scenario, pass, fail };
+  });
+</script>
+</body>
+</html>
