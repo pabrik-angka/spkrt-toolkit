@@ -3,6 +3,14 @@
     "daisyui Docs": {
       "type": "sse",
       "url": "https://gitmcp.io/saadeghi/daisyui"
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest"
+      ]
     }
   }
 }
