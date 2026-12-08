@@ -59,6 +59,7 @@ export function createSyncManager({
   fetchImpl = globalThis.fetch.bind(globalThis),
   cacheStorage = globalThis.caches ?? null,
   remoteTimeoutMs = 8000,
+  downloadStallMs = 15000,
 } = {}) {
   const status = {
     state: "idle",
@@ -158,35 +159,65 @@ export function createSyncManager({
     emit({ hierarchySha256: data.excel_sha256, buildUtc: data.build_utc ?? null });
   }
 
-  // --- Unduhan DB dengan progress. ---
+  // --- Unduhan DB dengan progress dan batas stagnan (D-019 butir 1). ---
+  // Unduhan dibatalkan bila tidak ada byte baru selama downloadStallMs; timer di-reset tiap chunk.
+  // Memakai setTimeout (bukan AbortSignal.timeout, D-019 butir 2) dan selalu dibersihkan di finally.
   async function downloadDb() {
-    const res = await fetchImpl(dbUrl, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const total = parseTotal(res.headers);
-    emit({ state: "downloading", progress: { loaded: 0, total } });
-    const chunks = [];
-    let loaded = 0;
-    if (res.body && typeof res.body.getReader === "function") {
-      const reader = res.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
-        chunks.push(value);
-        loaded += value.byteLength;
+    const controller = new AbortController();
+    // Fetch palsu / reader / arrayBuffer bisa mengabaikan signal, jadi tiap await diadu (race)
+    // dengan promise ini. catch kosong mencegah unhandled rejection bila tidak ada yang menunggunya.
+    const aborted = new Promise((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+    });
+    aborted.catch(() => {});
+    let timer = null;
+    const armTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        controller.abort(new DOMException(`unduhan macet: tidak ada data selama ${downloadStallMs} ms`, "TimeoutError"));
+      }, downloadStallMs);
+    };
+    armTimer();
+    try {
+      const res = await Promise.race([fetchImpl(dbUrl, { cache: "no-store", signal: controller.signal }), aborted]);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const total = parseTotal(res.headers);
+      emit({ state: "downloading", progress: { loaded: 0, total } });
+      const chunks = [];
+      let loaded = 0;
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        for (;;) {
+          let step;
+          try {
+            step = await Promise.race([reader.read(), aborted]);
+          } catch (error) {
+            if (controller.signal.aborted) reader.cancel(error).catch(() => {});
+            throw error;
+          }
+          const { done, value } = step;
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          armTimer();
+          chunks.push(value);
+          loaded += value.byteLength;
+          emit({ progress: { loaded, total } });
+        }
+      } else {
+        // Tanpa stream tidak ada chunk: batas stagnan menjadi batas total.
+        const whole = new Uint8Array(await Promise.race([res.arrayBuffer(), aborted]));
+        chunks.push(whole);
+        loaded = whole.byteLength;
         emit({ progress: { loaded, total } });
       }
-    } else {
-      const whole = new Uint8Array(await res.arrayBuffer());
-      chunks.push(whole);
-      loaded = whole.byteLength;
-      emit({ progress: { loaded, total } });
+      if (loaded === 0) throw new Error("unduhan kosong: 0 byte");
+      if (total !== null && loaded !== total) {
+        throw new Error(`unduhan terpotong: ${loaded} dari ${total} byte`);
+      }
+      return concatChunks(chunks, loaded);
+    } finally {
+      clearTimeout(timer);
     }
-    if (loaded === 0) throw new Error("unduhan kosong: 0 byte");
-    if (total !== null && loaded !== total) {
-      throw new Error(`unduhan terpotong: ${loaded} dari ${total} byte`);
-    }
-    return concatChunks(chunks, loaded);
   }
 
   // --- Pintu publik. ---

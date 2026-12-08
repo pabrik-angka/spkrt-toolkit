@@ -51,13 +51,16 @@ function makeFakeDb({ sha = null, backend = "opfs-sahpool" } = {}) { // sha=null
 // routes: { [url]: (init) => Response | Promise<Response> }; URL tanpa rute = jaringan mati.
 function makeFetch(routes) {
   const counts = {};
+  const calls = [];
   const fetchImpl = async (url, init = {}) => {
     counts[url] = (counts[url] ?? 0) + 1;
+    calls.push([url, init]);
     const handler = routes[url];
     if (!handler) throw new TypeError("Failed to fetch");
     return handler(init);
   };
   fetchImpl.counts = counts;
+  fetchImpl.calls = calls;
   return fetchImpl;
 }
 const hang = (init) => new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal.reason)));
@@ -250,4 +253,90 @@ test("works without Cache API (cacheStorage null)", async () => {
   assert.equal((await sync.loadHierarchy()).source, "network");
   const out = await sync.openDatabase(makeFakeDb({ sha: null, backend: "memory" }));
   assert.equal(out.dbSha256, "sha-a");
+});
+
+// --- T-011 (D-019) ---
+// Body yang mengirim satu chunk lalu diam tanpa menutup; `state.cancelled` mencatat pembatalan reader.
+function stalledBody(text) {
+  const state = { cancelled: false };
+  const res = () => new Response(new ReadableStream({
+    start(c) { c.enqueue(enc(text)); },
+    cancel() { state.cancelled = true; },
+  }), { status: 200 });
+  return { res, state };
+}
+// Body yang mengirim satu potongan tiap `gapMs` lalu ditutup.
+const dripBody = (parts, gapMs) => () => {
+  let i = 0;
+  return new Response(new ReadableStream({
+    start(c) {
+      const tick = () => { if (i < parts.length) { c.enqueue(enc(parts[i++])); setTimeout(tick, gapMs); } else c.close(); };
+      setTimeout(tick, gapMs);
+    },
+  }), { status: 200 });
+};
+
+test("every network request uses cache no-store", async () => {
+  const { fetchImpl, sync } = make({ [HIER_URL]: () => jsonRes(doc("sha-b")), [DB_URL]: () => dbRes("sha-b") });
+  await sync.loadHierarchy();
+  await sync.syncDatabase(makeFakeDb({ sha: "sha-a" }));
+  const urls = fetchImpl.calls.map(([url]) => url);
+  assert.deepEqual(urls, [HIER_URL, HIER_URL, DB_URL]);
+  for (const [url, init] of fetchImpl.calls) assert.equal(init.cache, "no-store", url);
+});
+
+test("loadHierarchy rejects valid JSON with the wrong shape and caches nothing", async () => {
+  for (const body of [{}, { error: "x" }, { excel_sha256: "", items: [] }, { excel_sha256: "sha-a", items: {} }]) {
+    const { cache, sync } = make({ [HIER_URL]: () => jsonRes(body) });
+    await assert.rejects(sync.loadHierarchy(), /format tidak valid/, JSON.stringify(body));
+    assert.equal(cache.text(HIER_URL), null, JSON.stringify(body));
+  }
+});
+
+test("syncDatabase treats a wrong-shape remote hierarchy as offline and downloads nothing", async () => {
+  const { cache, fetchImpl, sync } = make({ [HIER_URL]: () => jsonRes({ error: "x" }), [DB_URL]: () => dbRes("sha-b") });
+  const out = await sync.syncDatabase(makeFakeDb({ sha: "sha-a" }));
+  assert.deepEqual([out.state, out.updated, out.dbSha256], ["offline-fallback", false, "sha-a"]);
+  assert.equal(fetchImpl.counts[DB_URL], undefined);
+  assert.equal(cache.text(HIER_URL), null);
+});
+
+test("syncDatabase aborts a stalled download, keeps the old DB, and can be retried", async () => {
+  const stalled = stalledBody("sha");
+  const routes = { [HIER_URL]: () => jsonRes(doc("sha-b")), [DB_URL]: stalled.res };
+  const { sync } = make(routes, { downloadStallMs: 30 });
+  const db = makeFakeDb({ sha: "sha-a" });
+  const out = await sync.syncDatabase(db);
+  assert.deepEqual([out.state, out.updated, out.dbSha256], ["error", false, "sha-a"]);
+  assert.match(out.error, /unduhan macet/);
+  assert.ok(!db.calls.includes("reload"));
+  assert.equal(stalled.state.cancelled, true);
+  assert.equal(sync.getStatus().state, "error");
+  routes[DB_URL] = () => dbRes("sha-b");
+  const again = await sync.syncDatabase(db);
+  assert.deepEqual([again.state, again.updated, again.dbSha256], ["ready", true, "sha-b"]);
+});
+
+test("openDatabase aborts a first download whose response never arrives and can be retried", async () => {
+  const routes = { [DB_URL]: hang };
+  const { sync } = make(routes, { downloadStallMs: 30 });
+  const db = makeFakeDb({ sha: null });
+  await assert.rejects(sync.openDatabase(db), /unduhan macet/);
+  assert.equal(sync.getStatus().state, "error");
+  routes[DB_URL] = () => dbRes("sha-a");
+  const out = await sync.openDatabase(db);
+  assert.deepEqual([out.dbSha256, out.downloaded], ["sha-a", true]);
+});
+
+test("a slow but steady download is not aborted (the stall timer resets on every chunk)", async () => {
+  const { sync } = make({ [DB_URL]: dripBody(["s", "h", "a", "-", "b"], 30) }, { downloadStallMs: 100 });
+  const out = await sync.openDatabase(makeFakeDb({ sha: null }));
+  assert.deepEqual([out.dbSha256, out.downloaded], ["sha-b", true]);
+});
+
+test("a stalled body without a stream reader (arrayBuffer fallback) is aborted", async () => {
+  const noReader = () => ({ ok: true, status: 200, headers: new Headers(), body: null, arrayBuffer: () => new Promise(() => {}) });
+  const { sync } = make({ [DB_URL]: noReader }, { downloadStallMs: 30 });
+  await assert.rejects(sync.openDatabase(makeFakeDb({ sha: null })), /unduhan macet/);
+  assert.equal(sync.getStatus().state, "error");
 });
