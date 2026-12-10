@@ -2,7 +2,7 @@
 
 <!-- Diisi oleh Planner saat inisialisasi (lihat INIT.md). Jaga tetap ringkas. -->
 
-- **Nama:** SPKRT R&D
+- **Nama:** SPKRT Toolkit
 - **Tujuan:** Aplikasi web PWA untuk (1) pencarian kode komoditas dari master data dengan input kata kunci atau scan kamera, hasil berupa kode komoditas + letak halaman di kuesioner VPKRT27-LK dan VPKRT27-S; (2) rekomendasi pengecekan dan validasi konsistensi data antar-isian kuesioner berdasarkan rule .json yang bisa diperbarui; (3) deploy di GitHub Pages dengan database dan rule disimpan juga di local device.
 - **Stack:** HTML + JS + CSS + DaisyUI + PWA + Zero Build (tanpa bundler/build step)
 - **Model AI per role:** belum ditentukan

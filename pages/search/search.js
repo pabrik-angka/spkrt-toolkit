@@ -1,0 +1,653 @@
+// View layar Cari Kode (T-009, D-020, D-021): merender state controller ke DOM
+// memakai kelas DaisyUI 5 tema corporate (daftar polos, modal bawah, toast di dalam dialog).
+// Seluruh data teks dipasang lewat textContent / createElement tanpa markup mentah.
+import { createSearchController } from "./controller.js";
+import { highlightMatch } from "./highlight.js";
+
+export { createSearchController };
+
+const BADGE_VIEW = Object.freeze({
+  exact: { className: "badge-success", text: "Pasti" },
+  fallback_kelas: { className: "badge-warning", text: "Rentang Kelas" },
+  derived: { className: "badge-ghost", text: "Rentang Kategori" },
+  none: { className: "badge-ghost", text: "Tidak tercetak" },
+});
+
+const DEBOUNCE_MS = 200;
+const TOAST_MS = 2200;
+const BYTES_PER_MB = 1024 * 1024;
+
+/**
+ * Memetakan PageBadge (dari formatPageBadge) ke kelas DaisyUI dan teks terlihat (D-020 butir 7).
+ * Untuk `none`, detail dikosongkan agar tidak menduplikasi teks badge "Tidak tercetak".
+ * @param {{ badge: string, label: string }} pageBadge
+ * @returns {{ className: string, text: string, detail: string }}
+ */
+export function badgeView(pageBadge) {
+  const key = pageBadge?.badge;
+  const spec = Object.hasOwn(BADGE_VIEW, key) ? BADGE_VIEW[key] : BADGE_VIEW.none;
+  return {
+    className: spec.className,
+    text: spec.text,
+    detail: key === "none" ? "" : String(pageBadge?.label ?? ""),
+  };
+}
+
+function el(tag, className = "", attrs = {}) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "text") node.textContent = v;
+    else if (k === "role") node.dataset.role = v;
+    else if (v === true) node.setAttribute(k, "");
+    else node.setAttribute(k, String(v));
+  }
+  return node;
+}
+
+function appendHighlighted(parent, text, query) {
+  const segments = highlightMatch(text, query);
+  for (const seg of segments) {
+    if (seg.match) {
+      parent.append(el("strong", "font-bold text-base-content", { role: "match", text: seg.text }));
+    } else {
+      parent.append(document.createTextNode(seg.text));
+    }
+  }
+}
+
+function buildPageLine(sideLabel, pageBadge) {
+  const view = badgeView(pageBadge);
+  const line = el("div", "flex flex-wrap items-center gap-1.5 text-xs text-base-content/80", {
+    role: "page-line",
+  });
+  line.append(
+    el("span", "font-mono font-semibold text-base-content w-5 shrink-0", { text: sideLabel }),
+    el("span", `badge badge-sm ${view.className}`, { role: "badge", text: view.text }),
+  );
+  if (view.detail) {
+    line.append(el("span", "font-mono", { text: view.detail }));
+  }
+  return line;
+}
+
+function appendPageLines(parent, card) {
+  const wrap = el("div", "flex flex-col gap-1 mt-0.5");
+  wrap.append(buildPageLine("LK", card.lk), buildPageLine("S", card.s));
+  parent.append(wrap);
+}
+
+const formatMb = (bytes) => (Number(bytes) / BYTES_PER_MB).toFixed(1);
+
+function buildSyncBanner(sync, dbReady) {
+  const state = sync?.state ?? "idle";
+  if (state === "opening" && !dbReady) {
+    const box = el("div", "alert alert-soft my-2 flex flex-col items-stretch gap-1.5 text-sm", {
+      role: "sync-banner",
+    });
+    box.setAttribute("aria-live", "polite");
+    box.append(
+      el("span", "", { text: "Menyiapkan database…" }),
+      el("progress", "progress progress-primary w-full"),
+    );
+    return box;
+  }
+  if (state === "downloading") {
+    const loaded = sync?.progress?.loaded ?? 0;
+    const total = sync?.progress?.total ?? null;
+    const label =
+      total !== null
+        ? `Mengunduh database… ${formatMb(loaded)} MB dari ${formatMb(total)} MB`
+        : `Mengunduh database… ${formatMb(loaded)} MB`;
+    const box = el("div", "alert alert-soft my-2 flex flex-col items-stretch gap-1.5 text-sm", {
+      role: "sync-banner",
+    });
+    box.setAttribute("aria-live", "polite");
+    const prog = el(
+      "progress",
+      "progress progress-primary w-full",
+      total !== null ? { value: loaded, max: total } : {},
+    );
+    box.append(el("span", "", { text: label }), prog);
+    return box;
+  }
+  if (state === "offline-fallback") {
+    const box = el("div", "alert alert-warning alert-soft my-2 text-sm", { role: "sync-banner" });
+    box.append(el("span", "", { text: "Offline: memakai database di perangkat." }));
+    return box;
+  }
+  if (state === "error" && dbReady) {
+    const box = el("div", "alert alert-warning alert-soft my-2 text-sm", { role: "sync-banner" });
+    box.append(
+      el("span", "", {
+        text: `Pembaruan database gagal: ${sync?.error ?? "galat"}. Memakai database di perangkat.`,
+      }),
+    );
+    return box;
+  }
+  if (state === "version-mismatch") {
+    const box = el("div", "alert alert-warning alert-soft my-2 text-sm", { role: "sync-banner" });
+    box.append(
+      el("span", "", {
+        text: "Versi database belum cocok dengan daftar kategori; muat ulang nanti.",
+      }),
+    );
+    return box;
+  }
+  return null;
+}
+
+/**
+ * Memasang UI Cari Kode ke `container` dan menyalakan bootstrap controller.
+ * @param {HTMLElement} container
+ * @param {{ syncManager: object, dbClient: object }} deps
+ * @returns {{ destroy(): void }}
+ */
+export function mountSearchPage(container, { syncManager, dbClient }) {
+  const controller = createSearchController({ syncManager, dbClient });
+  let destroyed = false;
+  let debounceTimer = null;
+  let toastTimer = null;
+  let lastSyncKey = "";
+  let lastMainRef = null;
+  let lastDetailRef = null;
+  let activeDetailId = null;
+  let kualitasFilterText = "";
+
+  // --- Elemen persisten (dibuat sekali agar fokus keyboard tidak pernah hilang). ---
+  const root = el("div", "flex flex-col gap-2 text-base-content");
+
+  const searchBar = el("div", "sticky top-0 z-10 bg-base-100 py-2 border-b border-base-300 flex items-center gap-2");
+  const searchInput = el("input", "input font-mono flex-1 min-w-0", {
+    role: "search-input",
+    type: "search",
+    autocomplete: "off",
+    "aria-label": "Cari kode atau nama komoditas",
+    placeholder: "Cari nama, merek, atau kode (mis. beras, 118 SUPER)…",
+  });
+  const scanButton = el("button", "btn shrink-0", {
+    role: "scan-button",
+    type: "button",
+    disabled: true,
+    title: "Scan Kamera (segera hadir)",
+    "aria-label": "Scan Kamera (segera hadir)",
+  });
+  scanButton.append(
+    document.createTextNode("Scan Kamera"),
+    el("span", "sr-only", { text: " (segera hadir)" }),
+  );
+  searchBar.append(searchInput, scanButton);
+
+  const bannerSlot = el("div");
+  const mainSlot = el("div", "flex flex-col gap-2");
+
+  // --- Modal variasi kualitas (<dialog> dengan toast di dalamnya agar tidak tertutup top layer). ---
+  const modal = el("dialog", "modal modal-bottom sm:modal-middle", { role: "kualitas-modal" });
+  const modalBox = el("div", "modal-box flex flex-col gap-3 max-h-[85vh]");
+  const handleBar = el("div", "mx-auto h-1 w-10 rounded-full bg-base-300 sm:hidden");
+  handleBar.setAttribute("aria-hidden", "true");
+  const modalHeader = el("div", "flex flex-col gap-1 border-b border-base-200 pb-2");
+  const filterInput = el("input", "input input-sm w-full", {
+    role: "kualitas-filter",
+    type: "search",
+    autocomplete: "off",
+    "aria-label": "Filter variasi kualitas",
+    placeholder: "Filter variasi kualitas…",
+  });
+  const modalBody = el("div", "overflow-y-auto flex-1 min-h-0");
+  const modalActions = el("div", "modal-action mt-1");
+  const copyBtn = el("button", "btn btn-primary", {
+    role: "copy-code",
+    type: "button",
+    text: "Salin kode",
+  });
+  const closeBtn = el("button", "btn", {
+    role: "close-modal",
+    type: "button",
+    text: "Tutup",
+  });
+  modalActions.append(copyBtn, closeBtn);
+  modalBox.append(handleBar, modalHeader, filterInput, modalBody, modalActions);
+
+  const backdropForm = el("form", "modal-backdrop", { method: "dialog" });
+  backdropForm.append(el("button", "", { type: "submit", text: "tutup" }));
+
+  const toastWrap = el("div", "toast toast-bottom toast-center z-50 pointer-events-none");
+  modal.append(modalBox, backdropForm, toastWrap);
+
+  root.append(searchBar, bannerSlot, mainSlot, modal);
+  container.replaceChildren(root);
+
+  // --- Toast di dalam dialog ---
+  function clearToast() {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    toastWrap.replaceChildren();
+  }
+
+  function showToast(message, variantClass) {
+    clearToast();
+    const alert = el("div", `alert ${variantClass} shadow-sm text-sm`, { role: "toast", text: message });
+    alert.setAttribute("role", "status");
+    toastWrap.append(alert);
+    toastTimer = setTimeout(() => {
+      toastWrap.replaceChildren();
+      toastTimer = null;
+    }, TOAST_MS);
+  }
+
+  // --- Pencarian ---
+  function flushSearch() {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+    controller.searchQuery(searchInput.value);
+  }
+
+  searchInput.addEventListener("input", () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      controller.searchQuery(searchInput.value);
+    }, DEBOUNCE_MS);
+  });
+
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      flushSearch();
+    }
+  });
+
+  // --- Render daftar hierarki & komoditas ---
+  function createHierarchyRow(card) {
+    const li = el("li", "list-row p-0");
+    const btn = el(
+      "button",
+      "w-full min-h-11 px-2 py-2.5 text-left flex items-start gap-3 hover:bg-base-200/60 active:bg-base-200 cursor-pointer",
+      { role: "hierarchy-row", type: "button" },
+    );
+    btn.dataset.kode = card.kode;
+    const isGroup = card.level === "KELOMPOK";
+    const codeCls = isGroup
+      ? "kode-text font-mono text-2xl font-light leading-none pt-0.5 w-10 shrink-0"
+      : "kode-text font-mono text-base font-medium leading-snug w-12 shrink-0";
+    const codeEl = el("span", codeCls, { role: "row-code", text: card.kode });
+    const right = el("div", "flex-1 min-w-0 flex flex-col gap-1");
+    right.append(el("span", "text-sm font-medium text-base-content break-words", { text: card.nama }));
+    appendPageLines(right, card);
+    btn.append(codeEl, right);
+    btn.addEventListener("click", () => controller.selectHierarchy(card.kode));
+    li.append(btn);
+    return li;
+  }
+
+  function createKomoditasRow(card, query) {
+    const li = el("li", "list-row p-0");
+    const btn = el(
+      "button",
+      "w-full min-h-11 px-2 py-2.5 text-left flex flex-col gap-1 hover:bg-base-200/60 active:bg-base-200 cursor-pointer",
+      { role: "komoditas-row", type: "button" },
+    );
+    btn.dataset.kodeKom = card.kode_kom;
+    const codeEl = el("span", "kode-text font-mono text-base font-semibold tracking-wide", {
+      role: "komoditas-code",
+    });
+    appendHighlighted(codeEl, card.kode_kom, query);
+    const nameEl = el("span", "text-sm font-medium text-base-content break-words");
+    appendHighlighted(nameEl, card.nama, query);
+    btn.append(codeEl, nameEl);
+
+    if (card.matchedKualitas?.length) {
+      const first = card.matchedKualitas[0];
+      const kualText = first.nama_kual || first.kode_kual || "";
+      const noteEl = el("div", "text-xs text-base-content/80", { role: "kualitas-note" });
+      noteEl.append(document.createTextNode("Cocok di kualitas: "));
+      appendHighlighted(noteEl, kualText, query);
+      if (card.matchedKualitas.length > 1) {
+        noteEl.append(document.createTextNode(` (+${card.matchedKualitas.length - 1} lainnya)`));
+      }
+      btn.append(noteEl);
+    }
+
+    appendPageLines(btn, card);
+    btn.addEventListener("click", () => controller.openKualitas(card));
+    li.append(btn);
+    return li;
+  }
+
+  function renderMain(state) {
+    const nodes = [];
+
+    if (state.dbError) {
+      const errBox = el(
+        "div",
+        "alert alert-error alert-soft flex flex-wrap items-center justify-between gap-2 text-sm",
+        { role: "db-error" },
+      );
+      errBox.setAttribute("role", "alert");
+      const retryBtn = el("button", "btn btn-sm", { role: "retry-db", type: "button", text: "Coba lagi" });
+      retryBtn.addEventListener("click", () => controller.retryDatabase());
+      errBox.append(el("span", "", { text: `Database belum bisa dibuka: ${state.dbError}` }), retryBtn);
+      nodes.push(errBox);
+    }
+
+    if (state.hierarchyState === "error") {
+      const errBox = el(
+        "div",
+        "alert alert-warning alert-soft flex flex-wrap items-center justify-between gap-2 text-sm",
+        { role: "hierarchy-error" },
+      );
+      errBox.setAttribute("role", "alert");
+      const retryBtn = el("button", "btn btn-sm", {
+        role: "retry-hierarchy",
+        type: "button",
+        text: "Coba lagi",
+      });
+      retryBtn.addEventListener("click", () => controller.retryHierarchy());
+      errBox.append(
+        el("span", "", { text: `Daftar kategori belum bisa dimuat: ${state.hierarchyError}` }),
+        retryBtn,
+      );
+      nodes.push(errBox);
+    }
+
+    if (state.query !== "") {
+      if (state.searchState === "loading") {
+        const loading = el("div", "py-6 flex items-center gap-2 text-sm text-base-content/80");
+        loading.append(el("span", "loading loading-dots loading-sm"), el("span", "", { text: "Mencari…" }));
+        nodes.push(loading);
+      } else if (state.searchState === "error") {
+        const err = el("div", "alert alert-error alert-soft text-sm", {
+          text: `Pencarian gagal: ${state.searchError}`,
+        });
+        err.setAttribute("role", "alert");
+        nodes.push(err);
+      } else if (state.searchState === "ready") {
+        if (state.results.length === 0) {
+          nodes.push(
+            el("p", "py-6 text-sm text-base-content/80", {
+              role: "empty",
+              text: `Tidak ada hasil untuk "${state.query}".`,
+            }),
+          );
+        } else {
+          if (state.resultsTruncated) {
+            nodes.push(
+              el("p", "py-1 text-xs text-base-content/80", {
+                role: "truncated-note",
+                text: `Menampilkan ${state.results.length} hasil pertama. Persempit kata kunci untuk hasil lebih tepat.`,
+              }),
+            );
+          }
+          const ul = el("ul", "list divide-y divide-base-200");
+          for (const card of state.results) ul.append(createKomoditasRow(card, state.query));
+          nodes.push(ul);
+        }
+      }
+      mainSlot.replaceChildren(...nodes);
+      return;
+    }
+
+    // Mode jelajah hierarki (kotak cari kosong).
+    if (state.currentKode !== null) {
+      const nav = el("nav", "breadcrumbs text-sm py-1", { role: "breadcrumbs" });
+      nav.setAttribute("aria-label", "Jejak kategori");
+      const ul = el("ul");
+      const rootLi = el("li");
+      const rootBtn = el("button", "btn btn-ghost btn-xs px-1.5", {
+        role: "crumb-root",
+        type: "button",
+        text: "Semua kelompok",
+      });
+      rootBtn.addEventListener("click", () => controller.selectHierarchy(null));
+      rootLi.append(rootBtn);
+      ul.append(rootLi);
+
+      state.breadcrumbs.forEach((crumb, idx) => {
+        const li = el("li");
+        const isLast = idx === state.breadcrumbs.length - 1;
+        if (isLast) {
+          li.append(el("span", "font-medium text-base-content px-1", { text: `${crumb.kode} ${crumb.nama}` }));
+        } else {
+          const btn = el("button", "btn btn-ghost btn-xs px-1.5 text-left", {
+            type: "button",
+            text: `${crumb.kode} ${crumb.nama}`,
+          });
+          btn.addEventListener("click", () => controller.selectHierarchy(crumb.kode));
+          li.append(btn);
+        }
+        ul.append(li);
+      });
+      nav.append(ul);
+      nodes.push(nav);
+    }
+
+    if (state.hierarchyState === "loading") {
+      const loading = el("div", "py-6 flex items-center gap-2 text-sm text-base-content/80");
+      loading.append(
+        el("span", "loading loading-dots loading-sm"),
+        el("span", "", { text: "Memuat kategori…" }),
+      );
+      nodes.push(loading);
+    } else if (state.nodes.length > 0) {
+      const ul = el("ul", "list divide-y divide-base-200");
+      for (const node of state.nodes) ul.append(createHierarchyRow(node));
+      nodes.push(ul);
+    }
+
+    if (state.komoditasState === "loading") {
+      const loading = el("div", "py-6 flex items-center gap-2 text-sm text-base-content/80");
+      loading.append(
+        el("span", "loading loading-dots loading-sm"),
+        el("span", "", { text: "Memuat daftar komoditas…" }),
+      );
+      nodes.push(loading);
+    } else if (state.komoditasState === "error") {
+      const err = el("div", "alert alert-error alert-soft text-sm", {
+        text: `Daftar komoditas gagal dimuat: ${state.komoditasError}`,
+      });
+      err.setAttribute("role", "alert");
+      nodes.push(err);
+    } else if (state.komoditasState === "ready") {
+      if (state.komoditasItems.length === 0) {
+        nodes.push(el("p", "py-6 text-sm text-base-content/80", { text: "Tidak ada komoditas di kelas ini." }));
+      } else {
+        const ul = el("ul", "list divide-y divide-base-200");
+        for (const card of state.komoditasItems) ul.append(createKomoditasRow(card, ""));
+        nodes.push(ul);
+      }
+    }
+
+    mainSlot.replaceChildren(...nodes);
+  }
+
+  // --- Render modal kualitas ---
+  function renderModalList(detail, query) {
+    if (!detail) return;
+    if (detail.state === "loading") {
+      const loading = el("div", "py-4 flex items-center gap-2 text-sm text-base-content/80");
+      loading.append(
+        el("span", "loading loading-dots loading-sm"),
+        el("span", "", { text: "Memuat variasi kualitas…" }),
+      );
+      modalBody.replaceChildren(loading);
+      return;
+    }
+    if (detail.state === "error") {
+      const err = el("div", "alert alert-error alert-soft text-sm", {
+        text: `Gagal memuat variasi kualitas: ${detail.error}`,
+      });
+      err.setAttribute("role", "alert");
+      modalBody.replaceChildren(err);
+      return;
+    }
+    if (detail.kualitas.length === 0) {
+      modalBody.replaceChildren(
+        el("p", "py-3 text-sm text-base-content/80", {
+          role: "kualitas-empty",
+          text: "Komoditas ini tidak punya variasi kualitas.",
+        }),
+      );
+      return;
+    }
+
+    const needle = kualitasFilterText.trim().toLowerCase();
+    const filtered = needle
+      ? detail.kualitas.filter((k) => {
+          const hay = `${k.kode_kual ?? ""} ${k.nama_kual ?? ""}`.toLowerCase();
+          return hay.includes(needle);
+        })
+      : detail.kualitas;
+
+    if (filtered.length === 0) {
+      modalBody.replaceChildren(
+        el("p", "py-3 text-sm text-base-content/80", {
+          role: "kualitas-empty",
+          text: "Tidak ada variasi yang cocok.",
+        }),
+      );
+      return;
+    }
+
+    const highlightTerm = kualitasFilterText.trim() || query;
+    const ul = el("ul", "list divide-y divide-base-200");
+    for (const k of filtered) {
+      const li = el("li", "list-row px-1 py-2 flex items-baseline gap-2", { role: "kualitas-row" });
+      li.append(el("span", "kode-text font-mono text-xs shrink-0", { text: k.kode_kual ?? "-" }));
+      const nameSpan = el("span", "text-sm text-base-content break-words flex-1");
+      appendHighlighted(nameSpan, k.nama_kual ?? "-", highlightTerm);
+      li.append(nameSpan);
+      ul.append(li);
+    }
+    modalBody.replaceChildren(ul);
+  }
+
+  function renderDetail(state) {
+    const detail = state.detail;
+    if (!detail) {
+      activeDetailId = null;
+      kualitasFilterText = "";
+      filterInput.value = "";
+      clearToast();
+      if (modal.open) modal.close();
+      return;
+    }
+
+    if (detail.item.id !== activeDetailId) {
+      activeDetailId = detail.item.id;
+      kualitasFilterText = "";
+      filterInput.value = "";
+      clearToast();
+    }
+
+    const codeEl = el("span", "kode-text font-mono text-lg font-semibold", {
+      role: "komoditas-code",
+      text: detail.item.kode_kom,
+    });
+    const nameEl = el("h2", "text-base font-semibold text-base-content break-words", {
+      text: detail.item.nama,
+    });
+    modalHeader.replaceChildren(codeEl, nameEl);
+    appendPageLines(modalHeader, detail.item);
+
+    renderModalList(detail, state.query);
+    if (!modal.open && typeof modal.showModal === "function") {
+      modal.showModal();
+    }
+  }
+
+  filterInput.addEventListener("input", () => {
+    kualitasFilterText = filterInput.value;
+    const current = controller.getState();
+    renderModalList(current.detail, current.query);
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    const kodeKom = controller.getState().detail?.item?.kode_kom;
+    if (!kodeKom) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard tidak tersedia");
+      await navigator.clipboard.writeText(kodeKom);
+      showToast(`Kode ${kodeKom} disalin`, "alert-success");
+    } catch {
+      showToast("Gagal menyalin kode", "alert-error");
+    }
+  });
+
+  closeBtn.addEventListener("click", () => {
+    if (modal.open) modal.close();
+    else controller.closeKualitas();
+  });
+
+  modal.addEventListener("close", () => {
+    clearToast();
+    if (!destroyed) controller.closeKualitas();
+  });
+
+  // --- Sinkronisasi state ke DOM ---
+  function render(state) {
+    if (destroyed) return;
+
+    const syncKey = `${state.dbReady}|${state.sync?.state}|${state.sync?.progress?.loaded ?? ""}|${state.sync?.progress?.total ?? ""}|${state.sync?.error ?? ""}`;
+    if (syncKey !== lastSyncKey) {
+      lastSyncKey = syncKey;
+      const banner = buildSyncBanner(state.sync, state.dbReady);
+      if (banner) bannerSlot.replaceChildren(banner);
+      else bannerSlot.replaceChildren();
+    }
+
+    const mainKey = JSON.stringify([
+      state.hierarchyState,
+      state.hierarchyError,
+      state.currentKode,
+      state.komoditasState,
+      state.komoditasError,
+      state.query,
+      state.searchState,
+      state.searchError,
+      state.resultsTruncated,
+      state.dbError,
+    ]);
+    const mainRef = `${mainKey}|${state.nodes.length}|${state.komoditasItems.length}|${state.results.length}|${state.breadcrumbs.length}`;
+    // Bandingkan referensi array juga agar pembaruan isi (mis. sesudah refresh hierarki) ikut dirender.
+    const sameLists =
+      lastMainRef &&
+      lastMainRef.key === mainRef &&
+      lastMainRef.nodes === state.nodes &&
+      lastMainRef.komoditas === state.komoditasItems &&
+      lastMainRef.results === state.results &&
+      lastMainRef.breadcrumbs === state.breadcrumbs;
+    if (!sameLists) {
+      lastMainRef = {
+        key: mainRef,
+        nodes: state.nodes,
+        komoditas: state.komoditasItems,
+        results: state.results,
+        breadcrumbs: state.breadcrumbs,
+      };
+      renderMain(state);
+    }
+
+    if (state.detail !== lastDetailRef) {
+      lastDetailRef = state.detail;
+      renderDetail(state);
+    }
+  }
+
+  const unsubscribe = controller.subscribe(render);
+  render(controller.getState());
+  controller.bootstrap();
+
+  return {
+    destroy() {
+      destroyed = true;
+      clearTimeout(debounceTimer);
+      clearToast();
+      unsubscribe();
+      controller.destroy();
+      if (modal.open) modal.close();
+      container.replaceChildren();
+    },
+  };
+}

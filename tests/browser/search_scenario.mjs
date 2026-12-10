@@ -1,0 +1,533 @@
+// Skenario browser T-009 (mode `webcheck run`): verifikasi layar Cari Kode (33 cek).
+// Menjalankan: node tools/webcheck.mjs run tests/browser/search_scenario.mjs
+// Cek A1-A9, B1-B3, C1-C8, D1-D8, F1-F4, G1 mengikuti Step 15 pada
+// docs/superpowers/plans/2026-12-09-search-ui.md.
+export const name = "search_scenario";
+
+const HARNESS = "tests/browser/search_check.html";
+const DB_PATH = "/data/master-komoditas.sqlite";
+const CACHE = "spkrt-data-v1";
+const RELEASE_MS = 500;
+
+function installBrowserUtils() {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+
+  const toLinear = (c) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+
+  const toRgb = (cssColor) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = cssColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return [r, g, b];
+  };
+
+  const luminance = ([r, g, b]) =>
+    0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+
+  const contrastRatio = (fgCss, bgCss) => {
+    const l1 = luminance(toRgb(fgCss));
+    const l2 = luminance(toRgb(bgCss));
+    const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  const resetStorage = async (cacheNames) => {
+    const root = await navigator.storage.getDirectory();
+    try {
+      await root.removeEntry("spkrt-sahpool", { recursive: true });
+    } catch (error) {
+      if (error?.name !== "NotFoundError") throw error;
+    }
+    for (const n of cacheNames) await caches.delete(n);
+  };
+
+  window.__u = {
+    toRgb,
+    luminance,
+    contrastRatio,
+    resetStorage,
+    failDb: false,
+    fetchImpl: (url, init) => {
+      if (window.__u.failDb && String(url).includes("/data/master-komoditas.sqlite")) {
+        return Promise.reject(new TypeError("Simulasi unduhan DB gagal"));
+      }
+      return fetch(url, init);
+    },
+  };
+}
+
+export async function run({ page, context, baseUrl, timeout }) {
+  const log = [];
+  let pass = 0;
+  let fail = 0;
+
+  function record(id, label, ok, detail) {
+    if (ok) pass++;
+    else fail++;
+    log.push(`${ok ? "PASS" : "FAIL"} ${id} ${label}${detail !== undefined ? ` | ${detail}` : ""}`);
+  }
+
+  async function group(id, labels, fn) {
+    let results;
+    try {
+      results = await fn();
+    } catch (error) {
+      const msg = String(error?.message ?? error).split("\n")[0];
+      for (const label of labels) record(id, label, false, `aksi gagal: ${msg}`);
+      return;
+    }
+    labels.forEach((label, i) => {
+      const [ok, detail] = results[i];
+      record(id, label, ok, detail);
+    });
+  }
+
+  const allowedAborted = new Set([`${baseUrl}${DB_PATH}`]);
+  const ignored = { aborted: 0 };
+  const unexpected = [];
+
+  page.on("requestfailed", (r) => {
+    const err = r.failure()?.errorText ?? "";
+    if (err === "net::ERR_ABORTED" && allowedAborted.has(r.url())) ignored.aborted++;
+    else unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
+  });
+  page.on("console", (msg) => {
+    if (msg.type() !== "error") return;
+    if (/favicon\.ico/.test(msg.location()?.url ?? "")) return;
+    unexpected.push(`console.error: ${msg.text()}`);
+  });
+  page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
+  page.on("response", (res) => {
+    if (res.status() < 400) return;
+    if (new URL(res.url()).pathname === "/favicon.ico") return;
+    unexpected.push(`http: ${res.status()} ${res.url()}`);
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseUrl });
+
+  await page.goto(`${baseUrl}/${HARNESS}`, { waitUntil: "load", timeout });
+  await page.waitForFunction(() => window.__ready === true, null, { timeout });
+  await page.evaluate(installBrowserUtils);
+
+  // ---------- P1: muat awal ----------
+  log.push("--- sesi P1 ---");
+  await page.evaluate(async (cacheName) => {
+    await window.__u.resetStorage([cacheName]);
+    window.__search.start();
+  }, CACHE);
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-role="hierarchy-row"]').length === 12,
+    null,
+    { timeout },
+  );
+
+  await group("A", [
+    'A1 html[data-theme="corporate"]',
+    'A2 meta[name="color-scheme"] = light',
+    "A3 color-scheme terhitung = light saat media dark",
+    "A4 latar body luminans >= 0,8",
+    "A5 tepat 12 hierarchy-row",
+    "A6 0 elemen .card di #app-search",
+    'A7 scan-button disabled & memuat "Scan Kamera"',
+    "A8 tinggi tiap hierarchy-row >= 44 px",
+    "A9 kontras row-code pertama >= 4,5",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const html = document.documentElement;
+      const meta = document.querySelector('meta[name="color-scheme"]')?.getAttribute("content");
+      const computedScheme = getComputedStyle(html).colorScheme;
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const bodyLum = window.__u.luminance(window.__u.toRgb(bodyBg));
+      const rows = [...document.querySelectorAll('[data-role="hierarchy-row"]')];
+      const cards = document.querySelectorAll("#app-search .card").length;
+      const scan = document.querySelector('[data-role="scan-button"]');
+      const minHeight = rows.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
+      const firstCode = document.querySelector('[data-role="row-code"]');
+      const codeColor = firstCode ? getComputedStyle(firstCode).color : "";
+      const codeContrast = firstCode ? window.__u.contrastRatio(codeColor, bodyBg) : 0;
+      return {
+        theme: html.getAttribute("data-theme"),
+        meta,
+        computedScheme,
+        bodyLum,
+        rowCount: rows.length,
+        cards,
+        scanDisabled: Boolean(scan?.disabled),
+        scanText: scan?.textContent?.trim() ?? "",
+        minHeight,
+        codeContrast,
+        codeColor,
+      };
+    });
+    return [
+      [r.theme === "corporate", r.theme],
+      [r.meta === "light", String(r.meta)],
+      [r.computedScheme === "light", r.computedScheme],
+      [r.bodyLum >= 0.8, `lum=${r.bodyLum.toFixed(3)}`],
+      [r.rowCount === 12, `count=${r.rowCount}`],
+      [r.cards === 0, `cards=${r.cards}`],
+      [r.scanDisabled && r.scanText.includes("Scan Kamera"), `disabled=${r.scanDisabled} text=${r.scanText}`],
+      [r.minHeight >= 44, `minHeight=${r.minHeight.toFixed(1)}px`],
+      [r.codeContrast >= 4.5, `ratio=${r.codeContrast.toFixed(2)} color=${r.codeColor}`],
+    ];
+  });
+
+  // Pastikan DB terbuka sebelum jelajah ke KELAS dan pencarian.
+  await page.waitForFunction(() => window.__search.dbClient?.isReady() === true, null, { timeout });
+
+  // ---------- B1-B3: drill-down hierarki ----------
+  await group("B1", ["breadcrumbs ada & jumlah anak cocok hierarchy.json"], async () => {
+    const expectedChildren = await page.evaluate(async () => {
+      const doc = await (await fetch("/data/hierarchy.json")).json();
+      const first = document.querySelector('[data-role="hierarchy-row"]');
+      const kode = first.dataset.kode;
+      const node = doc.items.find((n) => n.kode === kode);
+      first.click();
+      return node?.children?.length ?? -1;
+    });
+    await page.waitForSelector('[data-role="breadcrumbs"]', { timeout });
+    const actualCount = await page.locator('[data-role="hierarchy-row"]').count();
+    return [[actualCount === expectedChildren && actualCount > 0, `actual=${actualCount} expected=${expectedChildren}`]];
+  });
+
+  await group("B2", ["turun ke SUBKELOMPOK lalu KELAS: jumlah komoditas cocok DB"], async () => {
+    await page.locator('[data-role="hierarchy-row"]').first().click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="hierarchy-row"]').length > 0,
+      null,
+      { timeout },
+    );
+    const kodeKelas = await page.locator('[data-role="hierarchy-row"]').first().getAttribute("data-kode");
+    await page.locator('[data-role="hierarchy-row"]').first().click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="komoditas-row"]').length > 0,
+      null,
+      { timeout },
+    );
+    const { uiCount, dbCount } = await page.evaluate(async (kl) => {
+      const uiCount = document.querySelectorAll('[data-role="komoditas-row"]').length;
+      const dbCount = (await window.__search.dbClient.listByKelas(kl)).length;
+      return { uiCount, dbCount };
+    }, kodeKelas);
+    return [[uiCount === dbCount && uiCount >= 1, `kode=${kodeKelas} ui=${uiCount} db=${dbCount}`]];
+  });
+
+  await group("B3", ["klik crumb-root: 12 hierarchy-row, 0 komoditas-row"], async () => {
+    await page.locator('[data-role="crumb-root"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll('[data-role="hierarchy-row"]').length === 12 &&
+        document.querySelectorAll('[data-role="komoditas-row"]').length === 0,
+      null,
+      { timeout },
+    );
+    const h = await page.locator('[data-role="hierarchy-row"]').count();
+    const k = await page.locator('[data-role="komoditas-row"]').count();
+    return [[h === 12 && k === 0, `hierarchy=${h} komoditas=${k}`]];
+  });
+
+  // ---------- C1-C8: pencarian, sorotan, penggabungan kualitas ----------
+  const searchInput = page.locator('[data-role="search-input"]');
+  await searchInput.fill("beras");
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-role="komoditas-row"]').length >= 1,
+    null,
+    { timeout },
+  );
+
+  await group("C1-C4", [
+    'C1 ketik "beras": >= 1 komoditas-row, 0 hierarchy-row',
+    'C2 >= 1 match & semua berteks "beras"',
+    "C3 tiap komoditas-row punya 2 page-line & teks badge sah",
+    "C4 kontras komoditas-code pertama >= 4,5",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const allowedBadges = new Set(["Pasti", "Rentang Kelas", "Rentang Kategori", "Tidak tercetak"]);
+      const komRows = [...document.querySelectorAll('[data-role="komoditas-row"]')];
+      const hierCount = document.querySelectorAll('[data-role="hierarchy-row"]').length;
+      const matches = [...document.querySelectorAll('[data-role="match"]')].map((m) =>
+        m.textContent.toLowerCase(),
+      );
+      const validLines = komRows.every((row) => {
+        const lines = [...row.querySelectorAll('[data-role="page-line"]')];
+        const badges = [...row.querySelectorAll('[data-role="badge"]')];
+        return (
+          lines.length === 2 &&
+          badges.length === 2 &&
+          badges.every((b) => allowedBadges.has(b.textContent.trim()))
+        );
+      });
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const firstCode = document.querySelector('[data-role="komoditas-code"]');
+      const codeContrast = firstCode
+        ? window.__u.contrastRatio(getComputedStyle(firstCode).color, bodyBg)
+        : 0;
+      return {
+        komCount: komRows.length,
+        hierCount,
+        matches,
+        validLines,
+        codeContrast,
+      };
+    });
+    return [
+      [r.komCount >= 1 && r.hierCount === 0, `kom=${r.komCount} hier=${r.hierCount}`],
+      [r.matches.length >= 1 && r.matches.every((m) => m === "beras"), `matches=${r.matches.length}`],
+      [r.validLines, `rows=${r.komCount}`],
+      [r.codeContrast >= 4.5, `ratio=${r.codeContrast.toFixed(2)}`],
+    ];
+  });
+
+  // Pilih kueri kualitas secara dinamis dari DB nyata (Step 15: dari hasil search("beras")).
+  const kualTarget = await page.evaluate(async () => {
+    const candidates = await window.__search.dbClient.search("beras");
+    for (const item of candidates) {
+      const list = await window.__search.dbClient.getKualitas(item.id);
+      for (const k of list) {
+        const term = String(k.nama_kual ?? "").trim();
+        if (term.length < 3) continue;
+        const hits = await window.__search.dbClient.search(term);
+        const found = hits.find((h) => h.kode_kom === item.kode_kom && h.matchedKualitas?.length > 0);
+        if (found) return { query: term, kodeKom: item.kode_kom };
+      }
+    }
+    return null;
+  });
+
+  if (!kualTarget) throw new Error("Tidak menemukan komoditas uji kualitas dari search('beras')");
+  log.push(`  dinamis C5: query="${kualTarget.query}" kode_kom=${kualTarget.kodeKom}`);
+
+  await searchInput.fill(kualTarget.query);
+  await page.waitForFunction(
+    (kode) =>
+      Boolean(document.querySelector(`[data-role="komoditas-row"][data-kode-kom="${kode}"] [data-role="kualitas-note"]`)),
+    kualTarget.kodeKom,
+    { timeout },
+  );
+
+  await group("C5-C6", [
+    'C5 baris komoditas induk memuat kualitas-note berawalan "Cocok di kualitas:"',
+    "C6 kontras kualitas-note >= 4,5",
+  ], async () => {
+    const r = await page.evaluate((kode) => {
+      const note = document.querySelector(
+        `[data-role="komoditas-row"][data-kode-kom="${kode}"] [data-role="kualitas-note"]`,
+      );
+      const bodyBg = getComputedStyle(document.body).backgroundColor;
+      const ratio = note ? window.__u.contrastRatio(getComputedStyle(note).color, bodyBg) : 0;
+      return { text: note?.textContent ?? "", ratio };
+    }, kualTarget.kodeKom);
+    return [
+      [r.text.startsWith("Cocok di kualitas:"), r.text],
+      [r.ratio >= 4.5, `ratio=${r.ratio.toFixed(2)}`],
+    ];
+  });
+
+  await group("C7", ['ketik "zzzqqq": empty memuat "Tidak ada hasil" & 0 komoditas-row'], async () => {
+    await searchInput.fill("zzzqqq");
+    await page.waitForSelector('[data-role="empty"]', { timeout });
+    const text = await page.locator('[data-role="empty"]').textContent();
+    const count = await page.locator('[data-role="komoditas-row"]').count();
+    return [[Boolean(text?.includes("Tidak ada hasil")) && count === 0, `${text} count=${count}`]];
+  });
+
+  await group("C8", ["kosongkan kotak cari: 12 hierarchy-row kembali & 0 komoditas-row"], async () => {
+    await searchInput.fill("");
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll('[data-role="hierarchy-row"]').length === 12 &&
+        document.querySelectorAll('[data-role="komoditas-row"]').length === 0,
+      null,
+      { timeout },
+    );
+    const h = await page.locator('[data-role="hierarchy-row"]').count();
+    const k = await page.locator('[data-role="komoditas-row"]').count();
+    return [[h === 12 && k === 0, `hierarchy=${h} komoditas=${k}`]];
+  });
+
+  // ---------- D1-D8: modal variasi kualitas, salin, toast, tutup ----------
+  await searchInput.fill(kualTarget.query);
+  const targetRow = page.locator(`[data-role="komoditas-row"][data-kode-kom="${kualTarget.kodeKom}"]`);
+  await targetRow.waitFor({ state: "visible", timeout });
+  await targetRow.click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-role="kualitas-modal"]')?.open === true &&
+      document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length > 0,
+    null,
+    { timeout },
+  );
+
+  await group("D1-D2", [
+    "D1 kualitas-modal terbuka (dialog.open)",
+    "D2 kualitas-modal punya kelas modal-bottom",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const dlg = document.querySelector('[data-role="kualitas-modal"]');
+      return { open: Boolean(dlg?.open), hasBottom: dlg?.classList.contains("modal-bottom") ?? false };
+    });
+    return [
+      [r.open, String(r.open)],
+      [r.hasBottom, String(r.hasBottom)],
+    ];
+  });
+
+  await group("D3-D4", [
+    "D3 klik copy-code: toast di dalam modal terlihat & memuat kode_kom",
+    "D4 navigator.clipboard.readText() = kode_kom",
+  ], async () => {
+    await page.locator('[data-role="copy-code"]').click();
+    await page.waitForSelector('[data-role="kualitas-modal"] [data-role="toast"]', { timeout });
+    const r = await page.evaluate(async () => {
+      const toast = document.querySelector('[data-role="kualitas-modal"] [data-role="toast"]');
+      const rect = toast?.getBoundingClientRect();
+      const clip = await navigator.clipboard.readText();
+      return {
+        insideModal: Boolean(toast),
+        visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+        toastText: toast?.textContent ?? "",
+        clip,
+      };
+    });
+    return [
+      [r.insideModal && r.visible && r.toastText.includes(kualTarget.kodeKom), r.toastText],
+      [r.clip === kualTarget.kodeKom, r.clip],
+    ];
+  });
+
+  await group("D5", ['writeText ditolak: toast memuat "Gagal menyalin"'], async () => {
+    await page.evaluate(() => {
+      const rejector = () => Promise.reject(new Error("clipboard ditolak"));
+      try {
+        Object.defineProperty(navigator.clipboard, "writeText", { value: rejector, configurable: true });
+      } catch {
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: rejector },
+          configurable: true,
+        });
+      }
+    });
+    await page.locator('[data-role="copy-code"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="kualitas-modal"] [data-role="toast"]')?.textContent?.includes("Gagal menyalin"),
+      null,
+      { timeout },
+    );
+    const toastText = await page.locator('[data-role="kualitas-modal"] [data-role="toast"]').textContent();
+    return [[Boolean(toastText?.includes("Gagal menyalin")), toastText]];
+  });
+
+  await group("D6-D8", [
+    'D6 filter "zzzqqq": kualitas-empty memuat "Tidak ada variasi yang cocok"',
+    "D7 klik close-modal: dialog.open = false",
+    "D8 klik backdrop (5,5): dialog.open = false",
+  ], async () => {
+    await page.locator('[data-role="kualitas-filter"]').fill("zzzqqq");
+    await page.waitForSelector('[data-role="kualitas-empty"]', { timeout });
+    const emptyText = await page.locator('[data-role="kualitas-empty"]').textContent();
+
+    await page.locator('[data-role="close-modal"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="kualitas-modal"]')?.open === false,
+      null,
+      { timeout },
+    );
+    const openAfterClose = await page.evaluate(() => document.querySelector('[data-role="kualitas-modal"]')?.open);
+
+    await targetRow.click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="kualitas-modal"]')?.open === true,
+      null,
+      { timeout },
+    );
+    await page.mouse.click(5, 5);
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="kualitas-modal"]')?.open === false,
+      null,
+      { timeout },
+    );
+    const openAfterBackdrop = await page.evaluate(() => document.querySelector('[data-role="kualitas-modal"]')?.open);
+
+    return [
+      [Boolean(emptyText?.includes("Tidak ada variasi yang cocok")), emptyText],
+      [openAfterClose === false, `open=${openAfterClose}`],
+      [openAfterBackdrop === false, `open=${openAfterBackdrop}`],
+    ];
+  });
+
+  // ---------- F1-F4: kegagalan unduhan DB pertama + coba ulang ----------
+  log.push("--- sesi P2 ---");
+  await page.evaluate(() => window.__search.stop());
+  await page.waitForTimeout(RELEASE_MS);
+  await page.evaluate(async (cacheName) => {
+    await window.__u.resetStorage([cacheName]);
+    window.__u.failDb = true;
+    window.__search.start({ fetchImpl: window.__u.fetchImpl });
+  }, CACHE);
+
+  await page.waitForSelector('[data-role="db-error"]', { timeout });
+  await group("F1-F3", [
+    "F1 db-error terlihat dengan teks galat",
+    "F2 retry-db ada",
+    "F3 12 hierarchy-row tetap tampil saat DB galat",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const err = document.querySelector('[data-role="db-error"]');
+      const retry = document.querySelector('[data-role="retry-db"]');
+      const rows = document.querySelectorAll('[data-role="hierarchy-row"]').length;
+      return {
+        errVisible: Boolean(err && err.getBoundingClientRect().height > 0),
+        errText: err?.textContent?.trim() ?? "",
+        hasRetry: Boolean(retry),
+        rows,
+      };
+    });
+    return [
+      [r.errVisible && r.errText.length > 0, r.errText],
+      [r.hasRetry, String(r.hasRetry)],
+      [r.rows === 12, `rows=${r.rows}`],
+    ];
+  });
+
+  await group("F4", ['retry-db memulihkan DB & cari "beras" >= 1 hasil'], async () => {
+    await page.evaluate(() => {
+      window.__u.failDb = false;
+    });
+    await page.locator('[data-role="retry-db"]').click();
+    await page.waitForFunction(
+      () => !document.querySelector('[data-role="db-error"]') && window.__search.dbClient?.isReady() === true,
+      null,
+      { timeout },
+    );
+    await page.locator('[data-role="search-input"]').fill("beras");
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="komoditas-row"]').length >= 1,
+      null,
+      { timeout },
+    );
+    const errGone = (await page.locator('[data-role="db-error"]').count()) === 0;
+    const count = await page.locator('[data-role="komoditas-row"]').count();
+    return [[errGone && count >= 1, `errGone=${errGone} komoditas=${count}`]];
+  });
+
+  await page.evaluate(() => window.__search.stop()).catch(() => {});
+  await page.waitForTimeout(RELEASE_MS);
+
+  log.push(`sinyal diizinkan: requestfailed ERR_ABORTED .sqlite=${ignored.aborted}`);
+  record(
+    "G1",
+    "tidak ada sinyal browser tak terduga",
+    unexpected.length === 0,
+    unexpected.length ? unexpected.join(" ; ") : "bersih",
+  );
+  log.push(`RESULT search_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);
+  return { pass, fail, logText: log.join("\n") + "\n", allowBrowserErrors: true };
+}
