@@ -44,6 +44,7 @@ Strategi: tema DaisyUI `corporate` apa adanya (terang, biru, datar), dikunci lew
 - **`base-100/200/300` dan `base-content`:** latar, permukaan baris, garis tipis, teks.
 - **Status halaman:** `success` (Pasti), `warning` (Rentang Kelas), `ghost`/netral (Rentang Kategori dan Tidak tercetak), sesuai pemetaan D-016.
 - **Kontras:** teks berukuran kecil, termasuk kode komoditas, minimal 4,5:1 terhadap latarnya. Bila `primary` pada `base-100` kurang, pakai turunan lebih gelap dari `primary` (The Token Rule), jangan hue baru. Ukur dengan alat kontras sebelum dianggap lulus.
+- **Dua pengecualian token (D-022, D-023):** ikon `assets/icons/camera.png` (berwarna, pilihan user) dan `assets/icons/search.png` (hitam murni netral, pilihan user) adalah gambar PNG dengan warnanya sendiri. Hanya keduanya yang mengecualikan The Token Rule; semua warna UI lain tetap token tema, dan ikon PNG lain butuh keputusan baru.
 - **Pemuatan tema:** salin blok variabel `corporate` ke `css/app.css` (tanpa `themes.css` penuh dan tanpa tema lain), sehingga mudah di-cache `sw.js`. Keputusan implementasi akhir ada pada Planner.
 
 **The Label Rule.** Status halaman tidak pernah hanya berupa warna; teks badge selalu ada.
@@ -58,7 +59,7 @@ Dua peran: sans netral yang terbaca untuk teks (system font stack, tanpa unduhan
 
 ## Layout
 
-Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Hierarki dan hasil cari berupa daftar polos tanpa kartu (kesepakatan menunggu keputusan Planner atas kata "kartu" di D-016). Detail komoditas dan variasi kualitas memakai sheet dari bawah dengan pegangan tarik. Target sentuh minimal 44 px. Hasil cari menebalkan kata yang cocok.
+Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Ikon kamera (Scan Kamera) berada di dalam kotak cari, di sisi kanan, satu baris dengan input, mengikuti pola pencarian visual yang sudah dikenal; tidak ada tombol terpisah (D-022). Fitur kamera belum aktif: ikon tidak melakukan apa pun selain memunculkan keterangan "Scan Kamera segera hadir" sesaat, sebagai pesan kecil di bawah bilah cari yang tidak menggeser daftar. Input diberi ruang di kanan agar tombol "x" bawaan peramban berada di kiri ikon. Hierarki dan hasil cari berupa daftar polos tanpa kartu (kesepakatan menunggu keputusan Planner atas kata "kartu" di D-016). Detail komoditas dan variasi kualitas memakai sheet dari bawah dengan pegangan tarik. Kotak "Filter variasi kualitas" di sheet itu berbentuk sama dengan kotak cari utama (tinggi 44 px, font monospace) dengan ikon lup dekoratif 24 px di sisi kiri; ikon bukan kontrol, sentuhan padanya memfokuskan kotak, dan sisi kanan dibiarkan untuk tombol "x" bawaan peramban (D-023). Target sentuh minimal 44 px, termasuk ikon kamera (gambar 24 px, area sentuh 44 x 44 px). Hasil cari menebalkan kata yang cocok.
 
 ## Elevation & Depth
 
@@ -76,6 +77,8 @@ Radius mengikuti tema `corporate` (sudut kecil); tidak ada override radius. Kota
 - Pakai komponen DaisyUI (`input`, `btn`, `badge`, `modal`, `progress`, `toast`) dan baca skill `daisyui` sebelum menulis kelas.
 - Tampilkan progres unduhan DB dan jalan coba ulang saat gagal (D-019).
 - Tampilkan "Cocok di kualitas: ..." pada komoditas induk.
+- Letakkan ikon Scan Kamera di dalam kotak cari; keterangan "segera hadir" hanya muncul saat ikon disentuh (D-022).
+- Beri kotak "Filter variasi kualitas" bentuk yang sama dengan kotak cari utama, dengan ikon lup dekoratif di kiri (D-023).
 - Verifikasi tampilan di ponsel bermode gelap, lalu pastikan tetap terang.
 
 **Don't**
@@ -85,4 +88,6 @@ Radius mengikuti tema `corporate` (sudut kecil); tidak ada override radius. Kota
 - Jangan override radius atau mengganti komponen DaisyUI dengan komponen buatan sendiri tanpa alasan tertulis.
 - Jangan memakai ulang ilustrasi atau merek Sibaku.
 - Jangan membuat rentang halaman terlihat seperti halaman pasti.
+- Jangan memakai atribut `disabled` untuk ikon Scan Kamera (DaisyUI menurunkan opasitasnya); pakai `aria-disabled="true"` (D-022).
+- Jangan menjadikan ikon lup di kotak filter sebagai tombol atau tab stop, dan jangan menambah ikon PNG ketiga tanpa keputusan baru (D-023).
 - Jangan menjalankan `/impeccable live` sebelum CSP dan skrip pendukungnya disetujui user.

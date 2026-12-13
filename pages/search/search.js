@@ -17,6 +17,16 @@ const DEBOUNCE_MS = 200;
 const TOAST_MS = 2200;
 const BYTES_PER_MB = 1024 * 1024;
 
+// Ikon Scan Kamera (T-012, D-022). Dihitung dari lokasi modul ini, bukan dari dokumen, agar
+// benar di harness (tests/browser/), root aplikasi, dan subpath GitHub Pages.
+const SCAN_ICON_URL = new URL("../../assets/icons/camera.png", import.meta.url).href;
+const SCAN_LABEL = "Scan Kamera (segera hadir)";
+const SCAN_HINT_TEXT = "Scan Kamera segera hadir";
+const SCAN_HINT_MS = 2500;
+const SCAN_HINT_BASE_CLASS = "absolute end-0 top-full mt-1 max-w-full pointer-events-none text-sm";
+const SCAN_HINT_BOX_CLASS =
+  "rounded-field border border-base-300 bg-base-200 px-3 py-1.5 text-base-content";
+
 /**
  * Memetakan PageBadge (dari formatPageBadge) ke kelas DaisyUI dan teks terlihat (D-020 butir 7).
  * Untuk `none`, detail dikosongkan agar tidak menduplikasi teks badge "Tidak tercetak".
@@ -149,6 +159,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
   let destroyed = false;
   let debounceTimer = null;
   let toastTimer = null;
+  let scanHintTimer = null;
   let lastSyncKey = "";
   let lastMainRef = null;
   let lastDetailRef = null;
@@ -158,26 +169,59 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
   // --- Elemen persisten (dibuat sekali agar fokus keyboard tidak pernah hilang). ---
   const root = el("div", "flex flex-col gap-2 text-base-content");
 
-  const searchBar = el("div", "sticky top-0 z-10 bg-base-100 py-2 border-b border-base-300 flex items-center gap-2");
-  const searchInput = el("input", "input font-mono flex-1 min-w-0", {
+  // Bilah cari menempel (sticky) sehingga menjadi acuan posisi absolut keterangan Scan Kamera.
+  const searchBar = el("div", "sticky top-0 z-10 bg-base-100 py-2 border-b border-base-300");
+  const searchField = el("div", "relative min-w-0");
+  const searchInput = el("input", "input font-mono w-full h-11 pe-11", {
     role: "search-input",
     type: "search",
     autocomplete: "off",
     "aria-label": "Cari kode atau nama komoditas",
-    placeholder: "Cari nama, merek, atau kode (mis. beras, 118 SUPER)…",
+    placeholder: "Cari nama, merek, atau kode",
   });
-  const scanButton = el("button", "btn shrink-0", {
+  // D-022: ikon kamera di dalam kotak cari (kanan). aria-disabled (bukan disabled) agar tetap
+  // terbaca, bisa difokus, dan bisa disentuh untuk memunculkan keterangan; tanpa teks terlihat.
+  // DaisyUI memberi pointer-events: none pada tombol aria-disabled, sehingga sentuhan jatuh ke
+  // input di bawahnya; pointer-events-auto mengembalikannya (dibuktikan skenario H6/H7).
+  const scanButton = el("button", "btn btn-ghost btn-square absolute end-0 top-0 size-11 p-0 pointer-events-auto", {
     role: "scan-button",
     type: "button",
-    disabled: true,
-    title: "Scan Kamera (segera hadir)",
-    "aria-label": "Scan Kamera (segera hadir)",
+    "aria-disabled": "true",
+    title: SCAN_LABEL,
+    "aria-label": SCAN_LABEL,
   });
   scanButton.append(
-    document.createTextNode("Scan Kamera"),
-    el("span", "sr-only", { text: " (segera hadir)" }),
+    el("img", "size-6 pointer-events-none", {
+      src: SCAN_ICON_URL,
+      alt: "",
+      width: 24,
+      height: 24,
+    }),
   );
-  searchBar.append(searchInput, scanButton);
+  searchField.append(searchInput, scanButton);
+  // Wadah aria-live selalu ada di DOM sebelum teks diisi; tanpa isi tingginya 0 (tanpa padding
+  // dan border) sehingga tidak menggeser apa pun, dan posisinya absolut tepat di bawah bilah
+  // (tidak menggeser daftar). Kotak berlatar opaque token tema hanya ada saat berisi teks.
+  const scanHint = el("div", SCAN_HINT_BASE_CLASS, { role: "scan-hint" });
+  scanHint.setAttribute("aria-live", "polite");
+  searchBar.append(searchField, scanHint);
+
+  function hideScanHint() {
+    clearTimeout(scanHintTimer);
+    scanHintTimer = null;
+    scanHint.className = SCAN_HINT_BASE_CLASS;
+    scanHint.textContent = "";
+  }
+
+  // Sinkron di handler klik (tanpa await); sentuhan berikutnya menyetel ulang timer, bukan menambah pesan.
+  function showScanHint() {
+    clearTimeout(scanHintTimer);
+    scanHint.className = `${SCAN_HINT_BASE_CLASS} ${SCAN_HINT_BOX_CLASS}`;
+    scanHint.textContent = SCAN_HINT_TEXT;
+    scanHintTimer = setTimeout(hideScanHint, SCAN_HINT_MS);
+  }
+
+  scanButton.addEventListener("click", showScanHint);
 
   const bannerSlot = el("div");
   const mainSlot = el("div", "flex flex-col gap-2");
@@ -245,6 +289,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
   }
 
   searchInput.addEventListener("input", () => {
+    hideScanHint();
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
@@ -643,6 +688,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     destroy() {
       destroyed = true;
       clearTimeout(debounceTimer);
+      clearTimeout(scanHintTimer);
       clearToast();
       unsubscribe();
       controller.destroy();

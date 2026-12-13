@@ -1,7 +1,10 @@
-// Skenario browser T-009 (mode `webcheck run`): verifikasi layar Cari Kode (33 cek).
+// Skenario browser T-009 + T-012 (mode `webcheck run`): verifikasi layar Cari Kode (41 cek).
 // Menjalankan: node tools/webcheck.mjs run tests/browser/search_scenario.mjs
 // Cek A1-A9, B1-B3, C1-C8, D1-D8, F1-F4, G1 mengikuti Step 15 pada
-// docs/superpowers/plans/2026-12-09-search-ui.md.
+// docs/superpowers/plans/2026-12-09-search-ui.md (33 cek, T-009).
+// T-012 (D-022, docs/superpowers/plans/2026-12-11-scan-kamera-ikon.md): A7 diperbarui
+// (ikon kamera, aria-disabled, tanpa teks terlihat) dan grup H1-H8 ditambah (keterangan
+// "Scan Kamera segera hadir") sehingga total 41 cek.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -37,6 +40,19 @@ function installBrowserUtils() {
     return (hi + 0.05) / (lo + 0.05);
   };
 
+  // Warna opaque bila hasil gambar di atas hitam dan di atas putih identik (T-012, H2).
+  const isOpaque = (css) => {
+    const px = (base) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data].join(",");
+    };
+    return px("#000000") === px("#ffffff");
+  };
+
   const resetStorage = async (cacheNames) => {
     const root = await navigator.storage.getDirectory();
     try {
@@ -51,6 +67,7 @@ function installBrowserUtils() {
     toRgb,
     luminance,
     contrastRatio,
+    isOpaque,
     resetStorage,
     failDb: false,
     fetchImpl: (url, init) => {
@@ -136,7 +153,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     "A4 latar body luminans >= 0,8",
     "A5 tepat 12 hierarchy-row",
     "A6 0 elemen .card di #app-search",
-    'A7 scan-button disabled & memuat "Scan Kamera"',
+    "A7 scan-button: ikon kamera termuat, aria-disabled, tanpa teks terlihat, >= 44 px, keterangan tersembunyi",
     "A8 tinggi tiap hierarchy-row >= 44 px",
     "A9 kontras row-code pertama >= 4,5",
   ], async () => {
@@ -149,6 +166,13 @@ export async function run({ page, context, baseUrl, timeout }) {
       const rows = [...document.querySelectorAll('[data-role="hierarchy-row"]')];
       const cards = document.querySelectorAll("#app-search .card").length;
       const scan = document.querySelector('[data-role="scan-button"]');
+      const scanImg = scan?.querySelector("img") ?? null;
+      const scanRect = scan?.getBoundingClientRect();
+      const scanHint = document.querySelector('[data-role="scan-hint"]');
+      const scanHintHidden =
+        !scanHint ||
+        scanHint.textContent.trim() === "" ||
+        scanHint.getBoundingClientRect().height === 0;
       const minHeight = rows.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
       const firstCode = document.querySelector('[data-role="row-code"]');
       const codeColor = firstCode ? getComputedStyle(firstCode).color : "";
@@ -160,8 +184,18 @@ export async function run({ page, context, baseUrl, timeout }) {
         bodyLum,
         rowCount: rows.length,
         cards,
+        scanExists: Boolean(scan),
+        scanAriaDisabled: scan?.getAttribute("aria-disabled") ?? null,
         scanDisabled: Boolean(scan?.disabled),
         scanText: scan?.textContent?.trim() ?? "",
+        scanW: scanRect?.width ?? 0,
+        scanH: scanRect?.height ?? 0,
+        imgExists: Boolean(scanImg),
+        imgAlt: scanImg?.getAttribute("alt") ?? null,
+        imgWidthAttr: scanImg?.getAttribute("width") ?? null,
+        imgHeightAttr: scanImg?.getAttribute("height") ?? null,
+        imgLoaded: Boolean(scanImg?.complete) && (scanImg?.naturalWidth ?? 0) > 0,
+        scanHintHidden,
         minHeight,
         codeContrast,
         codeColor,
@@ -174,11 +208,146 @@ export async function run({ page, context, baseUrl, timeout }) {
       [r.bodyLum >= 0.8, `lum=${r.bodyLum.toFixed(3)}`],
       [r.rowCount === 12, `count=${r.rowCount}`],
       [r.cards === 0, `cards=${r.cards}`],
-      [r.scanDisabled && r.scanText.includes("Scan Kamera"), `disabled=${r.scanDisabled} text=${r.scanText}`],
+      [
+        r.scanExists &&
+          r.scanAriaDisabled === "true" &&
+          r.scanDisabled === false &&
+          r.scanText === "" &&
+          r.scanW >= 44 &&
+          r.scanH >= 44 &&
+          r.imgExists &&
+          r.imgAlt === "" &&
+          r.imgWidthAttr === "24" &&
+          r.imgHeightAttr === "24" &&
+          r.imgLoaded &&
+          r.scanHintHidden,
+        `ada=${r.scanExists} aria-disabled=${r.scanAriaDisabled} disabled=${r.scanDisabled} teks="${r.scanText}" ukuran=${r.scanW.toFixed(1)}x${r.scanH.toFixed(1)}px img=${r.imgExists} alt=${JSON.stringify(r.imgAlt)} w=${r.imgWidthAttr} h=${r.imgHeightAttr} termuat=${r.imgLoaded} keteranganTersembunyi=${r.scanHintHidden}`,
+      ],
       [r.minHeight >= 44, `minHeight=${r.minHeight.toFixed(1)}px`],
       [r.codeContrast >= 4.5, `ratio=${r.codeContrast.toFixed(2)} color=${r.codeColor}`],
     ];
   });
+
+  // ---------- H1-H8: ikon Scan Kamera & keterangan "segera hadir" (T-012, D-022) ----------
+  // Semua aksi locator dan tunggu di grup ini memakai timeout pendek (5000 ms), bukan timeout runner,
+  // agar fase merah tidak menggantung. Klik locator memakai force: Playwright memperlakukan
+  // aria-disabled="true" sebagai tidak aktif dan menunggu tanpa batas; tombol memang sengaja
+  // aria-disabled (bukan disabled) agar tetap bisa difokus dan disentuh.
+  const ACT_MS = 5000;
+  const HINT_GONE_MS = 4000;
+  const hintIsHidden = () => {
+    const h = document.querySelector('[data-role="scan-hint"]');
+    return !h || h.textContent.trim() === "" || h.getBoundingClientRect().height === 0;
+  };
+  const hintIsVisible = () => {
+    const h = document.querySelector('[data-role="scan-hint"]');
+    return Boolean(h) && h.textContent.trim() !== "" && h.getBoundingClientRect().height > 0;
+  };
+  const browseRestored = () =>
+    document.querySelectorAll('[data-role="hierarchy-row"]').length === 12 &&
+    document.querySelectorAll('[data-role="komoditas-row"]').length === 0;
+  const scanBtn = page.locator('[data-role="scan-button"]');
+  const scanInput = page.locator('[data-role="search-input"]');
+
+  await group("H1-H5", [
+    "H1 klik scan-button (sinkron): scan-hint terlihat & berteks segera hadir",
+    "H2 kontras teks scan-hint terhadap latarnya >= 4,5 & latar opaque",
+    "H3 kueri tetap kosong, 12 hierarchy-row, baris pertama tidak bergeser (<= 0,5 px)",
+    "H4 390 px: tanpa scroll horizontal, padding kanan input >= 44, tombol di dalam input, keterangan di dalam viewport",
+    "H5 klik kedua langsung: tepat 1 elemen scan-hint",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const firstRow = document.querySelector('[data-role="hierarchy-row"]');
+      const topBefore = firstRow.getBoundingClientRect().top;
+      const btn = document.querySelector('[data-role="scan-button"]');
+      btn.click();
+      const hint = document.querySelector('[data-role="scan-hint"]');
+      const hintRect = hint?.getBoundingClientRect();
+      const hintText = hint?.textContent?.trim() ?? "";
+      const hintVisible = Boolean(hint) && hintText !== "" && Boolean(hintRect) && hintRect.height > 0;
+      const style = hint ? getComputedStyle(hint) : null;
+      const ratio = style ? window.__u.contrastRatio(style.color, style.backgroundColor) : 0;
+      const opaque = style ? window.__u.isOpaque(style.backgroundColor) : false;
+      const input = document.querySelector('[data-role="search-input"]');
+      const inputRect = input.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      const rowsAfter = document.querySelectorAll('[data-role="hierarchy-row"]');
+      const topAfter = rowsAfter[0]?.getBoundingClientRect().top ?? NaN;
+      const root = document.documentElement;
+      const padRight = parseFloat(getComputedStyle(input).paddingRight);
+      const inside =
+        btnRect.left >= inputRect.left - 0.5 &&
+        btnRect.right <= inputRect.right + 0.5 &&
+        btnRect.top >= inputRect.top - 0.5 &&
+        btnRect.bottom <= inputRect.bottom + 0.5;
+      const hintInViewport = Boolean(hintRect) && hintRect.left >= 0 && hintRect.right <= root.clientWidth;
+      const measured = {
+        hintVisible,
+        hintText,
+        ratio,
+        opaque,
+        queryValue: input.value,
+        rowCount: rowsAfter.length,
+        topDelta: Math.abs(topAfter - topBefore),
+        scrollWidth: root.scrollWidth,
+        clientWidth: root.clientWidth,
+        padRight,
+        inside,
+        hintInViewport,
+      };
+      btn.click();
+      measured.hintCountAfterSecond = document.querySelectorAll('[data-role="scan-hint"]').length;
+      return measured;
+    });
+    return [
+      [r.hintVisible && r.hintText.includes("segera hadir"), `visible=${r.hintVisible} teks="${r.hintText}"`],
+      [r.hintVisible && r.opaque && r.ratio >= 4.5, `ratio=${r.ratio.toFixed(2)} opaque=${r.opaque}`],
+      [
+        r.hintVisible && r.queryValue === "" && r.rowCount === 12 && r.topDelta <= 0.5,
+        `keteranganTerlihat=${r.hintVisible} query="${r.queryValue}" rows=${r.rowCount} geserTop=${Number.isNaN(r.topDelta) ? "NaN" : r.topDelta.toFixed(2)}px`,
+      ],
+      [
+        r.scrollWidth <= r.clientWidth && r.padRight >= 44 && r.inside && r.hintInViewport,
+        `scrollW=${r.scrollWidth} clientW=${r.clientWidth} padKanan=${r.padRight}px tombolDiDalam=${r.inside} keteranganDiViewport=${r.hintInViewport}`,
+      ],
+      [r.hintCountAfterSecond === 1, `jumlah scan-hint=${r.hintCountAfterSecond}`],
+    ];
+  });
+
+  await group("H6", ["H6 mengetik menyembunyikan keterangan seketika; kosongkan kembali ke mode jelajah"], async () => {
+    await page.waitForFunction(hintIsHidden, null, { timeout: HINT_GONE_MS });
+    await scanBtn.click({ force: true, timeout: ACT_MS });
+    await page.waitForFunction(hintIsVisible, null, { timeout: ACT_MS });
+    await scanInput.fill("b", { timeout: ACT_MS });
+    const hiddenNow = await page.evaluate(hintIsHidden);
+    await scanInput.fill("", { timeout: ACT_MS });
+    await page.waitForFunction(browseRestored, null, { timeout });
+    return [[hiddenNow, `tersembunyiSeketikaSaatMengetik=${hiddenNow}`]];
+  });
+
+  await group("H7", ["H7 keterangan terlihat sesudah klik lalu hilang sendiri dalam <= 4000 ms"], async () => {
+    await page.waitForFunction(hintIsHidden, null, { timeout: HINT_GONE_MS });
+    await scanBtn.click({ force: true, timeout: ACT_MS });
+    await page.waitForFunction(hintIsVisible, null, { timeout: ACT_MS });
+    const startedAt = Date.now();
+    await page.waitForFunction(hintIsHidden, null, { timeout: HINT_GONE_MS });
+    const elapsed = Date.now() - startedAt;
+    return [[true, `hilangSetelah~${elapsed}ms`]];
+  });
+
+  await group("H8", ["H8 fokus keyboard + Enter pada scan-button memunculkan keterangan, lalu hilang"], async () => {
+    await page.waitForFunction(hintIsHidden, null, { timeout: HINT_GONE_MS });
+    await scanBtn.focus({ timeout: ACT_MS });
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(hintIsVisible, null, { timeout: ACT_MS });
+    await page.waitForFunction(hintIsHidden, null, { timeout: HINT_GONE_MS });
+    return [[true, "Enter memunculkan keterangan lalu hilang"]];
+  });
+
+  // Pastikan mode jelajah utuh dan keterangan hilang sebelum grup B (B1 mengklik baris pertama).
+  await scanInput.fill("", { timeout: ACT_MS }).catch(() => {});
+  await page.waitForFunction(browseRestored, null, { timeout });
+  await page.waitForFunction(hintIsHidden, null, { timeout: HINT_GONE_MS }).catch(() => {});
 
   // Pastikan DB terbuka sebelum jelajah ke KELAS dan pencarian.
   await page.waitForFunction(() => window.__search.dbClient?.isReady() === true, null, { timeout });
