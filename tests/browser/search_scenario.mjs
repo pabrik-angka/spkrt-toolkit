@@ -5,6 +5,8 @@
 // T-012 (D-022, docs/superpowers/plans/2026-12-11-scan-kamera-ikon.md): A7 diperbarui
 // (ikon kamera, aria-disabled, tanpa teks terlihat) dan grup H1-H8 ditambah (keterangan
 // "Scan Kamera segera hadir") sehingga total 41 cek.
+// T-013 (D-023, docs/superpowers/plans/2026-12-13-filter-kualitas-ikon.md): grup I1-I4
+// (ikon lup pada kotak filter variasi kualitas) sesudah D1-D2 sehingga total 45 cek.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -546,6 +548,130 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [
       [r.open, String(r.open)],
       [r.hasBottom, String(r.hasBottom)],
+    ];
+  });
+
+  // ---------- I1-I4: ikon lup pada kotak filter variasi (T-013, D-023) ----------
+  await group("I1-I4", [
+    "I1 kualitas-filter terlihat & tinggi >= 44 px",
+    "I2 ikon lup termuat, di dalam kotak filter, dan terlukis di atas input (fokus & tidak fokus)",
+    "I3 sentuh ikon memfokuskan kotak filter; ikon tidak fokusabel",
+    "I4 padding kiri >= 44, ikon di dalam input, tanpa scroll horizontal, placeholder & aria-label tetap",
+  ], async () => {
+    // Beri waktu gambar ikon termuat; bila elemen tak ada, langsung lanjut agar tiap cek tercatat.
+    await page.waitForFunction(
+      () => {
+        const img = document.querySelector('[data-role="kualitas-filter-icon"] img');
+        return !img || img.complete;
+      },
+      null,
+      { timeout: ACT_MS },
+    );
+    // Sheet modal-bottom masih meluncur naik sesaat sesudah dibuka; ukur setelah diam, kalau
+    // tidak pusat ikon bisa berada di luar viewport (elementFromPoint = null).
+    await page.waitForFunction(
+      () => {
+        const box = document.querySelector('[data-role="kualitas-modal"] .modal-box');
+        return box.getAnimations().length === 0 && box.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
+      },
+      null,
+      { timeout: ACT_MS },
+    );
+    const r = await page.evaluate(() => {
+      const input = document.querySelector('[data-role="kualitas-filter"]');
+      const icon = document.querySelector('[data-role="kualitas-filter-icon"]');
+      const img = icon?.querySelector("img") ?? null;
+      const box = document.querySelector('[data-role="kualitas-modal"] .modal-box');
+      const inputRect = input?.getBoundingClientRect();
+      const iconRect = icon?.getBoundingClientRect();
+      const cx = iconRect ? iconRect.left + iconRect.width / 2 : null;
+      const cy = iconRect ? iconRect.top + iconRect.height / 2 : null;
+      // Bukti ikon TERLUKIS di atas input (bukan sekadar termuat): pembungkus ikon memakai
+      // pointer-events-none, jadi elementFromPoint biasa selalu mengembalikan input. Buka sementara
+      // pointer-events agar hit-test mengikuti urutan lukis, lalu kembalikan nilai inline semula.
+      const closeBtn = document.querySelector('[data-role="close-modal"]');
+      const iconOnTop = () => {
+        if (!icon || cx === null) return false;
+        const prev = icon.style.pointerEvents;
+        icon.style.pointerEvents = "auto";
+        const hit = document.elementFromPoint(cx, cy);
+        icon.style.pointerEvents = prev;
+        return hit !== null && icon.contains(hit);
+      };
+      closeBtn?.focus();
+      const paintUnfocused = iconOnTop();
+      input?.focus();
+      const paintFocused = iconOnTop();
+      // showModal() sudah memfokuskan kotak filter; pindahkan fokus agar klik I3 tidak lulus hampa.
+      closeBtn?.focus();
+      return {
+        paintUnfocused,
+        paintFocused,
+        width: inputRect?.width ?? 0,
+        height: inputRect?.height ?? 0,
+        imgExists: Boolean(img),
+        imgAlt: img?.getAttribute("alt") ?? null,
+        imgWidthAttr: img?.getAttribute("width") ?? null,
+        imgHeightAttr: img?.getAttribute("height") ?? null,
+        imgLoaded: Boolean(img?.complete) && (img?.naturalWidth ?? 0) > 0,
+        cx,
+        cy,
+        hitRole: cx === null ? null : (document.elementFromPoint(cx, cy)?.dataset.role ?? null),
+        hitTag:
+          cx === null
+            ? null
+            : `${document.elementFromPoint(cx, cy)?.tagName}.${document.elementFromPoint(cx, cy)?.className}`,
+        viewportH: window.innerHeight,
+        focusedBefore: document.activeElement?.dataset.role ?? null,
+        iconFocusable:
+          !icon || icon.hasAttribute("tabindex") || Boolean(icon.querySelector("button, a, [tabindex]")),
+        padLeft: input ? parseFloat(getComputedStyle(input).paddingLeft) : 0,
+        iconInside:
+          Boolean(iconRect && inputRect) &&
+          iconRect.left >= inputRect.left - 0.5 &&
+          iconRect.right <= inputRect.right + 0.5 &&
+          iconRect.top >= inputRect.top - 0.5 &&
+          iconRect.bottom <= inputRect.bottom + 0.5,
+        scrollWidth: box?.scrollWidth ?? 0,
+        clientWidth: box?.clientWidth ?? 0,
+        placeholder: input?.getAttribute("placeholder") ?? null,
+        ariaLabel: input?.getAttribute("aria-label") ?? null,
+      };
+    });
+    let focusedAfter = null;
+    if (r.cx !== null) {
+      await page.mouse.click(r.cx, r.cy);
+      focusedAfter = await page.evaluate(() => document.activeElement?.dataset.role ?? null);
+    }
+    log.push(`  ukuran filter: tinggi=${r.height.toFixed(1)}px padKiri=${r.padLeft}px`);
+    return [
+      [r.height >= 44 && r.width > 0, `tinggi=${r.height.toFixed(1)}px lebar=${r.width.toFixed(1)}px`],
+      [
+        r.imgExists &&
+          r.imgAlt === "" &&
+          r.imgWidthAttr === "24" &&
+          r.imgHeightAttr === "24" &&
+          r.imgLoaded &&
+          r.iconInside &&
+          r.paintUnfocused &&
+          r.paintFocused,
+        `img=${r.imgExists} alt=${JSON.stringify(r.imgAlt)} w=${r.imgWidthAttr} h=${r.imgHeightAttr} termuat=${r.imgLoaded} diDalam=${r.iconInside} diAtasInput(takFokus)=${r.paintUnfocused} diAtasInput(fokus)=${r.paintFocused}`,
+      ],
+      [
+        r.hitRole === "kualitas-filter" &&
+          r.focusedBefore !== "kualitas-filter" &&
+          focusedAfter === "kualitas-filter" &&
+          !r.iconFocusable,
+        `hit=${r.hitRole} elemen=${r.hitTag} titik=${r.cx},${r.cy} viewportH=${r.viewportH} fokusSebelum=${r.focusedBefore} fokusSesudah=${focusedAfter} fokusabel=${r.iconFocusable}`,
+      ],
+      [
+        r.padLeft >= 44 &&
+          r.iconInside &&
+          r.scrollWidth <= r.clientWidth &&
+          r.placeholder === "Filter variasi kualitas…" &&
+          r.ariaLabel === "Filter variasi kualitas",
+        `padKiri=${r.padLeft}px diDalam=${r.iconInside} scrollW=${r.scrollWidth} clientW=${r.clientWidth} placeholder="${r.placeholder}" aria="${r.ariaLabel}"`,
+      ],
     ];
   });
 

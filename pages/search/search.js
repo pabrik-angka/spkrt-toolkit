@@ -20,6 +20,8 @@ const BYTES_PER_MB = 1024 * 1024;
 // Ikon Scan Kamera (T-012, D-022). Dihitung dari lokasi modul ini, bukan dari dokumen, agar
 // benar di harness (tests/browser/), root aplikasi, dan subpath GitHub Pages.
 const SCAN_ICON_URL = new URL("../../assets/icons/camera.png", import.meta.url).href;
+// Ikon lup dekoratif pada kotak filter variasi (T-013, D-023); pola src sama dengan ikon kamera.
+const SEARCH_ICON_URL = new URL("../../assets/icons/search.png", import.meta.url).href;
 const SCAN_LABEL = "Scan Kamera (segera hadir)";
 const SCAN_HINT_TEXT = "Scan Kamera segera hadir";
 const SCAN_HINT_MS = 2500;
@@ -232,13 +234,25 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
   const handleBar = el("div", "mx-auto h-1 w-10 rounded-full bg-base-300 sm:hidden");
   handleBar.setAttribute("aria-hidden", "true");
   const modalHeader = el("div", "flex flex-col gap-1 border-b border-base-200 pb-2");
-  const filterInput = el("input", "input input-sm w-full", {
+  // D-023: ikon hanya hiasan (pointer-events-none) sehingga sentuhan jatuh ke input. shrink-0 ada
+  // pada pembungkus agar tinggi 44 px tidak diciutkan kolom flex saat daftar variasi panjang.
+  // z-10 wajib: .input DaisyUI berposisi relative dengan latar opak dan dipasang SESUDAH ikon,
+  // jadi tanpa z-index input dilukis di atas ikon (T-013 Putaran 1).
+  const filterField = el("div", "relative min-w-0 shrink-0");
+  const filterIcon = el(
+    "span",
+    "pointer-events-none absolute inset-y-0 start-0 z-10 flex size-11 items-center justify-center",
+    { role: "kualitas-filter-icon" },
+  );
+  filterIcon.append(el("img", "size-6", { src: SEARCH_ICON_URL, alt: "", width: 24, height: 24 }));
+  const filterInput = el("input", "input font-mono w-full h-11 ps-11", {
     role: "kualitas-filter",
     type: "search",
     autocomplete: "off",
     "aria-label": "Filter variasi kualitas",
     placeholder: "Filter variasi kualitas…",
   });
+  filterField.append(filterIcon, filterInput);
   const modalBody = el("div", "overflow-y-auto flex-1 min-h-0");
   const modalActions = el("div", "modal-action mt-1");
   const copyBtn = el("button", "btn btn-primary", {
@@ -252,7 +266,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     text: "Tutup",
   });
   modalActions.append(copyBtn, closeBtn);
-  modalBox.append(handleBar, modalHeader, filterInput, modalBody, modalActions);
+  modalBox.append(handleBar, modalHeader, filterField, modalBody, modalActions);
 
   const backdropForm = el("form", "modal-backdrop", { method: "dialog" });
   backdropForm.append(el("button", "", { type: "submit", text: "tutup" }));
