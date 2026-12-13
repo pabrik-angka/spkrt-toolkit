@@ -2,6 +2,7 @@
 // memakai kelas DaisyUI 5 tema corporate (daftar polos, modal bawah, toast di dalam dialog).
 // Seluruh data teks dipasang lewat textContent / createElement tanpa markup mentah.
 import { createSearchController } from "./controller.js";
+import { formatKodeKual } from "./format.js";
 import { highlightMatch } from "./highlight.js";
 
 export { createSearchController };
@@ -359,7 +360,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
 
     if (card.matchedKualitas?.length) {
       const first = card.matchedKualitas[0];
-      const kualText = first.nama_kual || first.kode_kual || "";
+      const kualText = first.nama_kual || formatKodeKual(first.kode_kual);
       const noteEl = el("div", "text-xs text-base-content/80", { role: "kualitas-note" });
       noteEl.append(document.createTextNode("Cocok di kualitas: "));
       appendHighlighted(noteEl, kualText, query);
@@ -554,7 +555,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     const needle = kualitasFilterText.trim().toLowerCase();
     const filtered = needle
       ? detail.kualitas.filter((k) => {
-          const hay = `${k.kode_kual ?? ""} ${k.nama_kual ?? ""}`.toLowerCase();
+          const hay = `${formatKodeKual(k.kode_kual)} ${k.nama_kual ?? ""}`.toLowerCase();
           return hay.includes(needle);
         })
       : detail.kualitas;
@@ -573,7 +574,7 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     const ul = el("ul", "list divide-y divide-base-200");
     for (const k of filtered) {
       const li = el("li", "list-row px-1 py-2 flex items-baseline gap-2", { role: "kualitas-row" });
-      li.append(el("span", "kode-text font-mono text-xs shrink-0", { text: k.kode_kual ?? "-" }));
+      li.append(el("span", "kode-text font-mono text-xs shrink-0", { text: formatKodeKual(k.kode_kual) || "-" }));
       const nameSpan = el("span", "text-sm text-base-content break-words flex-1");
       appendHighlighted(nameSpan, k.nama_kual ?? "-", highlightTerm);
       li.append(nameSpan);

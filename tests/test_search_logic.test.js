@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   formatCommodityCard,
+  formatKodeKual,
   formatPageBadge,
 } from "../pages/search/format.js";
 import { createHierarchyNavigator } from "../pages/search/drilldown.js";
@@ -195,4 +196,36 @@ test("format.js and drilldown.js stay free of imports, DOM, and Node-only APIs",
       `${file}: tidak boleh memakai DOM atau API Node`,
     );
   }
+});
+
+// 13 (T-014, D-024)
+test("formatKodeKual pads one- and two-digit kualitas codes to three digits", () => {
+  assert.equal(formatKodeKual("5"), "005");
+  assert.equal(formatKodeKual("14"), "014");
+  assert.equal(formatKodeKual("0"), "000");
+  assert.equal(formatKodeKual(5), "005");
+});
+
+// 14
+test("formatKodeKual keeps three-digit codes unchanged and is idempotent", () => {
+  assert.equal(formatKodeKual("605"), "605");
+  assert.equal(formatKodeKual("005"), "005");
+  assert.equal(formatKodeKual(formatKodeKual("5")), "005");
+});
+
+// 15
+test("formatKodeKual trims and leaves non-numeric or longer codes unchanged", () => {
+  assert.equal(formatKodeKual(" 5 "), "005");
+  assert.equal(formatKodeKual("A1"), "A1");
+  assert.equal(formatKodeKual("5A"), "5A");
+  assert.equal(formatKodeKual("1234"), "1234");
+  assert.equal(formatKodeKual("1 2"), "1 2");
+});
+
+// 16
+test("formatKodeKual returns an empty string for null, undefined, and blank values", () => {
+  assert.equal(formatKodeKual(null), "");
+  assert.equal(formatKodeKual(undefined), "");
+  assert.equal(formatKodeKual(""), "");
+  assert.equal(formatKodeKual("   "), "");
 });

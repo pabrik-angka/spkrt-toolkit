@@ -1,4 +1,4 @@
-// Skenario browser T-009 + T-012 (mode `webcheck run`): verifikasi layar Cari Kode (41 cek).
+// Skenario browser T-009 + T-012 + T-013 + T-014 (mode `webcheck run`): verifikasi layar Cari Kode (47 cek).
 // Menjalankan: node tools/webcheck.mjs run tests/browser/search_scenario.mjs
 // Cek A1-A9, B1-B3, C1-C8, D1-D8, F1-F4, G1 mengikuti Step 15 pada
 // docs/superpowers/plans/2026-12-09-search-ui.md (33 cek, T-009).
@@ -7,6 +7,9 @@
 // "Scan Kamera segera hadir") sehingga total 41 cek.
 // T-013 (D-023, docs/superpowers/plans/2026-12-13-filter-kualitas-ikon.md): grup I1-I4
 // (ikon lup pada kotak filter variasi kualitas) sesudah D1-D2 sehingga total 45 cek.
+// T-014 (D-024, docs/superpowers/plans/2026-12-13-kode-kualitas-tiga-digit.md): grup J1-J2
+// (kode kualitas tampil 3 digit di modal dan filter variasi mencocokkan kode terformat)
+// sesudah D6-D8 sehingga total 47 cek.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -757,6 +760,71 @@ export async function run({ page, context, baseUrl, timeout }) {
       [openAfterBackdrop === false, `open=${openAfterBackdrop}`],
     ];
   });
+
+  // ---------- J1-J2: kode kualitas 3 digit di modal & filter variasi (T-014, D-024) ----------
+  // Data nyata: komoditas 0511003 (VITAMIN) memuat kualitas "5 CDR" dan "14 HEMAVITON" di DB.
+  const readKualitasRows = () =>
+    [...document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]')].map((li) => ({
+      code: li.querySelector(".kode-text")?.textContent?.trim() ?? "",
+      name: li.children[1]?.textContent?.trim() ?? "",
+    }));
+  const vitaminRow = page.locator('[data-role="komoditas-row"][data-kode-kom="0511003"]');
+  await searchInput.fill("HEMAVITON");
+  await vitaminRow.waitFor({ state: "visible", timeout });
+  await vitaminRow.click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-role="kualitas-modal"]')?.open === true &&
+      document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length > 0,
+    null,
+    { timeout },
+  );
+
+  await group("J1-J2", [
+    "J1 modal 0511003: semua kode kualitas 3 digit; 005 CDR dan 014 HEMAVITON ada",
+    'J2 filter "005" menemukan CDR (bukan HEMAVITON); filter "14" menemukan HEMAVITON',
+  ], async () => {
+    const all = await page.evaluate(readKualitasRows);
+    const allThree = all.length > 0 && all.every((k) => /^\d{3}$/.test(k.code));
+    const hasCdr = all.some((k) => k.code === "005" && k.name === "CDR");
+    const hasHema = all.some((k) => k.code === "014" && k.name === "HEMAVITON");
+    log.push(`  J1 kode pertama: ${all.slice(0, 6).map((k) => `${k.code} ${k.name}`).join(" | ")} (total ${all.length})`);
+
+    const filterBox = page.locator('[data-role="kualitas-filter"]');
+    const afterFilter = async (text) => {
+      await filterBox.fill(text, { timeout: ACT_MS });
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-role="kualitas-modal"] [data-role="kualitas-row"]') !== null ||
+          document.querySelector('[data-role="kualitas-modal"] [data-role="kualitas-empty"]') !== null,
+        null,
+        { timeout: ACT_MS },
+      );
+      return page.evaluate(readKualitasRows);
+    };
+    const f005 = await afterFilter("005");
+    const f14 = await afterFilter("14");
+
+    return [
+      [
+        allThree && hasCdr && hasHema,
+        `semua3digit=${allThree} 005CDR=${hasCdr} 014HEMAVITON=${hasHema} total=${all.length}`,
+      ],
+      [
+        f005.some((k) => k.code === "005" && k.name === "CDR") &&
+          !f005.some((k) => k.code === "014") &&
+          f14.some((k) => k.code === "014" && k.name === "HEMAVITON"),
+        `filter005=[${f005.map((k) => `${k.code} ${k.name}`).join(" | ")}] filter14AdaHEMAVITON=${f14.some((k) => k.code === "014" && k.name === "HEMAVITON")}`,
+      ],
+    ];
+  });
+  await page.locator('[data-role="kualitas-filter"]').fill("", { timeout: ACT_MS }).catch(() => {});
+  await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS }).catch(() => {});
+  await page
+    .waitForFunction(() => document.querySelector('[data-role="kualitas-modal"]')?.open === false, null, {
+      timeout: ACT_MS,
+    })
+    .catch(() => {});
 
   // ---------- F1-F4: kegagalan unduhan DB pertama + coba ulang ----------
   log.push("--- sesi P2 ---");

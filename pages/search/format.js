@@ -71,3 +71,14 @@ export function formatCommodityCard(row) {
     hasAnyPage: !lk.isEmpty || !s.isEmpty,
   };
 }
+
+// D-024: kode kualitas tampil 3 digit (hanya tampilan; DB tetap menyimpan apa adanya, D-010).
+// Hanya-digit dengan panjang < 3 diberi nol kiri; selain itu hasil trim apa adanya; kosong menjadi "".
+/**
+ * @param {string | number | null | undefined} value
+ * @returns {string}
+ */
+export function formatKodeKual(value) {
+  const text = String(value ?? "").trim();
+  return /^\d+$/.test(text) && text.length < 3 ? text.padStart(3, "0") : text;
+}
