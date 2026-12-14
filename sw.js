@@ -5,7 +5,7 @@
 // - Tanpa skipWaiting agar tab terbuka tidak mencampur modul lama dan baru.
 // Naikkan SHELL_VERSION hanya bila daftar precache atau kontrak ekspor antar-modul berubah.
 
-const SHELL_VERSION = "v1";
+const SHELL_VERSION = "v2";
 const SHELL_PREFIX = "spkrt-shell-";
 const SHELL_CACHE = SHELL_PREFIX + SHELL_VERSION;
 
@@ -24,9 +24,13 @@ const LOCAL_ASSETS = [
   "./pages/search/format.js",
   "./pages/search/drilldown.js",
   "./pages/search/highlight.js",
-  "./assets/icon.svg",
   "./assets/icons/camera.png",
   "./assets/icons/search.png",
+  "./assets/icons/icon-192.png",
+  "./assets/icons/icon-512.png",
+  "./assets/icons/icon-maskable-512.png",
+  "./assets/icons/apple-touch-icon.png",
+  "./assets/icons/favicon.ico",
 ];
 
 const SQLITE_PREFIX = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";

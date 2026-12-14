@@ -1,6 +1,7 @@
-// Skenario browser T-010 (mode `webcheck run`): PWA shell, service worker, dan offline (20 cek).
+// Skenario browser T-010/T-015 (mode `webcheck run`): PWA shell, service worker, dan offline (23 cek).
 // Menjalankan: node tools/webcheck.mjs run tests/browser/pwa_scenario.mjs
-// Spec: D-026 dan docs/superpowers/plans/2026-12-13-pwa-shell-offline.md (Step 3).
+// Spec: D-026, D-027, D-028 dan docs/superpowers/plans/2026-12-13-pwa-shell-offline.md (Step 3),
+// docs/superpowers/plans/2026-12-14-ikon-pwa-png.md (Step 3).
 export const name = "pwa_scenario";
 
 // Playwright baru meneruskan request milik service worker ke context.route() (Request.serviceWorker())
@@ -30,9 +31,13 @@ const LOCAL_ASSETS = [
   "pages/search/format.js",
   "pages/search/drilldown.js",
   "pages/search/highlight.js",
-  "assets/icon.svg",
   "assets/icons/camera.png",
   "assets/icons/search.png",
+  "assets/icons/icon-192.png",
+  "assets/icons/icon-512.png",
+  "assets/icons/icon-maskable-512.png",
+  "assets/icons/apple-touch-icon.png",
+  "assets/icons/favicon.ico",
 ];
 const CDN_ASSETS = [
   "https://cdn.jsdelivr.net/npm/daisyui@5",
@@ -69,32 +74,31 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   // --- Sinyal browser. ---
   let offline = false;
-  // Server webcheck menyajikan .svg sebagai application/octet-stream sehingga Chromium menolak ikon
-  // manifest. Yang diizinkan hanya dua sinyal ikon itu: pesan console tersebut, dan permintaan
-  // icon.svg yang dibatalkan Chromium (net::ERR_ABORTED, muncul tidak tetap). Keduanya dihitung di
-  // ignored.icon, dan G1 hanya lulus dengan sinyal itu bila SVG-nya sendiri terbukti bisa di-decode.
-  const ignored = { aborted: 0, offline: 0, icon: 0 };
-  const iconError = `Error while trying to use the following icon from the Manifest: ${baseUrl}/assets/icon.svg `;
-  let iconDecodes = false;
+  // Hanya tiga sinyal yang diizinkan (D-028 butir 4): ERR_ABORTED pada .sqlite, dan dua sinyal
+  // hierarchy.json saat offline. Tidak ada izin ikon: seluruh ikon PNG/ICO harus termuat tanpa galat.
+  const ignored = { aborted: 0, offline: 0 };
   const unexpected = [];
   const dbUrl = `${baseUrl}${DB_PATH}`;
   const hierarchyUrl = `${baseUrl}${HIERARCHY_PATH}`;
+  // Pengecualian /favicon.ico hanya untuk jalur akar persis; assets/icons/favicon.ico yang gagal TIDAK tertutup.
+  const isRootFavicon = (value) => {
+    try {
+      return new URL(value).pathname === "/favicon.ico";
+    } catch {
+      return false;
+    }
+  };
 
   page.on("requestfailed", (r) => {
     const err = r.failure()?.errorText ?? "";
     if (err === "net::ERR_ABORTED" && r.url() === dbUrl) ignored.aborted++;
-    else if (err === "net::ERR_ABORTED" && r.url() === `${baseUrl}/assets/icon.svg`) ignored.icon++;
     else if (offline && err === "net::ERR_INTERNET_DISCONNECTED" && r.url() === hierarchyUrl) ignored.offline++;
     else unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     const url = msg.location()?.url ?? "";
-    if (/favicon\.ico/.test(url)) return;
-    if (msg.text().startsWith(iconError)) {
-      ignored.icon++;
-      return;
-    }
+    if (isRootFavicon(url)) return;
     if (offline && url === hierarchyUrl && /Failed to load resource.*ERR_INTERNET_DISCONNECTED/.test(msg.text())) {
       ignored.offline++;
       return;
@@ -104,9 +108,38 @@ export async function run({ page, context, baseUrl, timeout }) {
   page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
   page.on("response", (res) => {
     if (res.status() < 400) return;
-    if (new URL(res.url()).pathname === "/favicon.ico") return;
+    if (isRootFavicon(res.url())) return;
     unexpected.push(`http: ${res.status()} ${res.url()}`);
   });
+
+  // --- Unduhan ikon manifest (D-029 opsi B). ---
+  // Chromium mengunduh ikon manifest di latar belakang; navigasi di tengah unduhan membatalkannya
+  // (net::ERR_ABORTED). Karena itu setiap goto/reload didahului tunggu sampai unduhan reda. G1 tetap ketat.
+  const manifestIconUrls = new Set(
+    ["icon-192.png", "icon-512.png", "icon-maskable-512.png"].map((file) => `${baseUrl}/assets/icons/${file}`),
+  );
+  const pendingIcons = new Set();
+  let iconRequests = 0;
+  let lastIconActivity = 0;
+  page.on("request", (r) => {
+    if (!manifestIconUrls.has(r.url())) return;
+    pendingIcons.add(r);
+    iconRequests++;
+    lastIconActivity = Date.now();
+  });
+  const iconSettled = (r) => {
+    if (pendingIcons.delete(r)) lastIconActivity = Date.now();
+  };
+  page.on("requestfinished", iconSettled);
+  page.on("requestfailed", iconSettled);
+  // Reda = tidak ada unduhan berjalan dan tidak ada aktivitas ikon selama quietMs; dibatasi maxMs.
+  const settleIcons = async (quietMs = 1500, maxMs = 10000) => {
+    const start = Date.now();
+    while (Date.now() - start < maxMs) {
+      if (pendingIcons.size === 0 && Date.now() - Math.max(start, lastIconActivity) >= quietMs) return;
+      await page.waitForTimeout(100);
+    }
+  };
 
   // --- Bantuan halaman. ---
   const count = (value) => page.locator(role(value)).count();
@@ -139,15 +172,6 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   // ---------- Fase A: online, tanpa ?sw=1 ----------
   await page.goto(`${baseUrl}/index.html`, { waitUntil: "load", timeout }).catch(() => {});
-  iconDecodes = await page
-    .evaluate(async () => {
-      const svg = await (await fetch("./assets/icon.svg")).text();
-      const img = new Image();
-      img.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-      await img.decode();
-      return img.naturalWidth > 0;
-    })
-    .catch(() => false);
 
   await check("A1", "judul dan tema corporate terang", async () => {
     const r = await page.evaluate(() => ({
@@ -230,7 +254,33 @@ export async function run({ page, context, baseUrl, timeout }) {
     }
   });
 
+  await check("A8", "link ikon kepala menunjuk favicon.ico dan apple-touch-icon yang bisa diambil", async () => {
+    const r = await page.evaluate(async () => {
+      const hrefOf = (rel) => document.querySelector(`link[rel="${rel}"]`)?.href ?? null;
+      const icon = hrefOf("icon");
+      const apple = hrefOf("apple-touch-icon");
+      const sizeOf = async (url) => {
+        if (!url) return { ok: false, bytes: 0 };
+        const res = await fetch(url);
+        return { ok: res.ok, bytes: (await res.arrayBuffer()).byteLength };
+      };
+      return { icon, apple, iconFetch: await sizeOf(icon), appleFetch: await sizeOf(apple) };
+    });
+    return [
+      !!r.icon &&
+        !!r.apple &&
+        r.icon.endsWith("/assets/icons/favicon.ico") &&
+        r.apple.endsWith("/assets/icons/apple-touch-icon.png") &&
+        r.iconFetch.ok &&
+        r.iconFetch.bytes > 0 &&
+        r.appleFetch.ok &&
+        r.appleFetch.bytes > 0,
+      JSON.stringify(r),
+    ];
+  });
+
   // ---------- Fase B: ?sw=1 ----------
+  await settleIcons();
   await page.goto(`${baseUrl}/index.html?sw=1`, { waitUntil: "load", timeout }).catch(() => {});
 
   await check("B1", "service worker terdaftar, aktif, dan mengendalikan halaman", async () => {
@@ -267,7 +317,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       [SHELL_PREFIX, [...LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
     );
 
-  await check("B2", "satu cache shell berisi 16 berkas lokal dan 4 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi 20 berkas lokal dan 4 URL CDN", async () => {
     const r = await inspectShell();
     return [r.shells.length === 1 && r.missing.length === 0, `shells=${r.shells} missing=${r.missing}`];
   });
@@ -287,6 +337,27 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [r.paths.length > 0 && sqlite.length === 0, `entri=${r.paths.length} sqlite=${sqlite}`];
   });
 
+  await check("B5", "Chromium mem-parse manifest tanpa galat dan memuat tiga ikon (any, any, maskable)", async () => {
+    const session = await context.newCDPSession(page);
+    try {
+      const m = await session.send("Page.getAppManifest");
+      const icons = JSON.parse(m.data || "{}").icons ?? [];
+      const purposes = icons.map((icon) => icon.purpose);
+      // Informasi saja, tanpa ditegaskan: galat lingkungan (mis. in-incognito) mungkin muncul di Playwright.
+      const install = await session.send("Page.getInstallabilityErrors").catch(() => ({ installabilityErrors: [] }));
+      log.push(`info installability errorId=${JSON.stringify((install.installabilityErrors ?? []).map((e) => e.errorId))}`);
+      return [
+        (m.errors ?? []).length === 0 &&
+          m.url.endsWith("/manifest.json") &&
+          icons.length === 3 &&
+          purposes.join(",") === "any,any,maskable",
+        `errors=${JSON.stringify(m.errors)} url=${m.url} purposes=${purposes}`,
+      ];
+    } finally {
+      await session.detach().catch(() => {});
+    }
+  });
+
   // ---------- Fase C: reload offline ----------
   // context.setOffline(true) hanya memutus request halaman; request yang dikirim service worker tetap
   // lolos ke jaringan, sehingga SW yang meneruskan ke jaringan juga akan lulus reload offline. Karena itu
@@ -300,8 +371,10 @@ export async function run({ page, context, baseUrl, timeout }) {
     }
     return route.fallback();
   };
+  await settleIcons();
   await page.reload({ waitUntil: "load", timeout }).catch(() => {});
   await waitRows("hierarchy-row", 12, timeout).catch(() => {});
+  await settleIcons();
   await context.route("**/*", blockServiceWorkerNetwork);
   offline = true;
   await context.setOffline(true);
@@ -362,6 +435,30 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [enabled, `enabled=${enabled}`];
   });
 
+  // C7 harus berada sebelum context.unroute: request SW ke jaringan masih digagalkan, jadi fetch berikut
+  // hanya lulus bila SW melayani keempat ikon dari cache (D-028 butir 3).
+  await check("C7", "ikon aplikasi tersaji offline dari cache service worker", async () => {
+    const urls = [
+      "./assets/icons/icon-192.png",
+      "./assets/icons/icon-maskable-512.png",
+      "./assets/icons/apple-touch-icon.png",
+      "./assets/icons/favicon.ico",
+    ];
+    const r = await page.evaluate(async (list) => {
+      const out = [];
+      for (const url of list) {
+        try {
+          const res = await fetch(url);
+          out.push({ url, ok: res.ok, bytes: (await res.arrayBuffer()).byteLength });
+        } catch (error) {
+          out.push({ url, ok: false, bytes: 0, error: String(error) });
+        }
+      }
+      return out;
+    }, urls);
+    return [r.length === 4 && r.every((x) => x.ok && x.bytes > 0), JSON.stringify(r)];
+  });
+
   // ---------- Fase D: online lagi ----------
   await context.unroute("**/*", blockServiceWorkerNetwork).catch(() => {});
   await context.setOffline(false);
@@ -393,17 +490,17 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await page.unroute("**/data/hierarchy.json").catch(() => {});
+  await settleIcons();
   await page.goto("about:blank").catch(() => {});
   await page.waitForTimeout(RELEASE_MS);
 
-  log.push(
-    `sinyal diizinkan: ERR_ABORTED .sqlite=${ignored.aborted} offline hierarchy=${ignored.offline} ikon manifest=${ignored.icon} (svg decode=${iconDecodes})`,
-  );
+  log.push(`info unduhan ikon manifest teramati=${iconRequests} belum selesai=${pendingIcons.size}`);
+  log.push(`sinyal diizinkan: ERR_ABORTED .sqlite=${ignored.aborted} offline hierarchy=${ignored.offline}`);
   record(
     "G1",
     "tidak ada sinyal browser tak terduga",
-    shellSeen && unexpected.length === 0 && (ignored.icon === 0 || iconDecodes),
-    unexpected.length ? unexpected.join(" ; ") : `shellSeen=${shellSeen} iconDecodes=${iconDecodes}`,
+    shellSeen && unexpected.length === 0,
+    unexpected.length ? unexpected.join(" ; ") : `shellSeen=${shellSeen}`,
   );
   log.push(`RESULT pwa_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);
   return { pass, fail, logText: log.join("\n") + "\n", allowBrowserErrors: true };

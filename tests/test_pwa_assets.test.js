@@ -21,6 +21,14 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const exists = (rel) => fs.existsSync(path.join(ROOT, rel));
 const urlOf = (req) => (typeof req === "string" ? req : req.url);
 
+/** Dimensi PNG dari header; melempar bila tanda tangan PNG salah (D-027 butir 4). */
+function pngSize(buffer) {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buffer.length < 24 || !buffer.subarray(0, 8).equals(signature)) throw new Error("bukan PNG");
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
+const readBinary = (rel) => fs.readFileSync(path.join(ROOT, rel));
+
 function makeCaches(fetchImpl) {
   const stores = new Map();
   const makeCache = () => {
@@ -196,13 +204,29 @@ test("1 manifest.json memenuhi kontrak PWA", () => {
   assert.equal(manifest.lang, "id");
   assert.equal(manifest.background_color, "#ffffff");
   assert.equal(manifest.theme_color, "#ffffff");
-  assert.ok(manifest.icons.length > 0);
+  assert.equal(manifest.icons.length, 3);
+  assert.deepEqual(
+    manifest.icons.map((icon) => icon.src),
+    ["./assets/icons/icon-192.png", "./assets/icons/icon-512.png", "./assets/icons/icon-maskable-512.png"],
+  );
+  assert.deepEqual(
+    manifest.icons.map((icon) => icon.type),
+    ["image/png", "image/png", "image/png"],
+  );
+  assert.deepEqual(
+    manifest.icons.map((icon) => icon.purpose),
+    ["any", "any", "maskable"],
+  );
+  assert.deepEqual(
+    manifest.icons.map((icon) => icon.sizes),
+    ["192x192", "512x512", "512x512"],
+  );
   for (const icon of manifest.icons) {
     assert.doesNotMatch(icon.src, /^(\/|http)/);
     assert.ok(exists(icon.src), icon.src);
+    const { width, height } = pngSize(readBinary(icon.src));
+    assert.equal(icon.sizes, `${width}x${height}`, `sizes tidak sama dengan piksel asli: ${icon.src}`);
   }
-  assert.equal(manifest.icons[0].type, "image/svg+xml");
-  assert.equal(manifest.icons[0].sizes, "any");
 });
 
 test("2 index.html dan js/app.js memakai path relatif, tema corporate terang, dan modul app.js", () => {
@@ -214,6 +238,11 @@ test("2 index.html dan js/app.js memakai path relatif, tema corporate terang, da
   assert.match(html, /href="\.\/manifest\.json"/);
   assert.match(html, /<script type="module" src="\.\/js\/app\.js">/);
   assert.doesNotMatch(html, /(href|src)="\/[^\/]/);
+  assert.match(html, /<link rel="icon" href="\.\/assets\/icons\/favicon\.ico"/);
+  assert.match(html, /<link rel="apple-touch-icon" href="\.\/assets\/icons\/apple-touch-icon\.png">/);
+  assert.ok(!html.includes("icon.svg"), "index.html masih merujuk icon.svg");
+  assert.ok(!read("manifest.json").includes("icon.svg"), "manifest.json masih merujuk icon.svg");
+  assert.ok(!read("sw.js").includes("icon.svg"), "sw.js masih merujuk icon.svg");
   const app = read("js/app.js");
   assert.ok(app.includes('"./sw.js"'));
   assert.ok(app.includes("updateViaCache"));
@@ -222,7 +251,28 @@ test("2 index.html dan js/app.js memakai path relatif, tema corporate terang, da
 
 test("3 precache mencakup closure impor shell dan ikon yang dirujuk new URL", async () => {
   const files = importClosure("js/app.js");
-  for (const extra of ["index.html", "manifest.json", "css/app.css", "assets/icon.svg"]) files.add(extra);
+  for (const extra of [
+    "index.html",
+    "manifest.json",
+    "css/app.css",
+    "assets/icons/icon-192.png",
+    "assets/icons/icon-512.png",
+    "assets/icons/icon-maskable-512.png",
+    "assets/icons/apple-touch-icon.png",
+    "assets/icons/favicon.ico",
+  ]) {
+    files.add(extra);
+  }
+  assert.ok(!files.has("assets/icon.svg"), "himpunan precache tidak boleh memuat assets/icon.svg");
+  // Semua ikon yang dirujuk manifest dan kepala index.html wajib ada di himpunan precache.
+  const manifestIcons = JSON.parse(read("manifest.json")).icons.map((icon) => path.posix.normalize(icon.src));
+  const headIcons = [...read("index.html").matchAll(/<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"/g)].map(
+    ([, href]) => path.posix.normalize(href),
+  );
+  assert.ok(manifestIcons.length > 0 && headIcons.length === 2);
+  for (const icon of [...manifestIcons, ...headIcons]) {
+    assert.ok(files.has(icon), `ikon dirujuk tetapi tidak di himpunan precache: ${icon}`);
+  }
   for (const guard of [
     "js/db-worker.js",
     "pages/search/controller.js",
@@ -371,10 +421,31 @@ test("10 navigasi menyajikan index.html dari cache, termasuk dengan query", asyn
 
 test("11 activate menghapus cache spkrt-shell lama tetapi tidak menyentuh cache lain", async () => {
   const sw = loadServiceWorker();
-  for (const name of ["spkrt-shell-lama", "spkrt-data-v1", "lain"]) await sw.cachesFake.open(name);
+  for (const name of ["spkrt-shell-lama", "spkrt-shell-v1", "spkrt-data-v1", "lain"]) await sw.cachesFake.open(name);
+  const before = new Set(await sw.cachesFake.keys());
   await sw.install();
-  const active = (await sw.cachesFake.keys()).find((n) => n.startsWith("spkrt-shell-") && n !== "spkrt-shell-lama");
+  // SHELL_VERSION harus naik dari v1: install membuat cache shell BARU, bukan memakai ulang nama spkrt-shell-v1.
+  const created = (await sw.cachesFake.keys()).filter((n) => !before.has(n));
+  assert.equal(created.length, 1, "install harus membuat satu cache shell baru (SHELL_VERSION bukan v1)");
+  const active = created[0];
+  assert.ok(active.startsWith("spkrt-shell-"));
+  assert.notEqual(active, "spkrt-shell-v1");
   await sw.activate();
   assert.deepEqual((await sw.cachesFake.keys()).sort(), [active, "lain", "spkrt-data-v1"].sort());
+  assert.ok(!(await sw.cachesFake.keys()).includes("spkrt-shell-v1"), "spkrt-shell-v1 harus terhapus");
   assert.equal(sw.claimed(), 1);
+});
+
+test("12 ikon PNG dan ICO sah: dimensi, tanda tangan, dan kepala", () => {
+  const sizes = { "icon-192.png": 192, "icon-512.png": 512, "icon-maskable-512.png": 512 };
+  for (const [file, side] of Object.entries(sizes)) {
+    const { width, height } = pngSize(readBinary(`assets/icons/${file}`));
+    assert.deepEqual([width, height], [side, side], file);
+  }
+  const apple = pngSize(readBinary("assets/icons/apple-touch-icon.png"));
+  assert.equal(apple.width, apple.height, "apple-touch-icon harus persegi");
+  assert.ok(apple.width >= 180, `apple-touch-icon terlalu kecil: ${apple.width}`);
+  const ico = readBinary("assets/icons/favicon.ico");
+  assert.deepEqual([...ico.subarray(0, 4)], [0x00, 0x00, 0x01, 0x00], "kepala ICO salah");
+  assert.ok(ico.readUInt16LE(4) >= 1, "ICO tanpa gambar");
 });

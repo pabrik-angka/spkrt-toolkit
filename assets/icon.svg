@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- #0082ce = padanan sRGB dari primary tema corporate, oklch(58% .158 241.966) di css/app.css
-       (OKLab -> sRGB linear -> gamma; kanal merah di luar gamut dipotong ke 0). D-026 butir 7. -->
-  <rect width="512" height="512" fill="#0082ce"/>
-  <text x="256" y="256" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="120" font-weight="700" text-anchor="middle" dominant-baseline="central" textLength="360" lengthAdjust="spacingAndGlyphs">SPKRT</text>
-</svg>
