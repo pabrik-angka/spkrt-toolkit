@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- PWA shell SPKRT Toolkit (T-010, D-026). Markup statis; perilaku ada di js/app.js. -->
+<html lang="id" data-theme="corporate">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
+  <title>SPKRT Toolkit</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body class="min-h-screen bg-base-100 text-base-content">
+<div class="mx-auto max-w-xl">
+  <!-- Header dan tab tidak sticky agar bilah cari halaman Cari Kode yang menempel di atas. -->
+  <header class="px-3 pt-3">
+    <div class="flex items-center gap-2">
+      <h1 data-role="app-title" class="min-w-0 flex-1 text-lg font-bold">SPKRT Toolkit</h1>
+      <span data-role="net-badge" class="badge badge-warning" hidden>Offline</span>
+      <button data-role="update-button" class="btn h-11 min-h-11" type="button">Cek Pembaruan</button>
+    </div>
+    <div data-role="update-status" class="text-right text-sm" aria-live="polite"></div>
+  </header>
+
+  <div role="tablist" class="tabs tabs-border px-3">
+    <button data-role="tab-cari" id="tab-cari" class="tab h-11 min-h-11 flex-1" type="button" role="tab" aria-selected="true" aria-controls="panel-cari">Cari Kode</button>
+    <button data-role="tab-validasi" id="tab-validasi" class="tab h-11 min-h-11 flex-1" type="button" role="tab" aria-selected="false" aria-controls="panel-validasi">Validasi</button>
+  </div>
+
+  <main>
+    <section data-role="panel-cari" id="panel-cari" role="tabpanel" aria-labelledby="tab-cari">
+      <div id="app-search" class="px-3 pb-3"></div>
+    </section>
+    <section data-role="panel-validasi" id="panel-validasi" role="tabpanel" aria-labelledby="tab-validasi" hidden>
+      <p class="p-3">Validasi kuesioner segera hadir.</p>
+    </section>
+  </main>
+</div>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
