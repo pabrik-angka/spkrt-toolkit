@@ -1,0 +1,80 @@
+// Klien Gemini untuk membaca tabel dari gambar hasil crop (D-032). Tanpa DOM.
+export const MODELS = Object.freeze(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+export const FIELDS = Object.freeze(["no", "jenis", "kualitas", "jumlah", "nilai", "cara", "pasar"]);
+
+const BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
+const PROMPT =
+  "Gambar ini tabel daftar komoditas tulisan tangan. Salin setiap baris yang terisi, apa adanya, " +
+  "tanpa memperbaiki ejaan atau menebak. Kolom: no (Nomor Urut), jenis (Jenis Barang), " +
+  "kualitas (Kualitas/Merek), jumlah (Jumlah dan Satuan), nilai (Nilai Rp), " +
+  "cara (kode Cara Perolehan), pasar (kode Jenis Pasar). Sel kosong diisi string kosong.";
+const SCHEMA = {
+  type: "object",
+  properties: {
+    rows: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: Object.fromEntries(FIELDS.map((f) => [f, { type: "string" }])),
+        required: [...FIELDS],
+      },
+    },
+  },
+  required: ["rows"],
+};
+
+export class ScanError extends Error {
+  /** @param {"key"|"offline"|"busy"|"bad-response"|"http"} kind */
+  constructor(kind, message) {
+    super(message);
+    this.name = "ScanError";
+    this.kind = kind;
+  }
+}
+
+export function buildRequest(imageBase64) {
+  return {
+    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: imageBase64 } }, { text: PROMPT }] }],
+    generationConfig: { responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } } },
+  };
+}
+
+export function parseResponse(body) {
+  const parts = body?.candidates?.[0]?.content?.parts ?? [];
+  const text = parts.filter((p) => typeof p?.text === "string" && !p.thought).map((p) => p.text).join("");
+  let rows;
+  try {
+    rows = JSON.parse(text).rows;
+  } catch {
+    throw new ScanError("bad-response", "Jawaban Gemini tidak bisa dibaca.");
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new ScanError("bad-response", "Tidak ada baris tabel yang terbaca.");
+  }
+  return rows.map((row) => Object.fromEntries(FIELDS.map((f) => [f, String(row?.[f] ?? "").trim()])));
+}
+
+export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 60000 }) {
+  const body = JSON.stringify(buildRequest(imageBase64));
+  for (const model of models) {
+    let res;
+    try {
+      res = await fetchImpl(`${BASE}${model}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new ScanError("offline", "Tidak bisa menghubungi Gemini. Periksa internet lalu coba lagi.");
+    }
+    if (res.ok) return parseResponse(await res.json().catch(() => null));
+    if (res.status === 429 || res.status === 503 || res.status === 404) continue;
+    const detail = await res.text().catch(() => "");
+    if (res.status === 401 || res.status === 403 || /API[_ ]key/i.test(detail)) {
+      throw new ScanError("key", "API key ditolak. Ganti API key.");
+    }
+    throw new ScanError("http", `Gemini membalas galat ${res.status}.`);
+  }
+  throw new ScanError("busy", "Gemini sedang sibuk atau kuota habis. Coba lagi beberapa saat.");
+}

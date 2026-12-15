@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chooseCode, createRow, editField, needsAttention } from "../pages/scan/rows.js";
+import { KEY_NAME, createStore } from "../pages/scan/store.js";
+import { cropPlan, moveCorner } from "../pages/scan/crop-math.js";
+
+const READ = { no: "1", jenis: "BERAS", kualitas: "LAHAP", jumlah: "1 KG", nilai: "8.000", cara: "2", pasar: "-" };
+const CHOICE = { kode: "0111001236", lk: { label: "Hal. 1" }, s: { label: "Hal. 2" } };
+const memory = () => {
+  const map = new Map();
+  return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) };
+};
+
+test("needsAttention: tanpa kode atau isian wajib kosong", () => {
+  const row = createRow(READ);
+  assert.equal(needsAttention(row), true);
+  const done = chooseCode(row, CHOICE);
+  assert.equal(needsAttention(done), false);
+  assert.equal(needsAttention(editField(done, "nilai", "")), true);
+});
+
+test("ubah jenis membatalkan kode; ubah nilai tidak", () => {
+  const done = chooseCode(createRow(READ), CHOICE);
+  assert.equal(editField(done, "jenis", "BERAS MERAH").kode, null);
+  assert.equal(editField(done, "nilai", "9.000").kode, CHOICE.kode);
+  assert.throws(() => editField(done, "kode", "x"));
+});
+
+test("store: key dipangkas, draf utuh, storage rusak tidak melempar", () => {
+  const storage = memory();
+  const store = createStore(storage);
+  store.setKey("  abc  ");
+  assert.equal(storage.getItem(KEY_NAME), "abc");
+  store.setKey("");
+  assert.equal(store.getKey(), "");
+  store.saveDraft([createRow(READ)]);
+  assert.equal(store.loadDraft()[0].jenis, "BERAS");
+  store.saveDraft([]);
+  assert.deepEqual(store.loadDraft(), []);
+  const broken = createStore({ getItem() { throw 1; }, setItem() { throw 1; }, removeItem() { throw 1; } });
+  assert.equal(broken.getKey(), "");
+  assert.equal(broken.setKey("a"), false);
+  assert.deepEqual(broken.loadDraft(), []);
+});
+
+test("crop: sudut tidak bersilangan, keluaran dibatasi 2000 px", () => {
+  const full = { left: 0, top: 0, right: 1, bottom: 1 };
+  assert.equal(moveCorner(full, "tl", 2, 2).left, 0.95);
+  assert.equal(moveCorner(full, "br", -1, -1).right, 0.05);
+  const plan = cropPlan({ left: 0, top: 0.5, right: 1, bottom: 1 }, 3000, 4000);
+  assert.deepEqual(plan, { sx: 0, sy: 2000, sw: 3000, sh: 2000, dw: 2000, dh: 1333 });
+});
