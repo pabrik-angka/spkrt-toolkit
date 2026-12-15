@@ -56,6 +56,7 @@ export function parseResponse(body) {
 
 export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 60000 }) {
   const body = JSON.stringify(buildRequest(imageBase64));
+  let notFound = 0;
   for (const model of models) {
     let res;
     try {
@@ -65,16 +66,23 @@ export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models
         body,
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
+    } catch (error) {
+      if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+        throw new ScanError("offline", `Gemini tidak membalas dalam batas waktu ${Math.round(timeoutMs / 1000)} detik. Coba lagi.`);
+      }
       throw new ScanError("offline", "Tidak bisa menghubungi Gemini. Periksa internet lalu coba lagi.");
     }
     if (res.ok) return parseResponse(await res.json().catch(() => null));
+    if (res.status === 404) notFound += 1;
     if (res.status === 429 || res.status === 503 || res.status === 404) continue;
     const detail = await res.text().catch(() => "");
     if (res.status === 401 || res.status === 403 || /API[_ ]key/i.test(detail)) {
       throw new ScanError("key", "API key ditolak. Ganti API key.");
     }
     throw new ScanError("http", `Gemini membalas galat ${res.status}.`);
+  }
+  if (notFound > 0 && notFound === models.length) {
+    throw new ScanError("http", "Gemini: model tidak ditemukan. Hubungi pengelola aplikasi.");
   }
   throw new ScanError("busy", "Gemini sedang sibuk atau kuota habis. Coba lagi beberapa saat.");
 }

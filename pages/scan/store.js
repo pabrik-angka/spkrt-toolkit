@@ -2,6 +2,8 @@
 export const KEY_NAME = "spkrt-gemini-key";
 export const DRAFT_NAME = "spkrt-scan-draft";
 
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
 export function createStore(storage) {
   const read = (name) => {
     try {
@@ -25,7 +27,7 @@ export function createStore(storage) {
     loadDraft() {
       try {
         const rows = JSON.parse(read(DRAFT_NAME));
-        return Array.isArray(rows) ? rows : [];
+        return Array.isArray(rows) ? rows.filter(isPlainObject) : [];
       } catch {
         return [];
       }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chooseCode, createRow, editField, needsAttention } from "../pages/scan/rows.js";
-import { KEY_NAME, createStore } from "../pages/scan/store.js";
+import { DRAFT_NAME, KEY_NAME, createStore } from "../pages/scan/store.js";
 import { cropPlan, moveCorner } from "../pages/scan/crop-math.js";
 
 const READ = { no: "1", jenis: "BERAS", kualitas: "LAHAP", jumlah: "1 KG", nilai: "8.000", cara: "2", pasar: "-" };
@@ -49,4 +49,25 @@ test("crop: sudut tidak bersilangan, keluaran dibatasi 2000 px", () => {
   assert.equal(moveCorner(full, "br", -1, -1).right, 0.05);
   const plan = cropPlan({ left: 0, top: 0.5, right: 1, bottom: 1 }, 3000, 4000);
   assert.deepEqual(plan, { sx: 0, sy: 2000, sw: 3000, sh: 2000, dw: 2000, dh: 1333 });
+});
+
+test("ubah kualitas membatalkan kode dan calon lama", () => {
+  const done = { ...chooseCode(createRow(READ), CHOICE), candidates: [{ kode: "0111001999" }] };
+  const edited = editField(done, "kualitas", "X");
+  assert.equal(edited.kualitas, "X");
+  assert.equal(edited.kode, null);
+  assert.equal(edited.lk, null);
+  assert.equal(edited.s, null);
+  assert.deepEqual(edited.candidates, []);
+});
+
+test("crop: gambar kecil tidak diperbesar", () => {
+  const full = { left: 0, top: 0, right: 1, bottom: 1 };
+  assert.deepEqual(cropPlan(full, 400, 300), { sx: 0, sy: 0, sw: 400, sh: 300, dw: 400, dh: 300 });
+});
+
+test("store: loadDraft hanya mengembalikan elemen objek biasa", () => {
+  const storage = memory();
+  storage.setItem(DRAFT_NAME, JSON.stringify([1, null, "x", [], { jenis: "A" }]));
+  assert.deepEqual(createStore(storage).loadDraft(), [{ jenis: "A" }]);
 });

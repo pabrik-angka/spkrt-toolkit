@@ -44,3 +44,58 @@ test("jenis galat: key, offline, http", async () => {
   await assert.rejects(run(async () => { throw new TypeError("putus"); }), { kind: "offline" });
   await assert.rejects(run(async () => res(500, "x")), { kind: "http" });
 });
+
+test("404 di model pertama pindah ke model kedua dan memakai hasilnya", async () => {
+  const urls = [];
+  const rows = await run(async (url) => {
+    urls.push(url);
+    return urls.length === 1 ? res(404, {}) : res(200, reply([{ ...ROW, jenis: "DARI MODEL KEDUA" }]));
+  });
+  assert.equal(urls.length, 2);
+  assert.ok(urls[0].includes(MODELS[0]));
+  assert.ok(urls[1].includes(MODELS[1]));
+  assert.equal(rows[0].jenis, "DARI MODEL KEDUA");
+});
+
+test("parseResponse mengabaikan part berpikir (thought: true)", () => {
+  const body = {
+    candidates: [{ content: { parts: [
+      { text: JSON.stringify({ rows: [{ ...ROW, jenis: "DARI PIKIRAN" }] }), thought: true },
+      { text: JSON.stringify({ rows: [ROW] }) },
+    ] } }],
+  };
+  assert.deepEqual(parseResponse(body), [ROW]);
+});
+
+test("timeout dibedakan dari galat jaringan biasa", async () => {
+  const fail = (error, timeoutMs) => readTable({
+    imageBase64: "QUJD", apiKey: "k", timeoutMs, fetchImpl: async () => { throw error; },
+  });
+  for (const name of ["TimeoutError", "AbortError"]) {
+    await assert.rejects(fail(new DOMException("lewat", name), 60000), (error) => {
+      assert.equal(error.kind, "offline");
+      assert.match(error.message, /batas waktu/i);
+      assert.match(error.message, /60 detik/);
+      assert.doesNotMatch(error.message, /Periksa internet/);
+      return true;
+    });
+  }
+  await assert.rejects(fail(new DOMException("lewat", "TimeoutError"), 30000), /30 detik/);
+  await assert.rejects(fail(new TypeError("putus"), 60000), (error) => {
+    assert.equal(error.kind, "offline");
+    assert.match(error.message, /Periksa internet/);
+    return true;
+  });
+});
+
+test("semua model 404 menjadi http, bukan busy; 404 lalu 429 tetap busy", async () => {
+  await assert.rejects(run(async () => res(404, {})), (error) => {
+    assert.equal(error.kind, "http");
+    assert.match(error.message, /model tidak ditemukan/i);
+    assert.match(error.message, /hubungi pengelola aplikasi/i);
+    assert.doesNotMatch(error.message, /key/i);
+    return true;
+  });
+  let calls = 0;
+  await assert.rejects(run(async () => { calls += 1; return calls === 1 ? res(404, {}) : res(429, {}); }), { kind: "busy" });
+});

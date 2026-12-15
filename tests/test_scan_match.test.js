@@ -73,3 +73,12 @@ test("nama komoditas lebih menentukan daripada kualitas umum", async () => {
 test("kualitas umum saja tidak memunculkan calon tak relevan", async () => {
   assert.deepEqual(await findCandidates(fake(MEAT), { jenis: "ES DEGAN", kualitas: "SEGAR" }), []);
 });
+
+test("pickAuto: hanya tepat satu calon cocok persis yang diisi otomatis", () => {
+  const exact = (kode) => ({ kode, exact: true });
+  const loose = (kode) => ({ kode, exact: false });
+  assert.equal(pickAuto([exact("0111001001"), exact("0111001002")]), null);
+  assert.equal(pickAuto([loose("0111001003"), exact("0111001004"), loose("0111001005")]).kode, "0111001004");
+  assert.equal(pickAuto([loose("0111001006"), loose("0111001007")]), null);
+  assert.equal(pickAuto([]), null);
+});
