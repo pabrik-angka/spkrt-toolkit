@@ -1,4 +1,6 @@
 // pages/scan/store.js — API key dan draf di perangkat (D-032 butir 2). Akses storage dibungkus try/catch.
+import { normalizeRow } from "./rows.js";
+
 export const KEY_NAME = "spkrt-gemini-key";
 export const DRAFT_NAME = "spkrt-scan-draft";
 
@@ -27,7 +29,7 @@ export function createStore(storage) {
     loadDraft() {
       try {
         const rows = JSON.parse(read(DRAFT_NAME));
-        return Array.isArray(rows) ? rows.filter(isPlainObject) : [];
+        return Array.isArray(rows) ? rows.filter(isPlainObject).map(normalizeRow) : [];
       } catch {
         return [];
       }

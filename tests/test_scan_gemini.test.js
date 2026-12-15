@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIELDS, MODELS, buildRequest, parseResponse, readTable } from "../pages/scan/gemini.js";
+import { FIELDS, MODELS, ScanError, buildRequest, parseResponse, readTable } from "../pages/scan/gemini.js";
 
 const ROW = { no: "1", jenis: "BERAS", kualitas: "LAHAP", jumlah: "0.5 KG", nilai: "8.000", cara: "1", pasar: "2" };
 const reply = (rows) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ rows }) }] } }] });
@@ -98,4 +98,21 @@ test("semua model 404 menjadi http, bukan busy; 404 lalu 429 tetap busy", async 
   });
   let calls = 0;
   await assert.rejects(run(async () => { calls += 1; return calls === 1 ? res(404, {}) : res(429, {}); }), { kind: "busy" });
+});
+
+test("timeout saat membaca body menjadi offline dengan pesan batas waktu", async () => {
+  const json = async () => { throw Object.assign(new Error("t"), { name: "TimeoutError" }); };
+  const fetchImpl = async () => ({ ok: true, status: 200, json });
+  await assert.rejects(
+    readTable({ imageBase64: "x", apiKey: "k", fetchImpl, timeoutMs: 60000 }),
+    (e) => e instanceof ScanError && e.kind === "offline" && /batas waktu/i.test(e.message) && /60 detik/.test(e.message),
+  );
+});
+
+test("body JSON rusak biasa tetap bad-response", async () => {
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("x"); } });
+  await assert.rejects(
+    readTable({ imageBase64: "x", apiKey: "k", fetchImpl }),
+    (e) => e instanceof ScanError && e.kind === "bad-response",
+  );
 });

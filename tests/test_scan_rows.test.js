@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { FIELDS } from "../pages/scan/gemini.js";
 import { chooseCode, createRow, editField, needsAttention } from "../pages/scan/rows.js";
 import { DRAFT_NAME, KEY_NAME, createStore } from "../pages/scan/store.js";
 import { cropPlan, moveCorner } from "../pages/scan/crop-math.js";
@@ -69,5 +70,57 @@ test("crop: gambar kecil tidak diperbesar", () => {
 test("store: loadDraft hanya mengembalikan elemen objek biasa", () => {
   const storage = memory();
   storage.setItem(DRAFT_NAME, JSON.stringify([1, null, "x", [], { jenis: "A" }]));
-  assert.deepEqual(createStore(storage).loadDraft(), [{ jenis: "A" }]);
+  const rows = createStore(storage).loadDraft();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].jenis, "A");
+});
+
+test("store: loadDraft membentuk ulang baris rusak menjadi baris utuh", () => {
+  const storage = memory();
+  storage.setItem(DRAFT_NAME, JSON.stringify([
+    {},
+    { jenis: 5, kode: 7, lk: "x", candidates: [1, { kode: "0111001999" }] },
+    { jenis: "A", kode: "0111001999" },
+  ]));
+  const rows = createStore(storage).loadDraft();
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    for (const field of FIELDS) assert.equal(typeof row[field], "string");
+    assert.equal(row.kode, null);
+    assert.equal(row.lk, null);
+    assert.equal(row.s, null);
+    assert.ok(Array.isArray(row.candidates));
+  }
+  assert.equal(rows[0].jenis, "");
+  assert.equal(rows[1].jenis, "");
+  assert.equal(rows[2].jenis, "A");
+  assert.deepEqual(rows[0].candidates, []);
+  assert.deepEqual(rows[1].candidates, [{ kode: "0111001999" }]);
+  assert.deepEqual(rows[2].candidates, []);
+});
+
+test("store: kode dipertahankan hanya bila 10 digit dengan lk dan s objek biasa", () => {
+  const lk = { label: "Hal. 1" };
+  const s = { label: "Hal. 2" };
+  const draft = [
+    { kode: "0111001236", lk, s },
+    { kode: "0111001236", lk },
+    { kode: "0111001236", s },
+    { kode: "0111001236", lk: [], s },
+    { kode: "123", lk, s },
+    { kode: "011100123X", lk, s },
+  ];
+  const storage = memory();
+  storage.setItem(DRAFT_NAME, JSON.stringify(draft));
+  const rows = createStore(storage).loadDraft();
+  assert.equal(rows.length, draft.length);
+  assert.deepEqual([rows[0].kode, rows[0].lk, rows[0].s], ["0111001236", lk, s]);
+  for (const row of rows.slice(1)) assert.deepEqual([row.kode, row.lk, row.s], [null, null, null]);
+});
+
+test("store: baris utuh lolos simpan lalu muat tanpa berubah", () => {
+  const row = { ...chooseCode(createRow(READ), CHOICE), candidates: [{ kode: CHOICE.kode }] };
+  const store = createStore(memory());
+  assert.equal(store.saveDraft([row]), true);
+  assert.deepEqual(store.loadDraft(), [row]);
 });

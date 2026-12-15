@@ -54,6 +54,10 @@ export function parseResponse(body) {
   return rows.map((row) => Object.fromEntries(FIELDS.map((f) => [f, String(row?.[f] ?? "").trim()])));
 }
 
+const isTimeout = (error) => error?.name === "TimeoutError" || error?.name === "AbortError";
+const timeoutError = (timeoutMs) =>
+  new ScanError("offline", `Gemini tidak membalas dalam batas waktu ${Math.round(timeoutMs / 1000)} detik. Coba lagi.`);
+
 export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 60000 }) {
   const body = JSON.stringify(buildRequest(imageBase64));
   let notFound = 0;
@@ -67,12 +71,18 @@ export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      if (error?.name === "TimeoutError" || error?.name === "AbortError") {
-        throw new ScanError("offline", `Gemini tidak membalas dalam batas waktu ${Math.round(timeoutMs / 1000)} detik. Coba lagi.`);
-      }
+      if (isTimeout(error)) throw timeoutError(timeoutMs);
       throw new ScanError("offline", "Tidak bisa menghubungi Gemini. Periksa internet lalu coba lagi.");
     }
-    if (res.ok) return parseResponse(await res.json().catch(() => null));
+    if (res.ok) {
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (error) {
+        if (isTimeout(error)) throw timeoutError(timeoutMs);
+      }
+      return parseResponse(data);
+    }
     if (res.status === 404) notFound += 1;
     if (res.status === 429 || res.status === 503 || res.status === 404) continue;
     const detail = await res.text().catch(() => "");
