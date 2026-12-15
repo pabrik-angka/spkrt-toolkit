@@ -10,7 +10,9 @@
 - **Tujuan:** Aplikasi web PWA untuk pencarian kode komoditas (kata kunci / scan kamera) dan validasi konsistensi data kuesioner SPKRT 2027 berbasis rule .json, deploy di GitHub Pages dengan database & rule tersimpan lokal.
 - **Stack:** HTML + JS + CSS + DaisyUI + PWA + Zero Build (file aturan stack: tidak ada)
 - **Status saat ini (satu-satunya sumber status, maks 5 baris, hanya Planner yang mengubah):**
-  - T-001 s/d T-005 done (mapping, SQLite + hierarchy.json, audit, dan test negatif selesai di commit e3edc5e). Rencana Jalur A (Pencarian & Drill-down PWA) dikunci di D-016 dan dipecah ke T-006..T-010; handoff T-006 siap dikerjakan Coder.
+  - T-001 s/d T-005 done (mapping, SQLite + hierarchy.json, audit, dan test negatif selesai di commit e3edc5e). Rencana Jalur A (Pencarian & Drill-down PWA) dikunci di D-016 dan dipecah ke T-006..T-010.
+  - T-006 s/d T-010 dan T-011 s/d T-014 done (DB Worker, Sync Manager, formatter/drill-down, UI Search-first, ikon Scan Kamera, ikon filter kualitas, kode kualitas 3 digit, PWA shell offline; semua di-commit dan diverifikasi Reviewer). Jalur A selesai; belum diuji di HP (installability Android, subpath GitHub Pages).
+  - Sisa: T-015 (ikon aplikasi PNG, D-027 dan D-028; todo, handoff sudah di inbox Coder). Koreksi uji offline SW di D-028 dan `.rules/web-testing.md`.
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 

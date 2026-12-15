@@ -15,7 +15,7 @@ Runner menyalakan server statis `127.0.0.1` port acak (`0`) untuk path lokal (at
 2. **Mode `check` (inspeksi cepat halaman lokal atau URL `http`/`https`):**
    - Kapan: mengecek halaman UI (`index.html`, `pages/...`), URL `http://`/`https://`, error konsol, HTTP `>= 400`, atau diagnosis bug cepat.
    - Perintah: `node tools/webcheck.mjs check <path-atau-url> [opsi]`
-   - Opsi (dijalankan berurutan): `--click <selector>`, `--fill <selector>=<nilai>`, `--wait-for <selector>`, `--wait-text <teks>`, `--reload-offline` (uji offline Service Worker), `--timeout <ms>`.
+   - Opsi (dijalankan berurutan): `--click <selector>`, `--fill <selector>=<nilai>`, `--wait-for <selector>`, `--wait-text <teks>`, `--reload-offline` (reload dengan `setOffline(true)`; TIDAK membuktikan penyajian SW dari cache, lihat bagian "Uji offline service worker"), `--timeout <ms>`.
    - Output: status HTTP, title, jumlah `console.error`/`pageerror` dan HTTP `>= 400` (404 `/favicon.ico` diabaikan), pratinjau teks DOM, serta artefak lengkap `<slug>.log`, `<slug>.dom.txt`, dan `<slug>.png` di `tmp/webcheck/`.
 3. **Mode `run` (skenario E2E terstruktur):**
    - Kapan: alur UI/PWA multi-langkah yang perlu diulang sebagai regresi (mis. `T-007` s/d `T-010`).
@@ -26,6 +26,16 @@ Runner menyalakan server statis `127.0.0.1` port acak (`0`) untuk path lokal (at
 - **Kode keluar `0`:** lulus (untuk `spike`/`run` semua cek lulus; untuk `check` HTTP `< 400`, langkah selesai, tanpa `console.error`/`pageerror`/`requestfailed`/HTTP error). Tempel baris `webcheck:` / `webcheck-check:` sampai `RESULT:` beserta kode keluarnya sebagai bukti.
 - **Kode keluar `1`:** ada yang gagal atau error browser/HTTP. Baca berkas di `tmp/webcheck/` (`.log`, `.dom.txt`, `.png`), perbaiki akar masalahnya, lalu jalankan ulang (maksimal dua percobaan per gejala; jika masih gagal ikuti bagian "Jika gagal").
 - **Kode keluar `2`:** `ENV ERROR:` (mis. Playwright/Chromium belum terpasang di `WEBCHECK_PW_DIR`, argumen tidak valid, atau DB spike gagal dibangun). Jangan memasang paket apa pun sendiri tanpa persetujuan user; laporkan pesan `ENV ERROR` apa adanya ke user.
+
+## Uji offline service worker (agar tidak lulus hampa)
+
+`context.setOffline(true)` TIDAK memutus request yang dikirim service worker (SW). SW yang meneruskan semua request ke jaringan tetap lolos, jadi reload offline yang hijau belum membuktikan penyajian dari cache (`D-028`, mengoreksi `D-026` butir 8; header `no-store` server `webcheck` tidak mengubah ini). Mode `check --reload-offline` hanya memakai `setOffline(true)` dan karena itu TIDAK membuktikan penyajian dari cache; bukti offline SW yang sah hanya dari skenario `run` yang memakai teknik berikut (Playwright 1.52.0):
+
+1. Di LEVEL MODUL skenario (di luar `run`), set `process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = "1"`. `tools/webcheck.mjs` meng-import modul skenario sebelum meluncurkan browser, jadi tidak perlu `set` di shell dan `tools/` tidak diubah.
+2. Sebelum reload offline, pasang `context.route("**/*", handler)`: bila `route.request().serviceWorker()` benar, hitung lalu `route.abort("internetdisconnected")`; selain itu `route.fallback()`. Pertahankan `context.setOffline(true)` untuk request halaman.
+3. Cek offline wajib mensyaratkan jumlah request SW yang digagalkan > 0 (contoh: C1 di `tests/browser/pwa_scenario.mjs`), dan semua cek "tersaji offline" dijalankan selagi route aktif.
+4. Lepas route (`context.unroute`) sebelum fase online berikutnya.
+5. Buktikan cek tidak hampa dengan mutasi sementara pada salinan di `tmp/`: SW tanpa cache atau tanpa satu aset harus memerahkan cek offline yang bersangkutan.
 
 ## Format bukti (field Bukti atau laporan)
 
