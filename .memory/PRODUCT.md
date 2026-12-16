@@ -16,7 +16,7 @@ Petugas lapangan survei yang memegang kuesioner VPKRT27-LK dan VPKRT27-S dan per
 
 ## Product Purpose
 
-SPKRT Toolkit adalah PWA untuk (1) mencari kode komoditas dari master data lewat kata kunci (kamera pada fase lanjut; saat ini hanya ikon di dalam kotak cari, keterangan "segera hadir" muncul saat disentuh, D-022) dan menjelajahi hierarkinya, dengan hasil berupa kode komoditas dan letak halaman di kuesioner; (2) fase lanjut: rekomendasi pengecekan dan validasi konsistensi isian kuesioner dari rule .json yang bisa diperbarui. Sukses: petugas mendapat kode yang benar tanpa membuka kuesioner halaman demi halaman.
+SPKRT Toolkit adalah PWA untuk (1) mencari kode komoditas dari master data lewat kata kunci dan menjelajahi hierarkinya, dengan hasil berupa kode komoditas dan letak halaman di kuesioner; (2) Scan Dokumen: memotret tabel komoditas tulisan tangan, membacanya dengan Gemini, lalu mencocokkannya ke kode 10 digit di database lokal untuk diperiksa petugas (D-032, D-033; layar dikerjakan di T-018); (3) fase lanjut: rekomendasi pengecekan dan validasi konsistensi isian kuesioner dari rule .json yang bisa diperbarui. Sukses: petugas mendapat kode yang benar tanpa membuka kuesioner halaman demi halaman.
 
 ## Positioning
 
@@ -24,16 +24,17 @@ Pencarian kode komoditas yang terhubung langsung ke letak halaman kuesioner VPKR
 
 ## Operating Context
 
-Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Database master (SQLite, 5,14 MB) diunduh dari GitHub Pages lalu disimpan lokal; pencarian tidak boleh menunggu pengecekan versi (D-018). Bahasa antarmuka: Indonesia.
+Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Database master (SQLite, 5,14 MB) diunduh dari GitHub Pages lalu disimpan lokal; pencarian tidak boleh menunggu pengecekan versi (D-018). Scan Dokumen membutuhkan internet; Cari Kode tetap offline. Bahasa antarmuka: Indonesia.
 
 ## Capabilities and Constraints
 
 - 3.213 kode komoditas dengan pemetaan halaman; hierarki 12 KELOMPOK dengan turunannya.
 - Status halaman wajib dibedakan: Pasti (exact), Rentang Kelas (fallback_kelas), Rentang Kategori (derived), Tidak tercetak (none).
 - Hasil yang cocok di kualitas digabung ke komoditas induknya; tap membuka variasi kualitas dan tombol Salin kode.
-- Tanpa backend dan tanpa autentikasi pada fase awal.
-- Ikon Scan Kamera berada di dalam kotak cari dan belum aktif. Menyentuhnya hanya memunculkan keterangan "Scan Kamera segera hadir" sesaat, tanpa mengubah daftar atau kueri (D-022).
-- Belum diputuskan: bentuk daftar hierarki (kartu atau daftar polos; menunggu Planner atas D-016), ilustrasi hero, dan cara memuat tema `corporate` (salin blok variabel ke `css/app.css` atau `themes.css`).
+- Tanpa backend dan tanpa autentikasi pada fase awal. API key Gemini diketik di tiap HP dan disimpan di perangkat; tidak masuk repo atau cache service worker (D-032).
+- Scan Dokumen: hanya hasil crop area tabel yang dikirim ke Google; identitas wilayah dan responden tidak boleh ikut. Kode tidak pernah dikarang AI, dan terisi otomatis hanya bila tepat satu calon cocok persis (D-032, D-033).
+- Ikon kamera berada di dalam kotak cari dan membuka Scan Dokumen bila pengait `onScan` diberikan (penyambungan di T-018). Tanpa `onScan`, menyentuhnya hanya memunculkan "Scan Kamera segera hadir" sesaat, tanpa mengubah daftar atau kueri (D-022, D-033 butir 3f).
+- Sudah diputuskan: hierarki berupa daftar polos tanpa kartu dan tema `corporate` disalin ke `css/app.css`; tanpa ilustrasi hero (D-020).
 
 ## Brand Commitments
 
@@ -46,7 +47,7 @@ Master data dan pemetaan halaman nyata (`data/hierarchy.json`, `data/mapping_hal
 ## Product Principles
 
 1. Kode dan halaman ditemukan dalam satu-dua ketukan.
-2. Offline adalah kondisi normal, bukan kasus pinggiran.
+2. Offline adalah kondisi normal, bukan kasus pinggiran (kecuali Scan Dokumen, yang butuh internet).
 3. Jujur soal ketidakpastian halaman: rentang tidak boleh terlihat seperti halaman pasti.
 4. Terbaca di bawah sinar matahari; mode terang saja, satu tema untuk semua petugas.
 5. Bahasa dan istilah mengikuti kuesioner yang dipegang petugas.
