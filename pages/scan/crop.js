@@ -2,7 +2,6 @@
 import { cropPlan, moveCorner } from "./crop-math.js";
 
 const FULL = Object.freeze({ left: 0, top: 0, right: 1, bottom: 1 });
-const PRIVACY = "Foto dikirim ke Google. Pastikan nama dan alamat responden tidak ikut.";
 
 const button = (role, text, className = "btn h-11") =>
   Object.assign(document.createElement("button"), { type: "button", className, textContent: text });
@@ -77,7 +76,6 @@ export function mountCropper(container, { file, sendLabel, onDone, onCancel, onE
     draw();
   }
 
-  const note = Object.assign(document.createElement("p"), { className: "text-sm", textContent: PRIVACY });
   const actions = document.createElement("div");
   actions.className = "flex flex-wrap gap-2";
   const turn = withRole(button("", "Putar"), "crop-rotate");
@@ -109,7 +107,7 @@ export function mountCropper(container, { file, sendLabel, onDone, onCancel, onE
     (result) => {
       if (destroyed) return result.close();
       bitmap = result;
-      container.replaceChildren(stage, preview, note, actions);
+      container.replaceChildren(stage, preview, actions);
       rotate();
     },
     () => !destroyed && onError("Foto tidak bisa dibuka."),

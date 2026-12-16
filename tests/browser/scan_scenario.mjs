@@ -72,7 +72,10 @@ export async function run({ page, context, baseUrl }) {
     await tap("scan-button");
     await pick();
     await see("crop-send");
-    const note = await page.getByText("Foto dikirim ke Google. Pastikan nama dan alamat responden tidak ikut.").isVisible();
+    const privacy = page.getByText("Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu.");
+    const note = (await privacy.count()) === 1 &&
+      (await privacy.evaluate((p) => getComputedStyle(p).textAlign === "center" &&
+        p.previousElementSibling.contains(document.querySelector('[data-role="scan-file"]'))));
     await at("crop-send").evaluate((b) => (b.click(), b.click()));
     await see("scan-key-input");
     const before = requests.length;

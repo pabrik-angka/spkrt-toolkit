@@ -64,7 +64,7 @@ Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Ikon 
 ### Layar Scan Dokumen (D-032, D-033; T-018)
 
 - `<dialog>` layar penuh dari ikon kamera, bukan tab. Alur: foto, crop, pratinjau, kirim, periksa hasil.
-- Pratinjau memperingatkan bahwa foto dikirim ke Google dan identitas responden tidak boleh ikut.
+- Peringatan privasi selalu tampil di bawah tombol "Ambil foto" dan "Pilih dari galeri", teks rata tengah: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu."
 - Hasil berupa tabel dengan tombol (+) di kolom kiri. Di bawah 768 px, Jenis/Kualitas digabung dan LK/S digabung; label `LK` dan `S` tetap terlihat.
 - Status baris selalu berupa teks: "Mencocokkan…", "Pilih kode", "Perlu dicek". Ikon atau warna saja tidak cukup.
 - Kode terisi otomatis hanya bila tepat satu calon cocok persis. Memilih kode lewat sheet bawah (maksimal 5 calon dan "Pilih manual"); "Pilih manual" memakai ulang layar Cari Kode.

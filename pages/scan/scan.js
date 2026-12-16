@@ -52,6 +52,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   }
 
   const status = el("p", "text-sm", {}, "scan-status");
+  const privacy = el("p", "text-sm text-center", { textContent: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." }, "scan-privacy");
   status.setAttribute("aria-live", "polite");
   const errorBox = el("div", "alert alert-error alert-soft text-sm", { hidden: true }, "scan-error");
   errorBox.setAttribute("role", "alert");
@@ -68,7 +69,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   head.append(...["", "No", "Jenis", "Kualitas", "Kode", "Hal LK", "Hal S"].map((textContent) => el("span", "", { textContent })));
   const list = el("ul", "divide-y divide-base-200");
   const clear = el("button", "btn h-11 self-start", { type: "button", textContent: CLEAR_TEXT }, "scan-clear");
-  root.append(header, pickers, keyBox, status, errorBox, retry, cropSlot, head, list, clear);
+  root.append(header, pickers, privacy, keyBox, status, errorBox, retry, cropSlot, head, list, clear);
   container.replaceChildren(root);
 
   function showError(message) {
