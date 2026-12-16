@@ -7,9 +7,10 @@ const reply = (rows) => ({ candidates: [{ content: { parts: [{ text: JSON.string
 const res = (status, body) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
 const run = (fetchImpl) => readTable({ imageBase64: "QUJD", apiKey: "k", fetchImpl });
 
-test("body memakai gambar inline dan responseFormat JSON", () => {
+test("body memakai gambar inline, responseFormat JSON, dan thinkingLevel MEDIUM", () => {
   const body = buildRequest("QUJD");
   assert.deepEqual(body.contents[0].parts[0], { inline_data: { mime_type: "image/jpeg", data: "QUJD" } });
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: "MEDIUM" });
   const format = body.generationConfig.responseFormat.text;
   assert.equal(format.mimeType, "APPLICATION_JSON");
   assert.deepEqual(format.schema.properties.rows.items.required, [...FIELDS]);
@@ -120,4 +121,89 @@ test("body JSON rusak biasa tetap bad-response", async () => {
 test("batas waktu bawaan 120 detik", async () => {
   const fetchImpl = async () => { throw Object.assign(new Error("x"), { name: "TimeoutError" }); };
   await assert.rejects(readTable({ imageBase64: "x", apiKey: "k", fetchImpl }), /120 detik/);
+});
+
+test("timeout di model pertama pindah ke model kedua dan memakai hasilnya", async () => {
+  const urls = [];
+  const rows = await run(async (url) => {
+    urls.push(url);
+    if (urls.length === 1) throw new DOMException("lewat", "TimeoutError");
+    return res(200, reply([{ ...ROW, jenis: "CADANGAN TIMEOUT" }]));
+  });
+  assert.equal(urls.length, 2);
+  assert.ok(urls[0].includes(MODELS[0]));
+  assert.ok(urls[1].includes(MODELS[1]));
+  assert.equal(rows[0].jenis, "CADANGAN TIMEOUT");
+});
+
+test("timeout saat membaca body model pertama pindah ke model kedua", async () => {
+  const urls = [];
+  const rows = await run(async (url) => {
+    urls.push(url);
+    if (urls.length === 1) {
+      return { ok: true, status: 200, json: async () => { throw new DOMException("lewat", "TimeoutError"); } };
+    }
+    return res(200, reply([{ ...ROW, jenis: "CADANGAN BODY" }]));
+  });
+  assert.equal(urls.length, 2);
+  assert.equal(rows[0].jenis, "CADANGAN BODY");
+});
+
+test("prioritas galat gabungan: 429 dan timeout menjadi busy; 404 dan timeout menjadi offline batas waktu", async () => {
+  let calls = 0;
+  await assert.rejects(
+    run(async () => {
+      calls += 1;
+      if (calls === 1) return res(429, {});
+      throw new DOMException("lewat", "TimeoutError");
+    }),
+    { kind: "busy" },
+  );
+
+  calls = 0;
+  await assert.rejects(
+    run(async () => {
+      calls += 1;
+      if (calls === 1) throw new DOMException("lewat", "TimeoutError");
+      return res(503, {});
+    }),
+    { kind: "busy" },
+  );
+
+  calls = 0;
+  await assert.rejects(
+    run(async () => {
+      calls += 1;
+      if (calls === 1) return res(404, {});
+      throw new DOMException("lewat", "TimeoutError");
+    }),
+    (e) => e instanceof ScanError && e.kind === "offline" && /120 detik/.test(e.message),
+  );
+});
+
+test("anggaran waktu model pertama menyisakan waktu untuk model kedua", async () => {
+  let calls = 0;
+  const keepAlive = setTimeout(() => {}, 2000);
+  try {
+    const rows = await readTable({
+      imageBase64: "QUJD",
+      apiKey: "k",
+      timeoutMs: 600,
+      fetchImpl: async (_url, init) => {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise((_, reject) => {
+            init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+          });
+        }
+        await new Promise((r) => setTimeout(r, 20));
+        if (init.signal.aborted) throw init.signal.reason;
+        return res(200, reply([{ ...ROW, jenis: "SISA ANGGARAN" }]));
+      },
+    });
+    assert.equal(calls, 2);
+    assert.equal(rows[0].jenis, "SISA ANGGARAN");
+  } finally {
+    clearTimeout(keepAlive);
+  }
 });

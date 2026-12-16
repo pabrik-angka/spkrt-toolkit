@@ -35,7 +35,10 @@ export class ScanError extends Error {
 export function buildRequest(imageBase64) {
   return {
     contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: imageBase64 } }, { text: PROMPT }] }],
-    generationConfig: { responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } } },
+    generationConfig: {
+      thinkingConfig: { thinkingLevel: "MEDIUM" },
+      responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } },
+    },
   };
 }
 
@@ -60,18 +63,27 @@ const timeoutError = (timeoutMs) =>
 
 export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 120000 }) {
   const body = JSON.stringify(buildRequest(imageBase64));
+  const deadline = Date.now() + timeoutMs;
   let notFound = 0;
-  for (const model of models) {
+  let timedOut = false;
+  let sawBusy = false;
+  for (let i = 0; i < models.length; i += 1) {
+    const model = models[i];
+    const remaining = Math.max(1, deadline - Date.now());
+    const attemptMs = i < models.length - 1 ? Math.max(1, Math.floor(remaining * 0.75)) : remaining;
     let res;
     try {
       res = await fetchImpl(`${BASE}${model}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(attemptMs),
       });
     } catch (error) {
-      if (isTimeout(error)) throw timeoutError(timeoutMs);
+      if (isTimeout(error)) {
+        timedOut = true;
+        continue;
+      }
       throw new ScanError("offline", "Tidak bisa menghubungi Gemini. Periksa internet lalu coba lagi.");
     }
     if (res.ok) {
@@ -79,12 +91,21 @@ export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models
       try {
         data = await res.json();
       } catch (error) {
-        if (isTimeout(error)) throw timeoutError(timeoutMs);
+        if (isTimeout(error)) {
+          timedOut = true;
+          continue;
+        }
       }
       return parseResponse(data);
     }
-    if (res.status === 404) notFound += 1;
-    if (res.status === 429 || res.status === 503 || res.status === 404) continue;
+    if (res.status === 404) {
+      notFound += 1;
+      continue;
+    }
+    if (res.status === 429 || res.status === 503) {
+      sawBusy = true;
+      continue;
+    }
     const detail = await res.text().catch(() => "");
     if (res.status === 401 || res.status === 403 || /API[_ ]key/i.test(detail)) {
       throw new ScanError("key", "API key ditolak. Ganti API key.");
@@ -93,6 +114,9 @@ export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models
   }
   if (notFound > 0 && notFound === models.length) {
     throw new ScanError("http", "Gemini: model tidak ditemukan. Hubungi pengelola aplikasi.");
+  }
+  if (!sawBusy && timedOut) {
+    throw timeoutError(timeoutMs);
   }
   throw new ScanError("busy", "Gemini sedang sibuk atau kuota habis. Coba lagi beberapa saat.");
 }
