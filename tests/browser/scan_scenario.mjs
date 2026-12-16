@@ -391,6 +391,10 @@ export async function run({ page, context, baseUrl }) {
     const gone = () => at("picker-dialog").waitFor({ state: "detached", timeout: ACT });
     const inPicker = (value) => at("picker-dialog").locator(role(value));
     await openManual();
+    await inPicker("search-input").waitFor({ state: "visible", timeout: ACT });
+    const pickerScanCount = await inPicker("scan-button").count();
+    const pickerHintCount = await inPicker("scan-hint").count();
+    const pickerInputPr = await inPicker("search-input").evaluate((n) => parseFloat(getComputedStyle(n).paddingRight) || 0);
     await inPicker("search-input").fill("kelapa muda", { timeout: ACT });
     await inPicker("komoditas-row").first().click({ timeout: 15000 });
     const row = inPicker("kualitas-row").first();
@@ -410,8 +414,14 @@ export async function run({ page, context, baseUrl }) {
     const escaped = await code(3);
     const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
     return [
-      picked === kom + kual && closed === picked && escaped === picked && scanOpen,
-      `pilih=${picked} harapan=${kom + kual} close=${closed} esc=${escaped} scan=${scanOpen}`,
+      pickerScanCount === 0 &&
+        pickerHintCount === 0 &&
+        pickerInputPr < 44 &&
+        picked === kom + kual &&
+        closed === picked &&
+        escaped === picked &&
+        scanOpen,
+      `pickerScan=${pickerScanCount} pickerHint=${pickerHintCount} pickerInputPr=${pickerInputPr} pilih=${picked} harapan=${kom + kual} close=${closed} esc=${escaped} scan=${scanOpen}`,
     ];
   });
 

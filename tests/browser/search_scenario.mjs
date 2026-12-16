@@ -880,10 +880,8 @@ export async function run({ page, context, baseUrl, timeout }) {
     })
     .catch(() => {});
 
-  // ---------- K2-K4: dengan onScan dan onPick (T-017, D-033 butir 3f) ----------
-  // Sesi baru yang memakai ulang DB di OPFS (tanpa resetStorage). onScan dihitung dan onPick
-  // direkam di window.__k; satu baris variasi rusak (kode_kual bukan digit) disisipkan lewat
-  // pembungkus getKualitas karena data nyata hanya memuat kode angka (D-024).
+  // ---------- K2: hanya onScan (T-017, T-026, D-033 butir 3f, D-042) ----------
+  // Sesi baru yang memakai ulang DB di OPFS (tanpa resetStorage). onScan dihitung di window.__k.
   log.push("--- sesi P3 ---");
   await page.evaluate(() => window.__search.stop());
   await page.waitForTimeout(RELEASE_MS);
@@ -892,9 +890,6 @@ export async function run({ page, context, baseUrl, timeout }) {
     window.__search.start({
       onScan: () => {
         window.__k.scans += 1;
-      },
-      onPick: (choice) => {
-        window.__k.picks.push(choice);
       },
     });
   });
@@ -907,12 +902,13 @@ export async function run({ page, context, baseUrl, timeout }) {
   );
 
   await group("K2", [
-    "K2 onScan: klik scan-button memanggil onScan 1 kali; tanpa aria-disabled; label Scan Dokumen; scan-hint kosong",
+    "K2 onScan: klik scan-button memanggil onScan 1 kali; tanpa aria-disabled; label Scan Dokumen; scan-hint kosong; paddingRight input >= 44 px",
   ], async () => {
     await scanBtn.click({ force: true, timeout: ACT_MS });
     const r = await page.evaluate(() => {
       const btn = document.querySelector('[data-role="scan-button"]');
       const hint = document.querySelector('[data-role="scan-hint"]');
+      const input = document.querySelector('[data-role="search-input"]');
       const rect = btn?.getBoundingClientRect();
       return {
         scans: window.__k.scans,
@@ -921,15 +917,55 @@ export async function run({ page, context, baseUrl, timeout }) {
         hint: hint?.textContent?.trim() ?? "",
         w: rect?.width ?? 0,
         h: rect?.height ?? 0,
+        inputPr: parseFloat(getComputedStyle(input).paddingRight) || 0,
       };
     });
     return [
       [
-        r.scans === 1 && r.aria === null && r.label === "Scan Dokumen" && r.hint === "" && r.w >= 44 && r.h >= 44,
-        `onScan=${r.scans} aria-disabled=${r.aria} label=${JSON.stringify(r.label)} keterangan=${JSON.stringify(r.hint)} ukuran=${r.w.toFixed(1)}x${r.h.toFixed(1)}px`,
+        r.scans === 1 &&
+          r.aria === null &&
+          r.label === "Scan Dokumen" &&
+          r.hint === "" &&
+          r.w >= 44 &&
+          r.h >= 44 &&
+          r.inputPr >= 44,
+        `onScan=${r.scans} aria-disabled=${r.aria} label=${JSON.stringify(r.label)} keterangan=${JSON.stringify(r.hint)} ukuran=${r.w.toFixed(1)}x${r.h.toFixed(1)}px inputPr=${r.inputPr}px`,
       ],
     ];
   });
+
+  // ---------- K3-K4: mode onPick tanpa ikon kamera (T-017, T-026, D-042) ----------
+  // Uji sinkron { onScan, onPick } lebih dulu untuk memastikan onPick tetap menghilangkan
+  // scan-button dan scan-hint, lalu sesi P4 { onPick } untuk K3-K4; satu baris variasi rusak
+  // disisipkan lewat pembungkus getKualitas karena data nyata hanya memuat kode angka (D-024).
+  log.push("--- sesi P4 ---");
+  await page.evaluate(() => window.__search.stop());
+  await page.waitForTimeout(RELEASE_MS);
+  const bothCounts = await page.evaluate(() => {
+    window.__search.start({ onScan: () => {}, onPick: () => {} });
+    const counts = {
+      scanButtons: document.querySelectorAll('[data-role="scan-button"]').length,
+      scanHints: document.querySelectorAll('[data-role="scan-hint"]').length,
+    };
+    window.__search.stop();
+    return counts;
+  });
+  await page.waitForTimeout(RELEASE_MS);
+  await page.evaluate(() => {
+    window.__k = { scans: 0, picks: [] };
+    window.__search.start({
+      onPick: (choice) => {
+        window.__k.picks.push(choice);
+      },
+    });
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('[data-role="hierarchy-row"]').length === 12 &&
+      window.__search.dbClient?.isReady() === true,
+    null,
+    { timeout },
+  );
 
   await scanInput.fill(kualTarget.query, { timeout: ACT_MS });
   const pickRow = page.locator(`[data-role="komoditas-row"][data-kode-kom="${kualTarget.kodeKom}"]`);
@@ -950,7 +986,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   let pickedFirst = null; // rekaman onPick pertama dari K3, dipakai K4
   await group("K3", [
-    "K3 onPick: Salin kode tidak ada, tiap variasi bukan-rusak punya tombol Pilih >= 44 px (baris rusak tanpa tombol), klik Pilih merekam kode 10 digit = kode komoditas + kode kualitas",
+    "K3 onPick: scan-button dan scan-hint hilang (termasuk saat onScan+onPick), paddingRight input < 44 px, tanpa scroll horizontal, Salin kode tidak ada, tiap variasi bukan-rusak punya tombol Pilih >= 44 px (baris rusak tanpa tombol), klik Pilih merekam kode 10 digit = kode komoditas + kode kualitas",
   ], async () => {
     const before = await page.evaluate(() => {
       const copy = document.querySelector('[data-role="copy-code"]');
@@ -958,7 +994,12 @@ export async function run({ page, context, baseUrl, timeout }) {
       const picks = [...document.querySelectorAll('[data-role="pick-kualitas"]')];
       const bad = rows.find((li) => li.textContent.includes("BARIS RUSAK"));
       const first = rows[0];
+      const input = document.querySelector('[data-role="search-input"]');
       return {
+        scanButtons: document.querySelectorAll('[data-role="scan-button"]').length,
+        scanHints: document.querySelectorAll('[data-role="scan-hint"]').length,
+        inputPr: parseFloat(getComputedStyle(input).paddingRight) || 0,
+        noHScroll: document.documentElement.scrollWidth <= window.innerWidth,
         copyShown: Boolean(copy) && copy.getBoundingClientRect().height > 0,
         rows: rows.length,
         picks: picks.length,
@@ -981,7 +1022,13 @@ export async function run({ page, context, baseUrl, timeout }) {
     pickedFirst = first;
     return [
       [
-        !before.copyShown &&
+        bothCounts.scanButtons === 0 &&
+          bothCounts.scanHints === 0 &&
+          before.scanButtons === 0 &&
+          before.scanHints === 0 &&
+          before.inputPr < 44 &&
+          before.noHScroll &&
+          !before.copyShown &&
           before.rows >= 2 &&
           before.badRowFound &&
           !before.badRowHasPick &&
@@ -993,7 +1040,7 @@ export async function run({ page, context, baseUrl, timeout }) {
           Math.round(before.pickMinHeight) >= 44 &&
           picked.length === 1 &&
           kodeOk,
-        `salinKodeTerlihat=${before.copyShown} baris=${before.rows} tombolPilih=${before.picks} barisRusakTanpaTombol=${before.badRowFound && !before.badRowHasPick} teks=${JSON.stringify(before.pickTexts)} tinggiMin=${before.pickMinHeight}px firstRowHasPick=${before.firstRowHasPick} rekaman=${picked.length} kode=${first?.kode} harapan=${before.expectKodeKom}${before.expectKual}`,
+        `bothScan=${bothCounts.scanButtons} bothHint=${bothCounts.scanHints} scan=${before.scanButtons} hint=${before.scanHints} inputPr=${before.inputPr}px noHScroll=${before.noHScroll} salinKodeTerlihat=${before.copyShown} baris=${before.rows} tombolPilih=${before.picks} barisRusakTanpaTombol=${before.badRowFound && !before.badRowHasPick} teks=${JSON.stringify(before.pickTexts)} tinggiMin=${before.pickMinHeight}px firstRowHasPick=${before.firstRowHasPick} rekaman=${picked.length} kode=${first?.kode} harapan=${before.expectKodeKom}${before.expectKual}`,
       ],
     ];
   });

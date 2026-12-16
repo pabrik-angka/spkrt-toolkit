@@ -155,10 +155,11 @@ function buildSyncBanner(sync, dbReady) {
 
 /**
  * Memasang UI Cari Kode ke `container` dan menyalakan bootstrap controller.
- * Pengait opsional (T-017, D-033 butir 3f); tanpa keduanya perilaku tidak berubah:
+ * Pengait opsional (T-017, T-026, D-033 butir 3f, D-042); tanpa keduanya perilaku tidak berubah:
  * - `onScan()`: ikon kamera aktif (label "Scan Dokumen", tanpa keterangan "segera hadir").
  * - `onPick({ kode, nama, namaKual, lk, s })`: tiap variasi kualitas mendapat tombol "Pilih"
- *   dan "Salin kode" disembunyikan; baris yang kodenya tidak bisa dibentuk 10 digit tanpa tombol.
+ *   dan "Salin kode" disembunyikan; baris yang kodenya tidak bisa dibentuk 10 digit tanpa tombol;
+ *   ikon kamera (`scan-button`), `scan-hint`, dan `pe-11` tidak dipasang (meskipun `onScan` diteruskan).
  * @param {HTMLElement} container
  * @param {{ syncManager: object, dbClient: object, onScan?: () => void, onPick?: (choice: object) => void }} deps
  * @returns {{ destroy(): void }}
@@ -166,6 +167,7 @@ function buildSyncBanner(sync, dbReady) {
 export function mountSearchPage(container, { syncManager, dbClient, onScan, onPick }) {
   const scanEnabled = typeof onScan === "function";
   const pickEnabled = typeof onPick === "function";
+  const showScan = !pickEnabled;
   const controller = createSearchController({ syncManager, dbClient });
   let destroyed = false;
   let debounceTimer = null;
@@ -183,58 +185,66 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
   // Bilah cari menempel (sticky) sehingga menjadi acuan posisi absolut keterangan Scan Kamera.
   const searchBar = el("div", "sticky top-0 z-10 bg-base-100 py-2 border-b border-base-300");
   const searchField = el("div", "relative min-w-0");
-  const searchInput = el("input", "input font-mono w-full h-11 pe-11", {
+  const searchInput = el("input", `input font-mono w-full h-11${showScan ? " pe-11" : ""}`, {
     role: "search-input",
     type: "search",
     autocomplete: "off",
     "aria-label": "Cari kode atau nama komoditas",
     placeholder: "Cari nama, merek, atau kode",
   });
-  // D-022: ikon kamera di dalam kotak cari (kanan). aria-disabled (bukan disabled) agar tetap
-  // terbaca, bisa difokus, dan bisa disentuh untuk memunculkan keterangan; tanpa teks terlihat.
-  // DaisyUI memberi pointer-events: none pada tombol aria-disabled, sehingga sentuhan jatuh ke
-  // input di bawahnya; pointer-events-auto mengembalikannya (dibuktikan skenario H6/H7).
-  const scanLabel = scanEnabled ? SCAN_ACTIVE_LABEL : SCAN_LABEL;
-  const scanButton = el("button", "btn btn-ghost btn-square absolute end-0 top-0 size-11 p-0 pointer-events-auto", {
-    role: "scan-button",
-    type: "button",
-    "aria-disabled": scanEnabled ? false : "true",
-    title: scanLabel,
-    "aria-label": scanLabel,
-  });
-  scanButton.append(
-    el("img", "size-6 pointer-events-none", {
-      src: SCAN_ICON_URL,
-      alt: "",
-      width: 24,
-      height: 24,
-    }),
-  );
-  searchField.append(searchInput, scanButton);
-  // Wadah aria-live selalu ada di DOM sebelum teks diisi; tanpa isi tingginya 0 (tanpa padding
-  // dan border) sehingga tidak menggeser apa pun, dan posisinya absolut tepat di bawah bilah
-  // (tidak menggeser daftar). Kotak berlatar opaque token tema hanya ada saat berisi teks.
-  const scanHint = el("div", SCAN_HINT_BASE_CLASS, { role: "scan-hint" });
-  scanHint.setAttribute("aria-live", "polite");
-  searchBar.append(searchField, scanHint);
 
+  let scanHint = null;
   function hideScanHint() {
     clearTimeout(scanHintTimer);
     scanHintTimer = null;
+    if (!scanHint) return;
     scanHint.className = SCAN_HINT_BASE_CLASS;
     scanHint.textContent = "";
   }
 
   // Sinkron di handler klik (tanpa await); sentuhan berikutnya menyetel ulang timer, bukan menambah pesan.
   function showScanHint() {
+    if (!scanHint) return;
     clearTimeout(scanHintTimer);
     scanHint.className = `${SCAN_HINT_BASE_CLASS} ${SCAN_HINT_BOX_CLASS}`;
     scanHint.textContent = SCAN_HINT_TEXT;
     scanHintTimer = setTimeout(hideScanHint, SCAN_HINT_MS);
   }
 
-  // Dengan onScan ikon aktif dan tidak ada keterangan "segera hadir"; tanpa onScan perilaku lama.
-  scanButton.addEventListener("click", scanEnabled ? () => onScan() : showScanHint);
+  if (showScan) {
+    // D-022: ikon kamera di dalam kotak cari (kanan). aria-disabled (bukan disabled) agar tetap
+    // terbaca, bisa difokus, dan bisa disentuh untuk memunculkan keterangan; tanpa teks terlihat.
+    // DaisyUI memberi pointer-events: none pada tombol aria-disabled, sehingga sentuhan jatuh ke
+    // input di bawahnya; pointer-events-auto mengembalikannya (dibuktikan skenario H6/H7).
+    const scanLabel = scanEnabled ? SCAN_ACTIVE_LABEL : SCAN_LABEL;
+    const scanButton = el("button", "btn btn-ghost btn-square absolute end-0 top-0 size-11 p-0 pointer-events-auto", {
+      role: "scan-button",
+      type: "button",
+      "aria-disabled": scanEnabled ? false : "true",
+      title: scanLabel,
+      "aria-label": scanLabel,
+    });
+    scanButton.append(
+      el("img", "size-6 pointer-events-none", {
+        src: SCAN_ICON_URL,
+        alt: "",
+        width: 24,
+        height: 24,
+      }),
+    );
+    searchField.append(searchInput, scanButton);
+    // Wadah aria-live selalu ada di DOM sebelum teks diisi; tanpa isi tingginya 0 (tanpa padding
+    // dan border) sehingga tidak menggeser apa pun, dan posisinya absolut tepat di bawah bilah
+    // (tidak menggeser daftar). Kotak berlatar opaque token tema hanya ada saat berisi teks.
+    scanHint = el("div", SCAN_HINT_BASE_CLASS, { role: "scan-hint" });
+    scanHint.setAttribute("aria-live", "polite");
+    searchBar.append(searchField, scanHint);
+    // Dengan onScan ikon aktif dan tidak ada keterangan "segera hadir"; tanpa onScan perilaku lama.
+    scanButton.addEventListener("click", scanEnabled ? () => onScan() : showScanHint);
+  } else {
+    searchField.append(searchInput);
+    searchBar.append(searchField);
+  }
 
   const bannerSlot = el("div");
   const mainSlot = el("div", "flex flex-col gap-2");
