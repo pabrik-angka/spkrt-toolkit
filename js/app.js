@@ -29,12 +29,55 @@ const storage = {
   setItem: (key, value) => localStorage.setItem(key, value),
   removeItem: (key) => localStorage.removeItem(key),
 };
+// Pilih manual: Cari Kode di dialog kedua. Pilih, picker-close, dan Escape berakhir di finish yang sama.
+function openPicker() {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "modal";
+    dialog.dataset.role = "picker-dialog";
+    const box = document.createElement("div");
+    box.className = "modal-box w-screen max-w-3xl h-dvh max-h-dvh rounded-none p-4 flex flex-col gap-2";
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "btn h-11 self-end";
+    closeButton.dataset.role = "picker-close";
+    closeButton.textContent = "Tutup";
+    const host = document.createElement("div");
+    box.append(closeButton, host);
+    dialog.append(box);
+    document.body.append(dialog);
+
+    let choice = null;
+    let view = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      view?.destroy();
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      resolve(choice);
+    };
+    dialog.addEventListener("close", finish);
+    closeButton.addEventListener("click", finish);
+    dialog.showModal();
+    view = mountSearchPage(host, {
+      syncManager,
+      dbClient,
+      onPick(picked) {
+        choice = picked;
+        finish();
+      },
+    });
+  });
+}
+
 const ensureDb = () => (dbClient.isReady() ? Promise.resolve() : syncManager.openDatabase(dbClient));
 mountScanPage(scanBox, {
   dbClient,
   ensureDb,
   store: createStore(storage),
-  openPicker: async () => null, // diisi di Task 4
+  openPicker,
   onClose: () => scanDialog.close(),
 });
 const onScan = () => scanDialog.showModal();

@@ -91,6 +91,7 @@ export function mountCropper(container, { file, sendLabel, onDone, onCancel, onE
   send.addEventListener("click", () => {
     if (send.disabled) return;
     send.disabled = true;
+    draw(); // kotak bisa bergeser tanpa pointerup; yang terkirim harus sama dengan kotak di layar
     preview.toBlob(
       (blob) => {
         if (!blob) return onError("Foto tidak bisa diproses.");

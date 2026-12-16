@@ -18,7 +18,7 @@ export async function run({ page, context, baseUrl }) {
   let release = null;
   page.on("pageerror", (e) => errors.push(e.message));
 
-  await context.route("https://generativelanguage.googleapis.com/**", async (route) => {
+  const gemini = async (route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     requests.push({ url: request.url(), headers: request.headers(), body: request.postData() });
@@ -26,7 +26,8 @@ export async function run({ page, context, baseUrl }) {
     if (mode === "hold") await new Promise((resolve) => (release = resolve));
     if (mode === "badkey") return route.fulfill({ status: 400, headers: CORS, body: "API key not valid" });
     return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: OK });
-  });
+  };
+  await context.route("https://generativelanguage.googleapis.com/**", gemini);
 
   const at = (value) => page.locator(role(value));
   const see = (value) => at(value).first().waitFor({ state: "visible", timeout: ACT });
@@ -139,6 +140,280 @@ export async function run({ page, context, baseUrl }) {
     await see("scan-error");
     const message = await at("scan-error").textContent();
     return [message === "Foto tidak bisa dibuka." && (await at("scan-file").isEnabled()), `galat="${message}"`];
+  });
+
+  const code = (i) => at("row-kode").nth(i).textContent({ timeout: ACT });
+  const matched = (target = page) =>
+    target.waitForFunction(
+      () => /^\d{10}$/.test(document.querySelectorAll('[data-role="row-kode"]')[1]?.textContent) &&
+        document.querySelectorAll('[data-role="row-kode"]')[2]?.textContent === "Pilih kode",
+      null,
+      { timeout: 30000 },
+    );
+  const reopen = async () => {
+    await page.reload();
+    await tap("scan-button");
+    await see("scan-row");
+  };
+
+  await check("S3", async () => {
+    await matched();
+    const warn = await at("scan-row").nth(2).locator(role("row-warn")).textContent();
+    return [warn.includes("Perlu dicek"), `alpukat=${await code(1)} teh=${await code(2)}`];
+  });
+
+  await check("S10", async () => {
+    const fits = await at("scan-dialog").locator(".modal-box").evaluate((n) => n.scrollWidth <= n.clientWidth);
+    const heights = [];
+    for (const value of ["row-toggle", "row-kode"]) heights.push(Math.round((await at(value).first().boundingBox()).height));
+    const text = await at("scan-row").nth(1).innerText();
+    return [fits && heights.every((h) => h >= 44) && /\bLK\b/.test(text) && /\bS\b/.test(text), `muat=${fits} tinggi=${heights}`];
+  });
+
+  await check("S6", async () => {
+    await at("row-toggle").nth(1).click({ timeout: ACT });
+    await at("detail-jenis").nth(1).fill("XYZ", { timeout: ACT });
+    const text = await code(1);
+    return [text === "Pilih kode" && (await at("scan-row").nth(1).locator(role("row-warn")).isVisible()), `kode=${text}`];
+  });
+
+  await check("S9", async () => {
+    await reopen();
+    const count = await at("scan-row").count();
+    return [count === 4 && (await at("detail-jenis").nth(1).inputValue()) === "XYZ", `baris=${count}`];
+  });
+
+  await check("S14", async () => {
+    await pick();
+    await see("crop-send");
+    const warned = await page.getByText("Baris lama akan diganti").isVisible();
+    await tap("crop-retry");
+    await tap("scan-clear");
+    const armed = await at("scan-clear").textContent();
+    await page.waitForTimeout(3200);
+    await tap("scan-clear");
+    const kept = await at("scan-row").count();
+    await tap("scan-clear");
+    const left = await at("scan-row").count();
+    return [warned && armed === "Yakin hapus?" && kept === 4 && left === 0, `teks=${armed} sesudah=${kept}/${left}`];
+  });
+
+  await check("S12", async () => {
+    await page.evaluate(() => localStorage.setItem("spkrt-scan-draft", "[{}]"));
+    await reopen();
+    return [(await at("scan-row").count()) === 1 && (await at("row-warn").isVisible()), "draf [{}]"];
+  });
+
+  await check("S16", async () => {
+    // Kosongkan OPFS, cache, dan localStorage agar database harus diunduh ulang.
+    await page.goto("about:blank");
+    const session = await context.newCDPSession(page);
+    await session.send("Storage.clearDataForOrigin", { origin: baseUrl, storageTypes: "all" });
+    await session.detach();
+    let open;
+    const gate = new Promise((resolve) => (open = resolve));
+    const hold = async (route) => (await gate, route.continue());
+    await context.route("**/master-komoditas.sqlite", hold);
+    try {
+      await page.goto(`${baseUrl}/index.html`);
+      await tap("scan-button");
+      await pick();
+      await tap("crop-send");
+      await at("scan-key-input").fill("k-uji", { timeout: ACT });
+      await tap("scan-key-save");
+      await at("scan-row").nth(3).waitFor({ timeout: ACT });
+      const before = await code(1);
+      open();
+      await matched();
+      return [before === "Mencocokkan…", `sebelum=${before}`];
+    } finally {
+      open();
+      await context.unroute("**/master-komoditas.sqlite", hold);
+    }
+  });
+
+  const consoleErrors = [];
+  const onConsole = (m) => m.type() === "error" && consoleErrors.push(m.text());
+  page.on("console", onConsole);
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("spkrt-scan-draft")));
+  const openSheet = async (i) => {
+    await at("row-kode").nth(i).click({ timeout: ACT });
+    await see("cand-sheet");
+  };
+
+  await check("S4", async () => {
+    await openSheet(2);
+    await see("cand-option");
+    const options = await at("cand-option").count();
+    const height = Math.round((await at("cand-option").first().boundingBox()).height);
+    const cand = (await draft())[2].candidates[0];
+    const option = at("cand-option").first();
+    const kode = option.locator(role("cand-kode"));
+    const kodeText = await kode.textContent({ timeout: ACT });
+    const kodeClass = await kode.getAttribute("class");
+    const text = await option.innerText();
+    const badges = await option.locator(".badge").count();
+    const view = kodeText === cand.kode && /^\d{10}$/.test(kodeText) && /\bfont-mono\b/.test(kodeClass) && /\btext-primary\b/.test(kodeClass) &&
+      text.includes(cand.nama) && text.includes(cand.namaKual) && /\bLK\b/.test(text) && /\bS\b/.test(text) && badges === 2;
+    await option.click({ timeout: ACT });
+    await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
+    const row = (await draft())[2];
+    const pages = [];
+    for (const side of ["lk", "s"]) pages.push(await at("scan-row").nth(2).locator(role(`row-${side}`)).textContent());
+    const full = ["lk", "s"].every((side, n) => row[side].badge === "none" || pages[n].includes(row[side].label));
+    return [
+      options >= 1 && options <= 5 && height >= 44 && view && (await code(2)) === cand.kode && row.kode === cand.kode && full,
+      `calon=${options} tinggi=${height} butir2=${view} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
+    ];
+  });
+
+  await check("butir8", async () => {
+    await openSheet(3);
+    const classes = (await at("cand-sheet").getAttribute("class")).split(/\s+/);
+    const handle = await at("cand-sheet").locator('.modal-box > [aria-hidden="true"]').count();
+    await page.keyboard.press("Escape");
+    await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
+    return [["modal", "modal-bottom", "sm:modal-middle"].every((c) => classes.includes(c)) && handle === 1, `kelas=${classes} pegangan=${handle}`];
+  });
+
+  await check("S5", async () => {
+    const openManual = async () => {
+      await openSheet(3);
+      await tap("cand-manual");
+      await see("picker-dialog");
+    };
+    const gone = () => at("picker-dialog").waitFor({ state: "detached", timeout: ACT });
+    const inPicker = (value) => at("picker-dialog").locator(role(value));
+    await openManual();
+    await inPicker("search-input").fill("kelapa muda", { timeout: ACT });
+    await inPicker("komoditas-row").first().click({ timeout: 15000 });
+    const row = inPicker("kualitas-row").first();
+    await row.waitFor({ timeout: ACT });
+    const kom = await inPicker("kualitas-modal").locator(role("komoditas-code")).textContent();
+    const kual = await row.locator(".kode-text").textContent();
+    await row.locator(role("pick-kualitas")).click({ timeout: ACT });
+    await gone();
+    const picked = await code(3);
+    await openManual();
+    await tap("picker-close");
+    await gone();
+    const closed = await code(3);
+    await openManual();
+    await page.keyboard.press("Escape");
+    await gone();
+    const escaped = await code(3);
+    const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
+    return [
+      picked === kom + kual && closed === picked && escaped === picked && scanOpen,
+      `pilih=${picked} harapan=${kom + kual} close=${closed} esc=${escaped} scan=${scanOpen}`,
+    ];
+  });
+
+  await check("S6b", async () => {
+    await at("row-toggle").nth(1).click({ timeout: ACT });
+    await at("detail-jenis").nth(1).fill("XYZ", { timeout: ACT });
+    await at("detail-jenis").nth(1).fill("ALPUKAT", { timeout: ACT });
+    const stored = (await draft())[1].candidates.length;
+    await openSheet(1);
+    await see("cand-option");
+    const options = await at("cand-option").count();
+    const text = await code(1);
+    await page.keyboard.press("Escape");
+    await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
+    return [stored === 0 && options >= 1 && text === "Pilih kode", `tersimpan=${stored} calon=${options} kode=${text}`];
+  });
+
+  await check("S11", async () => [!errors.length && !consoleErrors.length, [...errors, ...consoleErrors].join(" ; ") || "bersih"]);
+  page.off("console", onConsole);
+
+  await check("butir3-galat", async () => {
+    await page.goto("about:blank");
+    const session = await context.newCDPSession(page);
+    await session.send("Storage.clearDataForOrigin", { origin: baseUrl, storageTypes: "all" });
+    await session.detach();
+    const block = (route) => route.abort();
+    await context.route("**/master-komoditas.sqlite", block);
+    try {
+      await page.goto(`${baseUrl}/index.html`);
+      await tap("scan-button");
+      await pick();
+      await tap("crop-send");
+      await at("scan-key-input").fill("k-uji", { timeout: ACT });
+      await tap("scan-key-save");
+      await page.getByText("Gagal mencocokkan kode:").waitFor({ timeout: 40000 });
+      const codes = await at("row-kode").allTextContents();
+      const stored = (await draft()).map((row) => row.kode);
+      return [codes.length === 4 && codes.every((t) => t === "Pilih kode") && stored.every((k) => k === null), `kode=${codes} draf=${stored}`];
+    } finally {
+      await context.unroute("**/master-komoditas.sqlite", block);
+    }
+  });
+
+  await check("R1 foto lama tidak terkirim saat crop baru terbuka", async () => {
+    await page.evaluate(() => localStorage.removeItem("spkrt-gemini-key"));
+    await reopen();
+    await pick();
+    await tap("crop-send");
+    await see("scan-key-input");
+    await pick();
+    await see("crop-send");
+    const before = requests.length;
+    await at("scan-key-input").fill("k-uji", { timeout: ACT });
+    await tap("scan-key-save");
+    await page.waitForTimeout(1500);
+    return [requests.length === before, `permintaan=${requests.length - before}`];
+  });
+
+  await check("R2 yang terkirim sama dengan kotak crop", async () => {
+    await page.evaluate(() => localStorage.setItem("spkrt-gemini-key", "k-uji"));
+    await reopen();
+    await pick();
+    await see("crop-send");
+    // Kotak digeser tanpa pointerup, seperti pointercancel atau ketukan Kirim dengan jari kedua.
+    await at("crop-br").evaluate((handle) => {
+      const area = handle.parentElement.querySelector("canvas").getBoundingClientRect();
+      handle.hasPointerCapture = () => true;
+      handle.dispatchEvent(new PointerEvent("pointermove", { clientX: area.left + area.width / 4, clientY: area.top + area.height / 4 }));
+    });
+    const next = requests.length + 1;
+    await tap("crop-send");
+    await idle(next);
+    const size = await sentSize();
+    return [Math.max(...size) <= 1100, `ukuran=${size}`];
+  });
+
+  await check("R3 key baru menang atas key lama bila setItem gagal", async () => {
+    await page.evaluate(() => {
+      localStorage.setItem("spkrt-gemini-key", "k-lama");
+      Storage.prototype.setItem = () => {
+        throw new Error("penuh");
+      };
+    });
+    mode = "badkey";
+    await pick();
+    await tap("crop-send");
+    await see("scan-key-input");
+    mode = "ok";
+    const before = requests.length;
+    await at("scan-key-input").fill("k-baru", { timeout: ACT });
+    await tap("scan-key-save");
+    const end = Date.now() + ACT;
+    while (requests.length === before && Date.now() < end) await page.waitForTimeout(50);
+    const sent = requests.at(-1).headers["x-goog-api-key"];
+    return [requests.length > before && sent === "k-baru", `header=${sent}`];
+  });
+
+  await check("S17", async () => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new Error("penuh");
+      };
+    });
+    await reopen();
+    await pick();
+    await tap("crop-send");
+    await page.getByText("Draf tidak tersimpan di perangkat.").waitFor({ timeout: ACT });
+    return [(await at("scan-row").count()) === 4, "baris tampil, pemberitahuan ada"];
   });
 
   log.push(`${errors.length ? "FAIL" : "PASS"} G1 tanpa pageerror | ${errors.join(" ; ")}`);

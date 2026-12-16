@@ -1,9 +1,15 @@
-// pages/scan/scan.js — layar Scan Dokumen: foto, key, kirim ulang, daftar baris (T-018 Task 2).
+// pages/scan/scan.js — layar Scan Dokumen: foto, key, kirim ulang, tabel, pencocokan, draf (T-018).
+import { badgeView } from "../search/search.js";
 import { mountCropper } from "./crop.js";
-import { readTable as readTableDefault } from "./gemini.js";
-import { createRow } from "./rows.js";
+import { FIELDS, readTable as readTableDefault } from "./gemini.js";
+import { findCandidates, pickAuto } from "./match.js";
+import { chooseCode, createRow, editField, needsAttention } from "./rows.js";
 
 const SENDING = "Membaca tabel… bisa sampai 1 menit";
+const UNSAVED = "Draf tidak tersimpan di perangkat.";
+const CLEAR_TEXT = "Hapus semua";
+const GRID = "grid grid-cols-[2.75rem_1fr_auto] md:grid-cols-[2.75rem_2rem_1fr_1fr_8rem_1fr_1fr] gap-x-2 gap-y-1 items-center";
+const LABELS = { no: "No", jenis: "Jenis", kualitas: "Kualitas", jumlah: "Jumlah dan satuan", nilai: "Nilai (Rp)", cara: "Cara perolehan", pasar: "Jenis pasar" };
 
 function el(tag, className = "", props = {}, role) {
   const node = Object.assign(document.createElement(tag), { className, ...props });
@@ -11,9 +17,14 @@ function el(tag, className = "", props = {}, role) {
   return node;
 }
 
-export function mountScanPage(container, { store, readTable = readTableDefault, onClose }) {
+export function mountScanPage(container, { dbClient, ensureDb, store, readTable = readTableDefault, openPicker, onClose }) {
   let cropper = null;
-  let rows = [];
+  let rows = store.loadDraft();
+  let round = 0; // hasil pencocokan dari putaran lama dibuang
+  let matching = false;
+  let clearTimer = null;
+  let sheet = null;
+  const views = [];
   let lastImage = null;
   let memoryKey = ""; // dipakai bila storage diblokir
   let busy = false;
@@ -53,8 +64,11 @@ export function mountScanPage(container, { store, readTable = readTableDefault, 
   keyBox.append(keyInput, keySave);
 
   const cropSlot = el("div", "flex flex-col gap-3 px-6");
-  const list = el("ul", "list divide-y divide-base-200");
-  root.append(header, pickers, keyBox, status, errorBox, retry, cropSlot, list);
+  const head = el("div", `hidden md:grid ${GRID} text-xs font-semibold`);
+  head.append(...["", "No", "Jenis", "Kualitas", "Kode", "Hal LK", "Hal S"].map((textContent) => el("span", "", { textContent })));
+  const list = el("ul", "divide-y divide-base-200");
+  const clear = el("button", "btn h-11 self-start", { type: "button", textContent: CLEAR_TEXT }, "scan-clear");
+  root.append(header, pickers, keyBox, status, errorBox, retry, cropSlot, head, list, clear);
   container.replaceChildren(root);
 
   function showError(message) {
@@ -62,15 +76,208 @@ export function mountScanPage(container, { store, readTable = readTableDefault, 
     errorBox.hidden = !message;
   }
 
+  function persist() {
+    if (!store.saveDraft(rows)) status.textContent = UNSAVED;
+  }
+
+  function pageCell(row, side, label) {
+    const cell = el("div", "flex flex-wrap items-center gap-1 text-xs", {}, `row-${side}`);
+    cell.append(el("span", "font-semibold md:hidden", { textContent: label }));
+    if (!row.kode) cell.append(el("span", "", { textContent: "-" }));
+    else {
+      const view = badgeView(row[side]);
+      cell.append(el("span", `badge badge-sm ${view.className}`, { textContent: view.text }), el("span", "font-mono break-words", { textContent: view.detail }));
+    }
+    return cell;
+  }
+
+  // Hanya ringkasan yang dirender ulang, agar fokus di isian detail tidak hilang.
+  function renderSummary(i) {
+    const row = rows[i];
+    const { summary, toggle } = views[i];
+    const names = el("div", "flex flex-col min-w-0 text-sm md:contents");
+    names.append(
+      el("span", "hidden md:block", { textContent: row.no }),
+      el("span", "font-medium break-words", { textContent: row.jenis }),
+      el("span", "break-words", { textContent: row.kualitas }),
+    );
+    const code = el("button", "btn btn-sm h-11 font-mono", { type: "button", textContent: row.kode ?? (matching ? "Mencocokkan…" : "Pilih kode") }, "row-kode");
+    code.addEventListener("click", () => openSheet(i));
+    const pages = el("div", "col-start-2 col-span-2 flex flex-wrap gap-x-4 gap-y-1 md:contents");
+    pages.append(pageCell(row, "lk", "LK"), pageCell(row, "s", "S"));
+    summary.replaceChildren(toggle, names, code, pages);
+    if (needsAttention(row)) summary.append(el("span", "col-start-2 col-span-2 text-xs text-warning-content bg-warning rounded-field px-2 w-fit", { textContent: "⚠ Perlu dicek" }, "row-warn"));
+  }
+
+  function closeSheet() {
+    const dialog = sheet;
+    sheet = null;
+    if (dialog?.open) dialog.close();
+    dialog?.remove();
+  }
+
+  function candOption(candidate, onChoose) {
+    const option = el("button", "btn h-auto min-h-11 w-full flex-col items-start gap-1 py-2 text-left font-normal", { type: "button" }, "cand-option");
+    option.append(
+      el("span", "font-mono text-lg font-semibold text-primary", { textContent: candidate.kode }, "cand-kode"),
+      el("span", "text-sm font-medium break-words", { textContent: candidate.nama }),
+      el("span", "text-sm break-words", { textContent: candidate.namaKual }),
+    );
+    for (const [side, label] of [["lk", "LK"], ["s", "S"]]) {
+      const view = badgeView(candidate[side]);
+      const line = el("span", "flex flex-wrap items-center gap-1 text-xs");
+      line.append(
+        el("span", "font-semibold", { textContent: label }),
+        el("span", `badge badge-sm ${view.className}`, { textContent: view.text }),
+        el("span", "font-mono break-words", { textContent: view.detail }),
+      );
+      option.append(line);
+    }
+    option.addEventListener("click", () => onChoose(candidate));
+    return option;
+  }
+
+  async function openSheet(i) {
+    closeSheet();
+    const current = round;
+    const { jenis, kualitas } = rows[i];
+    // Pilihan dibuang bila baris diganti scan baru atau dihapus selagi panel atau picker terbuka.
+    const valid = () => !destroyed && current === round && rows[i]?.jenis === jenis && rows[i]?.kualitas === kualitas;
+    const apply = (choice) => {
+      if (!choice || !valid()) return;
+      rows[i] = chooseCode(rows[i], choice);
+      renderSummary(i);
+      persist();
+    };
+
+    const dialog = el("dialog", "modal modal-bottom sm:modal-middle", {}, "cand-sheet");
+    const box = el("div", "modal-box flex flex-col gap-2 max-h-[85vh]");
+    const handle = el("div", "mx-auto h-1 w-10 shrink-0 rounded-full bg-base-300 sm:hidden");
+    handle.setAttribute("aria-hidden", "true");
+    const options = el("div", "flex flex-col gap-2");
+    const manual = el("button", "btn h-11", { type: "button", textContent: "Pilih manual" }, "cand-manual");
+    manual.addEventListener("click", async () => {
+      closeSheet();
+      apply(await openPicker(rows[i]));
+    });
+    const title = [jenis, kualitas].filter(Boolean).join(" / ") || "Pilih kode";
+    box.append(handle, el("h3", "text-sm font-semibold break-words", { textContent: title }), options, manual);
+    const backdrop = el("form", "modal-backdrop", { method: "dialog" });
+    backdrop.append(el("button", "", { type: "submit", textContent: "tutup" }));
+    dialog.append(box, backdrop);
+    dialog.addEventListener("close", () => {
+      if (sheet === dialog) sheet = null;
+      dialog.remove();
+    });
+    sheet = dialog;
+    root.append(dialog);
+    dialog.showModal();
+
+    const note = (text) => options.replaceChildren(el("p", "text-sm", { textContent: text }));
+    const show = (candidates) => {
+      if (!candidates.length) return note("Tidak ada calon kode.");
+      options.replaceChildren(
+        ...candidates.slice(0, 5).map((c) =>
+          candOption(c, (choice) => {
+            closeSheet();
+            apply(choice);
+          }),
+        ),
+      );
+    };
+    if (rows[i].candidates.length) return show(rows[i].candidates);
+    note("Mencocokkan…");
+    try {
+      await ensureDb();
+      const candidates = await findCandidates(dbClient, { jenis, kualitas });
+      if (sheet !== dialog || !valid()) return;
+      rows[i] = { ...rows[i], candidates };
+      persist();
+      show(candidates);
+    } catch (error) {
+      if (sheet === dialog) note(`Gagal mencocokkan kode: ${error?.message ?? error}`);
+    }
+  }
+
   function renderRows() {
+    views.length = 0;
+    head.hidden = !rows.length;
+    clear.hidden = !rows.length;
     list.replaceChildren(
-      ...rows.map((row) => {
-        const item = el("li", "list-row px-1", {}, "scan-row");
-        item.append(el("span", "text-sm break-words", { textContent: `${row.jenis} / ${row.kualitas}` }));
+      ...rows.map((row, i) => {
+        const item = el("li", "py-2 flex flex-col gap-2", {}, "scan-row");
+        const summary = el("div", GRID);
+        const toggle = el("button", "btn btn-square size-11", { type: "button", textContent: "+" }, "row-toggle");
+        toggle.setAttribute("aria-label", "Detail baris");
+        toggle.setAttribute("aria-expanded", "false");
+        const detail = el("div", "grid grid-cols-2 gap-2", { hidden: true }, "row-detail");
+        for (const field of FIELDS.filter((f) => f !== "no")) {
+          const label = el("label", "flex flex-col text-xs", { textContent: LABELS[field] });
+          const input = el("input", "input h-11 w-full", { value: row[field] }, `detail-${field}`);
+          input.addEventListener("input", () => {
+            rows[i] = editField(rows[i], field, input.value);
+            renderSummary(i);
+            persist();
+          });
+          label.append(input);
+          detail.append(label);
+        }
+        toggle.addEventListener("click", () => {
+          detail.hidden = !detail.hidden;
+          toggle.textContent = detail.hidden ? "+" : "−";
+          toggle.setAttribute("aria-expanded", String(!detail.hidden));
+        });
+        views.push({ summary, toggle });
+        item.append(summary, detail);
+        renderSummary(i);
         return item;
       }),
     );
   }
+
+  async function matchRows() {
+    const current = ++round;
+    const stale = () => destroyed || current !== round;
+    matching = true;
+    renderRows();
+    try {
+      await ensureDb();
+      for (let i = 0; i < rows.length && !stale(); i += 1) {
+        const { jenis, kualitas } = rows[i];
+        const candidates = await findCandidates(dbClient, { jenis, kualitas });
+        const row = rows[i];
+        if (stale() || row.jenis !== jenis || row.kualitas !== kualitas || row.kode) continue;
+        const auto = pickAuto(candidates);
+        rows[i] = { ...(auto ? chooseCode(row, auto) : row), candidates };
+        renderSummary(i);
+        persist();
+      }
+    } catch (error) {
+      if (!stale()) showError(`Gagal mencocokkan kode: ${error?.message ?? error}`);
+    }
+    if (stale()) return;
+    matching = false;
+    rows.forEach((_, i) => renderSummary(i));
+  }
+
+  function disarmClear() {
+    clearTimeout(clearTimer);
+    clearTimer = null;
+    clear.textContent = CLEAR_TEXT;
+  }
+  clear.addEventListener("click", () => {
+    if (clearTimer === null) {
+      clear.textContent = "Yakin hapus?";
+      clearTimer = setTimeout(disarmClear, 3000);
+      return;
+    }
+    disarmClear();
+    round += 1;
+    matching = false;
+    rows = [];
+    renderRows();
+    persist();
+  });
 
   function closeCropper() {
     cropper?.destroy();
@@ -80,6 +287,7 @@ export function mountScanPage(container, { store, readTable = readTableDefault, 
 
   function openCropper(file) {
     closeCropper();
+    lastImage = null; // foto lama tidak boleh terkirim lewat Simpan selagi foto baru di-crop
     showError("");
     retry.hidden = true;
     const host = el("div", "flex flex-col gap-3");
@@ -115,7 +323,7 @@ export function mountScanPage(container, { store, readTable = readTableDefault, 
     if (busy || !lastImage) return;
     showError("");
     retry.hidden = true;
-    const apiKey = store.getKey() || memoryKey;
+    const apiKey = memoryKey || store.getKey();
     keyBox.hidden = Boolean(apiKey);
     if (!apiKey) return;
     setBusy(true);
@@ -123,10 +331,9 @@ export function mountScanPage(container, { store, readTable = readTableDefault, 
       const read = await readTable({ imageBase64: lastImage, apiKey });
       if (destroyed) return;
       rows = read.map(createRow);
-      const saved = store.saveDraft(rows);
-      renderRows();
       setBusy(false);
-      if (!saved) status.textContent = "Draf tidak tersimpan di perangkat.";
+      persist();
+      matchRows();
     } catch (error) {
       if (destroyed) return;
       setBusy(false);
@@ -146,10 +353,13 @@ export function mountScanPage(container, { store, readTable = readTableDefault, 
   });
   retry.addEventListener("click", send);
   close.addEventListener("click", () => onClose());
+  renderRows();
 
   return {
     destroy() {
       destroyed = true;
+      clearTimeout(clearTimer);
+      closeSheet();
       closeCropper();
       container.replaceChildren();
     },
