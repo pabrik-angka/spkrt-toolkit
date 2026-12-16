@@ -8,6 +8,9 @@ import { chooseCode, createRow, editField, needsAttention } from "./rows.js";
 const SENDING = "Membaca tabel… bisa sampai 1 menit";
 const UNSAVED = "Draf tidak tersimpan di perangkat.";
 const CLEAR_TEXT = "Hapus semua";
+// Token digelapkan agar teks putih tetap >= 4,5:1.
+const BTN_PRIMARY = "btn-primary [--btn-color:color-mix(in_oklab,var(--color-primary)_90%,black)]";
+const BTN_SUCCESS = "btn-success [--btn-color:color-mix(in_oklab,var(--color-success)_85%,black)]";
 const GRID = "grid grid-cols-[2.75rem_1fr_auto] md:grid-cols-[2.75rem_2rem_1fr_1fr_8rem_1fr_1fr] gap-x-2 gap-y-1 items-center";
 const LABELS = { no: "No", jenis: "Jenis", kualitas: "Kualitas", jumlah: "Jumlah dan satuan", nilai: "Nilai (Rp)", cara: "Cara perolehan", pasar: "Jenis pasar" };
 
@@ -52,8 +55,8 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   }
 
   const status = el("p", "text-sm", {}, "scan-status");
-  const privacy = el("p", "text-sm text-center", { textContent: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." }, "scan-privacy");
   status.setAttribute("aria-live", "polite");
+  const privacy = el("p", "text-sm text-center", { textContent: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." }, "scan-privacy");
   const errorBox = el("div", "alert alert-error alert-soft text-sm", { hidden: true }, "scan-error");
   errorBox.setAttribute("role", "alert");
   const retry = el("button", "btn h-11", { type: "button", textContent: "Kirim ulang", hidden: true }, "scan-retry");
@@ -102,7 +105,8 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
       el("span", "font-medium break-words", { textContent: row.jenis }),
       el("span", "break-words", { textContent: row.kualitas }),
     );
-    const code = el("button", "btn btn-sm h-11 font-mono", { type: "button", textContent: row.kode ?? (matching ? "Mencocokkan…" : "Pilih kode") }, "row-kode");
+    const tone = row.kode ? BTN_SUCCESS : matching ? "" : BTN_PRIMARY;
+    const code = el("button", `btn btn-sm h-11 font-mono ${tone}`, { type: "button", textContent: row.kode ?? (matching ? "Mencocokkan…" : "Pilih kode") }, "row-kode");
     code.addEventListener("click", () => openSheet(i));
     const pages = el("div", "col-start-2 col-span-2 flex flex-wrap gap-x-4 gap-y-1 md:contents");
     pages.append(pageCell(row, "lk", "LK"), pageCell(row, "s", "S"));
@@ -156,7 +160,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
     const handle = el("div", "mx-auto h-1 w-10 shrink-0 rounded-full bg-base-300 sm:hidden");
     handle.setAttribute("aria-hidden", "true");
     const options = el("div", "flex flex-col gap-2");
-    const manual = el("button", "btn h-11", { type: "button", textContent: "Pilih manual" }, "cand-manual");
+    const manual = el("button", `btn h-11 ${BTN_PRIMARY}`, { type: "button", textContent: "Pilih manual" }, "cand-manual");
     manual.addEventListener("click", async () => {
       closeSheet();
       apply(await openPicker(rows[i]));

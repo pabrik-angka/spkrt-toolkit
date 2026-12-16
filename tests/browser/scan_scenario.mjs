@@ -165,6 +165,13 @@ export async function run({ page, context, baseUrl }) {
     return [warn.includes("Perlu dicek"), `alpukat=${await code(1)} teh=${await code(2)}`];
   });
 
+  const classesOf = async (i) => (await at("row-kode").nth(i).getAttribute("class")).split(/\s+/);
+
+  await check("warna", async () => {
+    const [hijau, biru] = [await classesOf(1), await classesOf(2)];
+    return [hijau.includes("btn-success") && biru.includes("btn-primary"), `kode=${hijau} kosong=${biru}`];
+  });
+
   await check("S10", async () => {
     const fits = await at("scan-dialog").locator(".modal-box").evaluate((n) => n.scrollWidth <= n.clientWidth);
     const heights = [];
@@ -226,9 +233,10 @@ export async function run({ page, context, baseUrl }) {
       await tap("scan-key-save");
       await at("scan-row").nth(3).waitFor({ timeout: ACT });
       const before = await code(1);
+      const netral = (await classesOf(1)).every((c) => c !== "btn-success" && c !== "btn-primary");
       open();
       await matched();
-      return [before === "Mencocokkan…", `sebelum=${before}`];
+      return [before === "Mencocokkan…" && netral, `sebelum=${before} netral=${netral}`];
     } finally {
       open();
       await context.unroute("**/master-komoditas.sqlite", hold);
@@ -274,9 +282,10 @@ export async function run({ page, context, baseUrl }) {
     await openSheet(3);
     const classes = (await at("cand-sheet").getAttribute("class")).split(/\s+/);
     const handle = await at("cand-sheet").locator('.modal-box > [aria-hidden="true"]').count();
+    const manual = (await at("cand-manual").getAttribute("class")).split(/\s+/);
     await page.keyboard.press("Escape");
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
-    return [["modal", "modal-bottom", "sm:modal-middle"].every((c) => classes.includes(c)) && handle === 1, `kelas=${classes} pegangan=${handle}`];
+    return [["modal", "modal-bottom", "sm:modal-middle"].every((c) => classes.includes(c)) && handle === 1 && manual.includes("btn-primary"), `kelas=${classes} pegangan=${handle} manual=${manual}`];
   });
 
   await check("S5", async () => {

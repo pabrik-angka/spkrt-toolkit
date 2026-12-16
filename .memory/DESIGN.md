@@ -68,6 +68,13 @@ Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Ikon 
 - Hasil berupa tabel dengan tombol (+) di kolom kiri. Di bawah 768 px, Jenis/Kualitas digabung dan LK/S digabung; label `LK` dan `S` tetap terlihat.
 - Status baris selalu berupa teks: "Mencocokkan…", "Pilih kode", "Perlu dicek". Ikon atau warna saja tidak cukup.
 - Kode terisi otomatis hanya bila tepat satu calon cocok persis. Memilih kode lewat sheet bawah (maksimal 5 calon dan "Pilih manual"); "Pilih manual" memakai ulang layar Cari Kode.
+- Warna tombol (token digelapkan agar teks putih minimal 4,5:1): `success` 85% sekitar 4,9:1, `primary` 90% sekitar 5,3:1. `cand-manual` ("Pilih manual") memakai biru.
+
+| Keadaan `row-kode` | Kelas tambahan |
+| --- | --- |
+| kode terisi (otomatis atau dipilih) | `btn-success [--btn-color:color-mix(in_oklab,var(--color-success)_85%,black)]` |
+| tanpa kode, sedang mencocokkan | tidak ada (netral) |
+| tanpa kode, "Pilih kode" | `btn-primary [--btn-color:color-mix(in_oklab,var(--color-primary)_90%,black)]` |
 
 ## Elevation & Depth
 
