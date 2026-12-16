@@ -119,7 +119,7 @@ export async function run({ page, context, baseUrl }) {
     mode = "hold";
     await pick();
     await tap("crop-send");
-    await page.waitForFunction(() => document.querySelector('[data-role="scan-status"]')?.textContent === "Membaca tabel… bisa sampai 1 menit", null, { timeout: ACT });
+    await page.waitForFunction(() => document.querySelector('[data-role="scan-status"]')?.textContent === "Membaca tabel… bisa sampai 2 menit", null, { timeout: ACT });
     await tap("scan-close");
     mode = "ok";
     release();
@@ -166,10 +166,41 @@ export async function run({ page, context, baseUrl }) {
   });
 
   const classesOf = async (i) => (await at("row-kode").nth(i).getAttribute("class")).split(/\s+/);
+  // Kontras WCAG warna teks `text` terhadap latar `surface`; kanvas menerjemahkan oklab/oklch ke sRGB.
+  const contrast = async (text, surface = text) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400); // hover dan transisi warna tombol selesai dulu
+    const colors = [
+      await text.evaluate((n) => getComputedStyle(n).color),
+      await surface.evaluate((n) => getComputedStyle(n).backgroundColor),
+    ];
+    return page.evaluate((values) => {
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const [a, b] = values.map((value) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = value;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, bl, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+        if (alpha !== 255) throw new Error(`warna tidak opak: ${value}`);
+        const lin = [r, g, bl].map((c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+      });
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }, colors);
+  };
 
   await check("warna", async () => {
     const [hijau, biru] = [await classesOf(1), await classesOf(2)];
-    return [hijau.includes("btn-success") && biru.includes("btn-primary"), `kode=${hijau} kosong=${biru}`];
+    const putih = [];
+    for (const i of [1, 2]) {
+      const button = at("row-kode").nth(i);
+      const color = await button.evaluate((n) => getComputedStyle(n).color);
+      putih.push({ color, rasio: await contrast(button) });
+    }
+    return [
+      hijau.includes("btn-success") && biru.includes("btn-primary") && putih.every((p) => p.rasio >= 4.5),
+      `kode=${hijau} kosong=${biru} kontras=${putih.map((p) => `${p.color} ${p.rasio.toFixed(2)}`).join(" | ")}`,
+    ];
   });
 
   await check("S10", async () => {
@@ -262,9 +293,13 @@ export async function run({ page, context, baseUrl }) {
     const kode = option.locator(role("cand-kode"));
     const kodeText = await kode.textContent({ timeout: ACT });
     const kodeClass = await kode.getAttribute("class");
+    const kodeKontras = await contrast(kode, option);
+    const kodeTokens = kodeClass.split(/\s+/);
+    const gelap = !kodeTokens.includes("text-primary") &&
+      kodeTokens.includes("[color:color-mix(in_oklab,var(--color-primary)_85%,black)]") && kodeKontras >= 4.5;
     const text = await option.innerText();
     const badges = await option.locator(".badge").count();
-    const view = kodeText === cand.kode && /^\d{10}$/.test(kodeText) && /\bfont-mono\b/.test(kodeClass) && /\btext-primary\b/.test(kodeClass) &&
+    const view = kodeText === cand.kode && /^\d{10}$/.test(kodeText) && /\bfont-mono\b/.test(kodeClass) && gelap &&
       text.includes(cand.nama) && text.includes(cand.namaKual) && /\bLK\b/.test(text) && /\bS\b/.test(text) && badges === 2;
     await option.click({ timeout: ACT });
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
@@ -274,7 +309,7 @@ export async function run({ page, context, baseUrl }) {
     const full = ["lk", "s"].every((side, n) => row[side].badge === "none" || pages[n].includes(row[side].label));
     return [
       options >= 1 && options <= 5 && height >= 44 && view && (await code(2)) === cand.kode && row.kode === cand.kode && full,
-      `calon=${options} tinggi=${height} butir2=${view} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
+      `calon=${options} tinggi=${height} butir2=${view} kontras=${kodeKontras.toFixed(2)} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
     ];
   });
 

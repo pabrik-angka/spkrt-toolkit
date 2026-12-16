@@ -58,7 +58,7 @@ const isTimeout = (error) => error?.name === "TimeoutError" || error?.name === "
 const timeoutError = (timeoutMs) =>
   new ScanError("offline", `Gemini tidak membalas dalam batas waktu ${Math.round(timeoutMs / 1000)} detik. Coba lagi.`);
 
-export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 60000 }) {
+export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 120000 }) {
   const body = JSON.stringify(buildRequest(imageBase64));
   let notFound = 0;
   for (const model of models) {

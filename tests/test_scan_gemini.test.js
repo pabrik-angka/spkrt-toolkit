@@ -116,3 +116,8 @@ test("body JSON rusak biasa tetap bad-response", async () => {
     (e) => e instanceof ScanError && e.kind === "bad-response",
   );
 });
+
+test("batas waktu bawaan 120 detik", async () => {
+  const fetchImpl = async () => { throw Object.assign(new Error("x"), { name: "TimeoutError" }); };
+  await assert.rejects(readTable({ imageBase64: "x", apiKey: "k", fetchImpl }), /120 detik/);
+});

@@ -5,7 +5,7 @@ import { FIELDS, readTable as readTableDefault } from "./gemini.js";
 import { findCandidates, pickAuto } from "./match.js";
 import { chooseCode, createRow, editField, needsAttention } from "./rows.js";
 
-const SENDING = "Membaca tabel… bisa sampai 1 menit";
+const SENDING = "Membaca tabel… bisa sampai 2 menit";
 const UNSAVED = "Draf tidak tersimpan di perangkat.";
 const CLEAR_TEXT = "Hapus semua";
 // Token digelapkan agar teks putih tetap >= 4,5:1.
@@ -124,7 +124,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   function candOption(candidate, onChoose) {
     const option = el("button", "btn h-auto min-h-11 w-full flex-col items-start gap-1 py-2 text-left font-normal", { type: "button" }, "cand-option");
     option.append(
-      el("span", "font-mono text-lg font-semibold text-primary", { textContent: candidate.kode }, "cand-kode"),
+      el("span", "font-mono text-lg font-semibold [color:color-mix(in_oklab,var(--color-primary)_85%,black)]", { textContent: candidate.kode }, "cand-kode"),
       el("span", "text-sm font-medium break-words", { textContent: candidate.nama }),
       el("span", "text-sm break-words", { textContent: candidate.namaKual }),
     );
