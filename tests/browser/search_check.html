@@ -24,7 +24,9 @@ import { mountSearchPage } from "../../pages/search/search.js";
 let active = null;
 
 window.__search = {
-  start({ fetchImpl } = {}) {
+  // onScan dan onPick (T-017, D-033 butir 3f) diteruskan apa adanya ke mountSearchPage;
+  // tanpa keduanya, perilaku layar Cari Kode sama seperti sebelumnya.
+  start({ fetchImpl, onScan, onPick } = {}) {
     if (active) window.__search.stop();
     const dbClient = createDbClient();
     const syncManager = createSyncManager({
@@ -33,7 +35,7 @@ window.__search = {
       fetchImpl,
     });
     const container = document.getElementById("app-search");
-    const view = mountSearchPage(container, { syncManager, dbClient });
+    const view = mountSearchPage(container, { syncManager, dbClient, onScan, onPick });
     active = { view, dbClient, syncManager, container };
     window.__search.dbClient = dbClient;
     return active;

@@ -4,6 +4,7 @@
 import { createSearchController } from "./controller.js";
 import { formatKodeKual } from "./format.js";
 import { highlightMatch } from "./highlight.js";
+import { buildKode } from "../scan/match.js";
 
 export { createSearchController };
 
@@ -24,6 +25,7 @@ const SCAN_ICON_URL = new URL("../../assets/icons/camera.png", import.meta.url).
 // Ikon lup dekoratif pada kotak filter variasi (T-013, D-023); pola src sama dengan ikon kamera.
 const SEARCH_ICON_URL = new URL("../../assets/icons/search.png", import.meta.url).href;
 const SCAN_LABEL = "Scan Kamera (segera hadir)";
+const SCAN_ACTIVE_LABEL = "Scan Dokumen";
 const SCAN_HINT_TEXT = "Scan Kamera segera hadir";
 const SCAN_HINT_MS = 2500;
 const SCAN_HINT_BASE_CLASS = "absolute end-0 top-full mt-1 max-w-full pointer-events-none text-sm";
@@ -153,11 +155,17 @@ function buildSyncBanner(sync, dbReady) {
 
 /**
  * Memasang UI Cari Kode ke `container` dan menyalakan bootstrap controller.
+ * Pengait opsional (T-017, D-033 butir 3f); tanpa keduanya perilaku tidak berubah:
+ * - `onScan()`: ikon kamera aktif (label "Scan Dokumen", tanpa keterangan "segera hadir").
+ * - `onPick({ kode, nama, namaKual, lk, s })`: tiap variasi kualitas mendapat tombol "Pilih"
+ *   dan "Salin kode" disembunyikan; baris yang kodenya tidak bisa dibentuk 10 digit tanpa tombol.
  * @param {HTMLElement} container
- * @param {{ syncManager: object, dbClient: object }} deps
+ * @param {{ syncManager: object, dbClient: object, onScan?: () => void, onPick?: (choice: object) => void }} deps
  * @returns {{ destroy(): void }}
  */
-export function mountSearchPage(container, { syncManager, dbClient }) {
+export function mountSearchPage(container, { syncManager, dbClient, onScan, onPick }) {
+  const scanEnabled = typeof onScan === "function";
+  const pickEnabled = typeof onPick === "function";
   const controller = createSearchController({ syncManager, dbClient });
   let destroyed = false;
   let debounceTimer = null;
@@ -186,12 +194,13 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
   // terbaca, bisa difokus, dan bisa disentuh untuk memunculkan keterangan; tanpa teks terlihat.
   // DaisyUI memberi pointer-events: none pada tombol aria-disabled, sehingga sentuhan jatuh ke
   // input di bawahnya; pointer-events-auto mengembalikannya (dibuktikan skenario H6/H7).
+  const scanLabel = scanEnabled ? SCAN_ACTIVE_LABEL : SCAN_LABEL;
   const scanButton = el("button", "btn btn-ghost btn-square absolute end-0 top-0 size-11 p-0 pointer-events-auto", {
     role: "scan-button",
     type: "button",
-    "aria-disabled": "true",
-    title: SCAN_LABEL,
-    "aria-label": SCAN_LABEL,
+    "aria-disabled": scanEnabled ? false : "true",
+    title: scanLabel,
+    "aria-label": scanLabel,
   });
   scanButton.append(
     el("img", "size-6 pointer-events-none", {
@@ -224,7 +233,8 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     scanHintTimer = setTimeout(hideScanHint, SCAN_HINT_MS);
   }
 
-  scanButton.addEventListener("click", showScanHint);
+  // Dengan onScan ikon aktif dan tidak ada keterangan "segera hadir"; tanpa onScan perilaku lama.
+  scanButton.addEventListener("click", scanEnabled ? () => onScan() : showScanHint);
 
   const bannerSlot = el("div");
   const mainSlot = el("div", "flex flex-col gap-2");
@@ -266,7 +276,9 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     type: "button",
     text: "Tutup",
   });
-  modalActions.append(copyBtn, closeBtn);
+  // Dengan onPick, "Salin kode" tidak dipasang: pemanggil yang memakai hasilnya (T-017).
+  if (pickEnabled) modalActions.append(closeBtn);
+  else modalActions.append(copyBtn, closeBtn);
   modalBox.append(handleBar, modalHeader, filterField, modalBody, modalActions);
 
   const backdropForm = el("form", "modal-backdrop", { method: "dialog" });
@@ -573,11 +585,32 @@ export function mountSearchPage(container, { syncManager, dbClient }) {
     const highlightTerm = kualitasFilterText.trim() || query;
     const ul = el("ul", "list divide-y divide-base-200");
     for (const k of filtered) {
-      const li = el("li", "list-row px-1 py-2 flex items-baseline gap-2", { role: "kualitas-row" });
+      const kode = pickEnabled ? buildKode(detail.item.kode_kom, k.kode_kual) : null;
+      const rowClass = pickEnabled
+        ? "list-row px-1 py-2 flex items-center gap-2"
+        : "list-row px-1 py-2 flex items-baseline gap-2";
+      const li = el("li", rowClass, { role: "kualitas-row" });
       li.append(el("span", "kode-text font-mono text-xs shrink-0", { text: formatKodeKual(k.kode_kual) || "-" }));
       const nameSpan = el("span", "text-sm text-base-content break-words flex-1");
       appendHighlighted(nameSpan, k.nama_kual ?? "-", highlightTerm);
       li.append(nameSpan);
+      if (kode) {
+        const pickBtn = el("button", "btn btn-primary h-11 min-h-11 shrink-0 px-4", {
+          role: "pick-kualitas",
+          type: "button",
+          text: "Pilih",
+        });
+        pickBtn.addEventListener("click", () =>
+          onPick({
+            kode,
+            nama: detail.item.nama,
+            namaKual: k.nama_kual ?? "",
+            lk: detail.item.lk,
+            s: detail.item.s,
+          }),
+        );
+        li.append(pickBtn);
+      }
       ul.append(li);
     }
     modalBody.replaceChildren(ul);

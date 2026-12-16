@@ -10,6 +10,8 @@
 // T-014 (D-024, docs/superpowers/plans/2026-12-13-kode-kualitas-tiga-digit.md): grup J1-J2
 // (kode kualitas tampil 3 digit di modal dan filter variasi mencocokkan kode terformat)
 // sesudah D6-D8 sehingga total 47 cek.
+// T-017 (D-033 butir 3f, docs/superpowers/plans/2026-12-15-scan-dokumen.md Task 2): grup K1-K4
+// (pengait opsional onScan dan onPick pada mountSearchPage) sesudah J1-J2 sehingga total 51 cek.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -162,6 +164,18 @@ export async function run({ page, context, baseUrl, timeout }) {
     "A8 tinggi tiap hierarchy-row >= 44 px",
     "A9 kontras row-code pertama >= 4,5",
   ], async () => {
+    // Beri waktu gambar ikon kamera termuat (race pada A7); bila elemen tak ada atau tak
+    // kunjung selesai, lanjut agar cek tetap tercatat (pola yang sama dengan I2).
+    await page
+      .waitForFunction(
+        () => {
+          const img = document.querySelector('[data-role="scan-button"] img');
+          return !img || img.complete;
+        },
+        null,
+        { timeout: 5000 }, // sama dengan ACT_MS; ACT_MS baru dideklarasikan setelah grup A
+      )
+      .catch(() => {});
     const r = await page.evaluate(() => {
       const html = document.documentElement;
       const meta = document.querySelector('meta[name="color-scheme"]')?.getAttribute("content");
@@ -818,7 +832,180 @@ export async function run({ page, context, baseUrl, timeout }) {
       ],
     ];
   });
+
+  // ---------- K1: tanpa pengait, perilaku lama (T-017, D-033 butir 3f) ----------
+  // Modal 0511003 masih terbuka dengan baris variasi, jadi tidak adanya pick-kualitas bermakna.
+  await group("K1", [
+    "K1 tanpa onScan/onPick: tidak ada pick-kualitas, Salin kode terlihat, scan-button tetap aria-disabled",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const copy = document.querySelector('[data-role="copy-code"]');
+      const scan = document.querySelector('[data-role="scan-button"]');
+      return {
+        rows: document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length,
+        picks: document.querySelectorAll('[data-role="pick-kualitas"]').length,
+        copyVisible: Boolean(copy) && copy.getBoundingClientRect().height > 0,
+        scanAria: scan?.getAttribute("aria-disabled") ?? null,
+        scanLabel: scan?.getAttribute("aria-label") ?? null,
+      };
+    });
+    return [
+      [
+        r.rows > 0 &&
+          r.picks === 0 &&
+          r.copyVisible &&
+          r.scanAria === "true" &&
+          r.scanLabel === "Scan Kamera (segera hadir)",
+        `barisVariasi=${r.rows} pick=${r.picks} salinKodeTerlihat=${r.copyVisible} aria-disabled=${r.scanAria} label=${JSON.stringify(r.scanLabel)}`,
+      ],
+    ];
+  });
   await page.locator('[data-role="kualitas-filter"]').fill("", { timeout: ACT_MS }).catch(() => {});
+  await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS }).catch(() => {});
+  await page
+    .waitForFunction(() => document.querySelector('[data-role="kualitas-modal"]')?.open === false, null, {
+      timeout: ACT_MS,
+    })
+    .catch(() => {});
+
+  // ---------- K2-K4: dengan onScan dan onPick (T-017, D-033 butir 3f) ----------
+  // Sesi baru yang memakai ulang DB di OPFS (tanpa resetStorage). onScan dihitung dan onPick
+  // direkam di window.__k; satu baris variasi rusak (kode_kual bukan digit) disisipkan lewat
+  // pembungkus getKualitas karena data nyata hanya memuat kode angka (D-024).
+  log.push("--- sesi P3 ---");
+  await page.evaluate(() => window.__search.stop());
+  await page.waitForTimeout(RELEASE_MS);
+  await page.evaluate(() => {
+    window.__k = { scans: 0, picks: [] };
+    window.__search.start({
+      onScan: () => {
+        window.__k.scans += 1;
+      },
+      onPick: (choice) => {
+        window.__k.picks.push(choice);
+      },
+    });
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('[data-role="hierarchy-row"]').length === 12 &&
+      window.__search.dbClient?.isReady() === true,
+    null,
+    { timeout },
+  );
+
+  await group("K2", [
+    "K2 onScan: klik scan-button memanggil onScan 1 kali; tanpa aria-disabled; label Scan Dokumen; scan-hint kosong",
+  ], async () => {
+    await scanBtn.click({ force: true, timeout: ACT_MS });
+    const r = await page.evaluate(() => {
+      const btn = document.querySelector('[data-role="scan-button"]');
+      const hint = document.querySelector('[data-role="scan-hint"]');
+      const rect = btn?.getBoundingClientRect();
+      return {
+        scans: window.__k.scans,
+        aria: btn?.getAttribute("aria-disabled") ?? null,
+        label: btn?.getAttribute("aria-label") ?? null,
+        hint: hint?.textContent?.trim() ?? "",
+        w: rect?.width ?? 0,
+        h: rect?.height ?? 0,
+      };
+    });
+    return [
+      [
+        r.scans === 1 && r.aria === null && r.label === "Scan Dokumen" && r.hint === "" && r.w >= 44 && r.h >= 44,
+        `onScan=${r.scans} aria-disabled=${r.aria} label=${JSON.stringify(r.label)} keterangan=${JSON.stringify(r.hint)} ukuran=${r.w.toFixed(1)}x${r.h.toFixed(1)}px`,
+      ],
+    ];
+  });
+
+  await scanInput.fill(kualTarget.query, { timeout: ACT_MS });
+  const pickRow = page.locator(`[data-role="komoditas-row"][data-kode-kom="${kualTarget.kodeKom}"]`);
+  await pickRow.waitFor({ state: "visible", timeout });
+  await page.evaluate(() => {
+    const db = window.__search.dbClient;
+    const original = db.getKualitas.bind(db);
+    db.getKualitas = async (id) => [...(await original(id)), { kode_kual: "X1", nama_kual: "BARIS RUSAK" }];
+  });
+  await pickRow.click({ timeout: ACT_MS });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-role="kualitas-modal"]')?.open === true &&
+      document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length > 0,
+    null,
+    { timeout },
+  );
+
+  let pickedFirst = null; // rekaman onPick pertama dari K3, dipakai K4
+  await group("K3", [
+    "K3 onPick: Salin kode tidak ada, tiap variasi bukan-rusak punya tombol Pilih >= 44 px (baris rusak tanpa tombol), klik Pilih merekam kode 10 digit = kode komoditas + kode kualitas",
+  ], async () => {
+    const before = await page.evaluate(() => {
+      const copy = document.querySelector('[data-role="copy-code"]');
+      const rows = [...document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]')];
+      const picks = [...document.querySelectorAll('[data-role="pick-kualitas"]')];
+      const bad = rows.find((li) => li.textContent.includes("BARIS RUSAK"));
+      const first = rows[0];
+      return {
+        copyShown: Boolean(copy) && copy.getBoundingClientRect().height > 0,
+        rows: rows.length,
+        picks: picks.length,
+        badRowFound: Boolean(bad),
+        badRowHasPick: Boolean(bad?.querySelector('[data-role="pick-kualitas"]')),
+        pickTexts: [...new Set(picks.map((b) => b.textContent.trim()))],
+        pickMinHeight: picks.reduce((m, b) => Math.min(m, b.getBoundingClientRect().height), Infinity),
+        firstRowHasPick: Boolean(first?.querySelector('[data-role="pick-kualitas"]')),
+        expectKodeKom: document.querySelector('[data-role="kualitas-modal"] [data-role="komoditas-code"]')?.textContent?.trim() ?? "",
+        expectKual: first?.querySelector(".kode-text")?.textContent?.trim() ?? "",
+      };
+    });
+    await page.locator('[data-role="kualitas-modal"] [data-role="pick-kualitas"]').first().click({ timeout: ACT_MS });
+    const picked = await page.evaluate(() => window.__k.picks.map((p) => JSON.parse(JSON.stringify(p))));
+    const first = picked[0];
+    const kodeOk =
+      Boolean(first) &&
+      /^\d{10}$/.test(first.kode) &&
+      first.kode === `${before.expectKodeKom}${before.expectKual}`;
+    pickedFirst = first;
+    return [
+      [
+        !before.copyShown &&
+          before.rows >= 2 &&
+          before.badRowFound &&
+          !before.badRowHasPick &&
+          before.firstRowHasPick &&
+          before.picks === before.rows - 1 &&
+          before.pickTexts.length === 1 &&
+          before.pickTexts[0] === "Pilih" &&
+          // Dibulatkan ke piksel utuh: rect pecahan sub-piksel bisa 43,9995 untuk tombol 44 px.
+          Math.round(before.pickMinHeight) >= 44 &&
+          picked.length === 1 &&
+          kodeOk,
+        `salinKodeTerlihat=${before.copyShown} baris=${before.rows} tombolPilih=${before.picks} barisRusakTanpaTombol=${before.badRowFound && !before.badRowHasPick} teks=${JSON.stringify(before.pickTexts)} tinggiMin=${before.pickMinHeight}px firstRowHasPick=${before.firstRowHasPick} rekaman=${picked.length} kode=${first?.kode} harapan=${before.expectKodeKom}${before.expectKual}`,
+      ],
+    ];
+  });
+
+  await group("K4", [
+    "K4 rekaman onPick memuat nama, namaKual, lk dan s dengan label string",
+  ], async () => {
+    const first = pickedFirst;
+    const pageLabel = (p) => typeof p?.label === "string" && p.label.length > 0 && typeof p?.badge === "string";
+    const modalName = await page.evaluate(
+      () => document.querySelector('[data-role="kualitas-modal"] h2')?.textContent?.trim() ?? "",
+    );
+    return [
+      [
+        Boolean(first) &&
+          pageLabel(first.lk) &&
+          pageLabel(first.s) &&
+          typeof first.nama === "string" &&
+          first.nama === modalName &&
+          typeof first.namaKual === "string",
+        `lk=${JSON.stringify(first?.lk?.label)} s=${JSON.stringify(first?.s?.label)} nama=${JSON.stringify(first?.nama)} namaKual=${JSON.stringify(first?.namaKual)} judulModal=${JSON.stringify(modalName)}`,
+      ],
+    ];
+  });
   await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS }).catch(() => {});
   await page
     .waitForFunction(() => document.querySelector('[data-role="kualitas-modal"]')?.open === false, null, {

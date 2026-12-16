@@ -31,6 +31,7 @@ const LOCAL_ASSETS = [
   "pages/search/format.js",
   "pages/search/drilldown.js",
   "pages/search/highlight.js",
+  "pages/scan/match.js",
   "assets/icons/camera.png",
   "assets/icons/search.png",
   "assets/icons/icon-192.png",
