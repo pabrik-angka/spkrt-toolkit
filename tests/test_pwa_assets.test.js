@@ -342,6 +342,12 @@ test("7 sw tidak mencegat data, bukan-GET, sw.js, dan lintas-origin asing", asyn
   }
 });
 
+test("13 sw tidak mencegat Gemini", async () => {
+  const gemini = loadServiceWorker();
+  await gemini.install();
+  assert.equal((await gemini.dispatchFetch("https://generativelanguage.googleapis.com/")).intercepted, false);
+});
+
 test("8 shell lokal: cache dulu, revalidasi di latar belakang memperbarui cache", async () => {
   const sw = loadServiceWorker();
   await sw.install();

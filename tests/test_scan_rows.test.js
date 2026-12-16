@@ -95,7 +95,7 @@ test("store: loadDraft membentuk ulang baris rusak menjadi baris utuh", () => {
   assert.equal(rows[1].jenis, "");
   assert.equal(rows[2].jenis, "A");
   assert.deepEqual(rows[0].candidates, []);
-  assert.deepEqual(rows[1].candidates, [{ kode: "0111001999" }]);
+  assert.deepEqual(rows[1].candidates, []);
   assert.deepEqual(rows[2].candidates, []);
 });
 
@@ -109,6 +109,7 @@ test("store: kode dipertahankan hanya bila 10 digit dengan lk dan s objek biasa"
     { kode: "0111001236", lk: [], s },
     { kode: "123", lk, s },
     { kode: "011100123X", lk, s },
+    { kode: 1234567890, lk, s },
   ];
   const storage = memory();
   storage.setItem(DRAFT_NAME, JSON.stringify(draft));
@@ -119,8 +120,17 @@ test("store: kode dipertahankan hanya bila 10 digit dengan lk dan s objek biasa"
 });
 
 test("store: baris utuh lolos simpan lalu muat tanpa berubah", () => {
-  const row = { ...chooseCode(createRow(READ), CHOICE), candidates: [{ kode: CHOICE.kode }] };
+  const candidate = { ...CHOICE, nama: "BERAS", namaKual: "LAHAP" };
+  const row = { ...chooseCode(createRow(READ), CHOICE), candidates: [candidate] };
   const store = createStore(memory());
   assert.equal(store.saveDraft([row]), true);
   assert.deepEqual(store.loadDraft(), [row]);
+});
+
+test("store: calon draf yang tidak utuh dibuang", () => {
+  const good = { kode: "0111001236", nama: "BERAS", namaKual: "LAHAP", lk: { label: "a" }, s: { label: "b" } };
+  const bad = [{}, { ...good, kode: 1234567890 }, { ...good, lk: null }, { ...good, namaKual: 5 }];
+  const storage = memory();
+  storage.setItem(DRAFT_NAME, JSON.stringify([{ candidates: [...bad, good] }]));
+  assert.deepEqual(createStore(storage).loadDraft()[0].candidates, [good]);
 });

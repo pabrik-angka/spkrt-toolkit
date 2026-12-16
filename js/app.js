@@ -3,6 +3,8 @@
 import { createDbClient } from "./db.js";
 import { createSyncManager } from "./sync.js";
 import { mountSearchPage } from "../pages/search/search.js";
+import { mountScanPage } from "../pages/scan/scan.js";
+import { createStore } from "../pages/scan/store.js";
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -11,7 +13,32 @@ const byRole = (role) => document.querySelector(`[data-role="${role}"]`);
 const syncManager = createSyncManager();
 const dbClient = createDbClient();
 const searchContainer = document.getElementById("app-search");
-let searchView = mountSearchPage(searchContainer, { syncManager, dbClient });
+
+// --- Scan Dokumen (T-018). Menutup dialog tidak membongkar layar: permintaan dan baris bertahan. ---
+const scanDialog = document.createElement("dialog");
+scanDialog.className = "modal";
+scanDialog.dataset.role = "scan-dialog";
+const scanBox = document.createElement("div");
+scanBox.className = "modal-box w-screen max-w-3xl h-dvh max-h-dvh rounded-none p-4";
+scanDialog.append(scanBox);
+document.body.append(scanDialog);
+
+// Mengakses localStorage saja bisa melempar bila diblokir; pembungkus ini membuat store yang menangkapnya.
+const storage = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+  removeItem: (key) => localStorage.removeItem(key),
+};
+const ensureDb = () => (dbClient.isReady() ? Promise.resolve() : syncManager.openDatabase(dbClient));
+mountScanPage(scanBox, {
+  dbClient,
+  ensureDb,
+  store: createStore(storage),
+  openPicker: async () => null, // diisi di Task 4
+  onClose: () => scanDialog.close(),
+});
+const onScan = () => scanDialog.showModal();
+let searchView = mountSearchPage(searchContainer, { syncManager, dbClient, onScan });
 
 // --- Tab: panel disembunyikan (tidak dibongkar) agar kueri dan hasil bertahan. ---
 const tabs = [
@@ -62,7 +89,7 @@ updateButton.addEventListener("click", async () => {
     if (result.updated === true) {
       // Pasang ulang agar hierarki mengikuti DB baru; kueri dan modal direset (diterima).
       searchView.destroy();
-      searchView = mountSearchPage(searchContainer, { syncManager, dbClient });
+      searchView = mountSearchPage(searchContainer, { syncManager, dbClient, onScan });
     }
     updateStatus.textContent = resultText(result);
   } catch (error) {
