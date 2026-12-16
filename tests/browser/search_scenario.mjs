@@ -163,6 +163,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     "A7 scan-button: ikon kamera termuat, aria-disabled, tanpa teks terlihat, >= 44 px, keterangan tersembunyi",
     "A8 tinggi tiap hierarchy-row >= 44 px",
     "A9 kontras row-code pertama >= 4,5",
+    "A10 tema sunset: luminans body < 0,2 dan kontras row-code pertama >= 4,5",
   ], async () => {
     // Beri waktu gambar ikon kamera termuat (race pada A7); bila elemen tak ada atau tak
     // kunjung selesai, lanjut agar cek tetap tercatat (pola yang sama dengan I2).
@@ -196,6 +197,13 @@ export async function run({ page, context, baseUrl, timeout }) {
       const firstCode = document.querySelector('[data-role="row-code"]');
       const codeColor = firstCode ? getComputedStyle(firstCode).color : "";
       const codeContrast = firstCode ? window.__u.contrastRatio(codeColor, bodyBg) : 0;
+      const prevTheme = html.getAttribute("data-theme") ?? "corporate";
+      html.dataset.theme = "sunset";
+      const sunsetBg = getComputedStyle(document.body).backgroundColor;
+      const sunsetLum = window.__u.luminance(window.__u.toRgb(sunsetBg));
+      const sunsetCodeColor = firstCode ? getComputedStyle(firstCode).color : "";
+      const sunsetContrast = firstCode ? window.__u.contrastRatio(sunsetCodeColor, sunsetBg) : 0;
+      html.dataset.theme = prevTheme;
       return {
         theme: html.getAttribute("data-theme"),
         meta,
@@ -218,6 +226,9 @@ export async function run({ page, context, baseUrl, timeout }) {
         minHeight,
         codeContrast,
         codeColor,
+        sunsetLum,
+        sunsetContrast,
+        sunsetCodeColor,
       };
     });
     return [
@@ -244,6 +255,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       ],
       [r.minHeight >= 44, `minHeight=${r.minHeight.toFixed(1)}px`],
       [r.codeContrast >= 4.5, `ratio=${r.codeContrast.toFixed(2)} color=${r.codeColor}`],
+      [r.sunsetLum < 0.2 && r.sunsetContrast >= 4.5, `lum=${r.sunsetLum.toFixed(3)} ratio=${r.sunsetContrast.toFixed(2)} color=${r.sunsetCodeColor}`],
     ];
   });
 

@@ -1,18 +1,18 @@
 ---
 name: SPKRT Toolkit
-description: Alat cari dan scan kode komoditas untuk petugas lapangan; terang, tenang, berfokus pada kode dan halaman.
+description: Alat cari dan scan kode komoditas untuk petugas lapangan; mendukung tema terang dan gelap yang mengikuti perangkat atau pilihan petugas, berfokus pada kode dan halaman.
 ---
 
 <!-- SEED: established with the user before implementation; re-run /impeccable document once there's code to capture the actual tokens and components. -->
 
 ## Overview
 
-**Creative North Star: "Daftar rujukan yang rapi di tangan petugas."** Aplikasi ini alat kerja (mode Operate), bukan etalase. Arah visual diambil dari Sibaku: daftar polos tanpa kartu, kode tampil menonjol dan berfont monospace, dan kata yang cocok ditebalkan di hasil cari. Perbedaannya: hanya mode terang, warna dan komponen mengikuti DaisyUI tema `corporate`, dan ada pembeda status halaman yang tidak dimiliki Sibaku.
+**Creative North Star: "Daftar rujukan yang rapi di tangan petugas."** Aplikasi ini alat kerja (mode Operate), bukan etalase. Arah visual diambil dari Sibaku: daftar polos tanpa kartu, kode tampil menonjol dan berfont monospace, dan kata yang cocok ditebalkan di hasil cari. Perbedaannya: warna dan komponen mengikuti DaisyUI 5 (`corporate` untuk mode terang dan `sunset` untuk mode gelap, dapat dialihkan lewat Theme Controller), dan ada pembeda status halaman yang tidak dimiliki Sibaku.
 
 **Key Characteristics:**
 
-- Hanya mode terang. Tidak ada mode gelap dan tidak ada pengalih tema.
-- Tema DaisyUI 5 `corporate` dikunci sebagai satu-satunya tema. Komponen mengikuti DaisyUI.
+- Mendukung mode terang (`corporate`) dan mode gelap (`sunset`) melalui Theme Controller di header; bawaan mengikuti setelan perangkat pengguna (`prefers-color-scheme`).
+- Komponen dan warna semantik mengikuti DaisyUI 5 (`themes.css`).
 - Satu aksen (`primary`) untuk kode, tautan, dan chip; warna status dipisah dari aksen.
 - Ilustrasi hero dan dekorasi belum diputuskan; bawaan aman: tidak ada.
 
@@ -38,18 +38,18 @@ description: Alat cari dan scan kode komoditas untuk petugas lapangan; terang, t
 
 ## Colors
 
-Strategi: tema DaisyUI `corporate` apa adanya (terang, biru, datar), dikunci lewat `data-theme="corporate"` di `<html>` dan `<meta name="color-scheme" content="light">`. Nilai persis warna mengikuti definisi tema; dokumen ini hanya menetapkan peran.
+Strategi: dua tema DaisyUI 5 — `corporate` (terang, biru, datar) dan `sunset` (gelap) — dengan default mengikuti preferensi perangkat (`prefers-color-scheme`) dan dapat diganti petugas lewat komponen `theme-controller` (`swap-rotate` ikon matahari/bulan) di header; pilihan tersimpan di `localStorage`. `<meta name="color-scheme">` dan `<meta name="theme-color">` diperbarui dinamis mengikuti tema aktif.
 
-- **`primary` (biru corporate):** kode komoditas, tautan, chip aktif, tombol utama.
+- **`primary`:** kode komoditas, tautan, chip aktif, tombol utama.
 - **`base-100/200/300` dan `base-content`:** latar, permukaan baris, garis tipis, teks.
 - **Status halaman:** `success` (Pasti), `warning` (Rentang Kelas), `ghost`/netral (Rentang Kategori dan Tidak tercetak), sesuai pemetaan D-016.
-- **Kontras:** teks berukuran kecil, termasuk kode komoditas, minimal 4,5:1 terhadap latarnya. Bila `primary` pada `base-100` kurang, pakai turunan lebih gelap dari `primary` (The Token Rule), jangan hue baru. Ukur dengan alat kontras sebelum dianggap lulus.
+- **Kontras:** teks berukuran kecil, termasuk kode komoditas, minimal 4,5:1 terhadap latarnya di KEDUA tema (`corporate` dan `sunset`). Penggelapan turunan `primary`/`success` (`color-mix(... black)`) hanya diterapkan pada `[data-theme=corporate]` di `css/app.css` agar mode gelap `sunset` tetap mempertahankan kontras token bawaannya. Ukur dengan alat kontras sebelum dianggap lulus.
 - **Dua pengecualian token (D-022, D-023):** ikon `assets/icons/camera.png` (berwarna, pilihan user) dan `assets/icons/search.png` (hitam murni netral, pilihan user) adalah gambar PNG dengan warnanya sendiri. Di dalam UI, hanya keduanya yang mengecualikan The Token Rule; semua warna UI lain tetap token tema, dan ikon UI PNG lain butuh keputusan baru. Ikon aplikasi PWA (D-027) di luar aturan ini.
-- **Pemuatan tema:** salin blok variabel `corporate` ke `css/app.css` (tanpa `themes.css` penuh dan tanpa tema lain), sehingga mudah di-cache `sw.js`. Keputusan implementasi akhir ada pada Planner.
+- **Pemuatan tema:** memuat `https://cdn.jsdelivr.net/npm/daisyui@5/themes.css` (di-precache oleh `sw.js` agar berjalan offline), ditambah blok `[data-theme=corporate]` dan aturan kontras bertema di `css/app.css`.
 
 **The Label Rule.** Status halaman tidak pernah hanya berupa warna; teks badge selalu ada.
 
-**The Single Theme Rule.** Tidak ada `prefers-color-scheme: dark`, tidak ada `theme-controller`, dan tema `dark` tidak dimuat.
+**The Dual Theme Rule (D-041).** Mendukung tepat dua tema (`corporate` terang dan `sunset` gelap) lewat `theme-controller` dengan bawaan mengikuti `prefers-color-scheme`; tidak menambah tema ketiga atau warna lepas di luar token tema.
 
 ## Typography
 
@@ -59,22 +59,23 @@ Dua peran: sans netral yang terbaca untuk teks (system font stack, tanpa unduhan
 
 ## Layout
 
-Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Ikon kamera berada di dalam kotak cari, di sisi kanan, satu baris dengan input; tidak ada tombol terpisah (D-022). Perilakunya bergantung pada pengait `onScan` (D-033 butir 3f): bila diberikan, ikon aktif berlabel "Scan Dokumen" dan membuka layar scan (penyambungan di aplikasi dikerjakan di T-018); tanpa `onScan`, ikon hanya memunculkan keterangan "Scan Kamera segera hadir" sesaat di bawah bilah cari tanpa menggeser daftar. Input diberi ruang di kanan agar tombol "x" bawaan peramban berada di kiri ikon. Hierarki dan hasil cari berupa daftar polos tanpa kartu (D-020 butir 4). Detail komoditas dan variasi kualitas memakai `modal` dengan `modal-bottom` di ponsel; pegangan hanya visual, tanpa gestur tarik (D-020 butir 5). Kotak "Filter variasi kualitas" di sheet itu berbentuk sama dengan kotak cari utama (tinggi 44 px, font monospace) dengan ikon lup dekoratif 24 px di sisi kiri; ikon bukan kontrol, sentuhan padanya memfokuskan kotak, dan sisi kanan dibiarkan untuk tombol "x" bawaan peramban (D-023). Target sentuh minimal 44 px, termasuk ikon kamera (gambar 24 px, area sentuh 44 x 44 px). Hasil cari menebalkan kata yang cocok.
+Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Pada layar Cari Kode utama, ikon kamera berada di dalam kotak cari, di sisi kanan, satu baris dengan input; tidak ada tombol terpisah (D-022). Perilakunya bergantung pada pengait `onScan` dan `onPick` (D-033 butir 3f, D-042): bila `onPick` diberikan (mode `"Pilih manual"` dari Scan Dokumen), ikon kamera dan keterangannya dihilangkan serta input memakai padding kanan standar; selain itu, bila `onScan` diberikan, ikon aktif berlabel "Scan Dokumen" dan membuka layar scan (T-018), dan tanpa `onScan`, ikon hanya memunculkan keterangan "Scan Kamera segera hadir" sesaat di bawah bilah cari tanpa menggeser daftar. Input diberi ruang di kanan (hanya saat ikon kamera tampil) agar tombol "x" bawaan peramban berada di kiri ikon. Hierarki dan hasil cari berupa daftar polos tanpa kartu (D-020 butir 4). Detail komoditas dan variasi kualitas memakai `modal` dengan `modal-bottom` di ponsel; pegangan hanya visual, tanpa gestur tarik (D-020 butir 5). Kotak "Filter variasi kualitas" di sheet itu berbentuk sama dengan kotak cari utama (tinggi 44 px, font monospace) dengan ikon lup dekoratif 24 px di sisi kiri; ikon bukan kontrol, sentuhan padanya memfokuskan kotak, dan sisi kanan dibiarkan untuk tombol "x" bawaan peramban (D-023). Target sentuh minimal 44 px, termasuk ikon kamera saat ditampilkan (gambar 24 px, area sentuh 44 x 44 px). Hasil cari menebalkan kata yang cocok.
 
-### Layar Scan Dokumen (D-032, D-033; T-018)
+### Layar Scan Dokumen (D-032, D-033, D-041; T-018)
 
 - `<dialog>` layar penuh dari ikon kamera, bukan tab. Alur: foto, crop, pratinjau, kirim, periksa hasil.
-- Peringatan privasi selalu tampil di bawah tombol "Ambil foto" dan "Pilih dari galeri", teks rata tengah: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu."
+- Peringatan privasi selalu tampil di bawah tombol "Ambil foto" dan "Pilih dari galeri" memakai komponen DaisyUI `alert alert-warning` (`role="alert"`) dengan ikon peringatan SVG dan teks: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu."
+- Saat mengirim/menunggu jawaban Gemini, tampilkan komponen DaisyUI `skeleton` persegi panjang berisi konten (`w-full`) menggantikan teks tunggu polos.
 - Hasil berupa tabel dengan tombol (+) di kolom kiri. Di bawah 768 px, Jenis/Kualitas digabung dan LK/S digabung; label `LK` dan `S` tetap terlihat.
 - Status baris selalu berupa teks: "Mencocokkan…", "Pilih kode", "Perlu dicek". Ikon atau warna saja tidak cukup.
 - Kode terisi otomatis hanya bila tepat satu calon cocok persis. Memilih kode lewat sheet bawah (maksimal 5 calon dan "Pilih manual"); "Pilih manual" memakai ulang layar Cari Kode.
-- Warna tombol (token digelapkan agar teks putih minimal 4,5:1): `success` 85% sekitar 4,9:1, `primary` 90% sekitar 5,3:1. `cand-manual` ("Pilih manual") memakai biru.
+- Warna tombol dan `cand-kode`: pada tema `corporate` token digelapkan via `css/app.css` (`success` 85%, `primary` 90%, `cand-kode` 85%) agar kontras >= 4,5:1; pada tema `sunset` memakai token bawaan tema dengan kontras >= 4,5:1. `cand-manual` ("Pilih manual") memakai `btn-primary` + kelas tema.
 
-| Keadaan `row-kode` | Kelas tambahan |
+| Keadaan `row-kode` | Kelas |
 | --- | --- |
-| kode terisi (otomatis atau dipilih) | `btn-success [--btn-color:color-mix(in_oklab,var(--color-success)_85%,black)]` |
+| kode terisi (otomatis atau dipilih) | `btn-success btn-scan-success` |
 | tanpa kode, sedang mencocokkan | tidak ada (netral) |
-| tanpa kode, "Pilih kode" | `btn-primary [--btn-color:color-mix(in_oklab,var(--color-primary)_90%,black)]` |
+| tanpa kode, "Pilih kode" | `btn-primary btn-scan-primary` |
 
 ## Elevation & Depth
 
@@ -88,17 +89,17 @@ Radius mengikuti tema `corporate` (sudut kecil); tidak ada override radius. Kota
 
 **Do**
 
-- Pertahankan satu tema terang (`corporate`) untuk semua petugas.
-- Pakai komponen DaisyUI (`input`, `btn`, `badge`, `modal`, `progress`, `toast`) dan baca skill `daisyui` sebelum menulis kelas.
+- Pertahankan dua tema resmi (`corporate` terang dan `sunset` gelap) lewat Theme Controller di header (tombol reload bulat + pengalih tema di kanan judul).
+- Pakai komponen DaisyUI (`input`, `btn`, `badge`, `modal`, `alert`, `skeleton`, `swap`, `theme-controller`, `progress`, `toast`) dan baca skill `daisyui` sebelum menulis kelas.
 - Tampilkan progres unduhan DB dan jalan coba ulang saat gagal (D-019).
 - Tampilkan "Cocok di kualitas: ..." pada komoditas induk.
 - Letakkan ikon kamera di dalam kotak cari; dengan `onScan` ikon membuka Scan Dokumen, tanpa `onScan` hanya memunculkan "segera hadir" saat disentuh (D-022, D-033).
 - Beri kotak "Filter variasi kualitas" bentuk yang sama dengan kotak cari utama, dengan ikon lup dekoratif di kiri (D-023).
-- Verifikasi tampilan di ponsel bermode gelap, lalu pastikan tetap terang.
+- Verifikasi kontras dan tampilan di kedua mode (`corporate` terang dan `sunset` gelap).
 
 **Don't**
 
-- Jangan menambah mode gelap, `theme-controller`, atau tema otomatis mengikuti perangkat.
+- Jangan menambah tema ketiga di luar `corporate` dan `sunset`.
 - Jangan menambah warna di luar token tema (The Token Rule).
 - Jangan override radius atau mengganti komponen DaisyUI dengan komponen buatan sendiri tanpa alasan tertulis.
 - Jangan memakai ulang ilustrasi atau merek Sibaku.

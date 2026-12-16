@@ -12,6 +12,7 @@ const SCOPE = "https://example.test/app/";
 const SQLITE_DIR = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/";
 const CDN_URLS = [
   "https://cdn.jsdelivr.net/npm/daisyui@5",
+  "https://cdn.jsdelivr.net/npm/daisyui@5/themes.css",
   "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4",
   `${SQLITE_DIR}sqlite3.mjs`,
   `${SQLITE_DIR}sqlite3.wasm`,
@@ -229,13 +230,16 @@ test("1 manifest.json memenuhi kontrak PWA", () => {
   }
 });
 
-test("2 index.html dan js/app.js memakai path relatif, tema corporate terang, dan modul app.js", () => {
+test("2 index.html dan js/app.js memakai path relatif, cadangan tema corporate, themes.css, tombol bulat, theme-controller, dan modul app.js", () => {
   const html = read("index.html");
   assert.match(html, /lang="id"/);
   assert.match(html, /data-theme="corporate"/);
   assert.match(html, /<meta name="color-scheme" content="light">/);
   assert.match(html, /<title>SPKRT Toolkit<\/title>/);
   assert.match(html, /href="\.\/manifest\.json"/);
+  assert.match(html, /href="https:\/\/cdn\.jsdelivr\.net\/npm\/daisyui@5\/themes\.css"/);
+  assert.match(html, /data-role="update-button"[^>]*class="[^"]*\bbtn-circle\b/);
+  assert.match(html, /<input[^>]*type="checkbox"[^>]*class="[^"]*\btheme-controller\b[^"]*"[^>]*value="sunset"/);
   assert.match(html, /<script type="module" src="\.\/js\/app\.js">/);
   assert.doesNotMatch(html, /(href|src)="\/[^\/]/);
   assert.match(html, /<link rel="icon" href="\.\/assets\/icons\/favicon\.ico"/);
@@ -291,7 +295,7 @@ test("3 precache mencakup closure impor shell dan ikon yang dirujuk new URL", as
   }
 });
 
-test("4 precache memuat 4 URL CDN ter-pin yang dipakai index.html dan db-worker.js", async () => {
+test("4 precache memuat 5 URL CDN ter-pin yang dipakai index.html dan db-worker.js", async () => {
   const used = new Set();
   for (const [, url] of read("index.html").matchAll(/(?:href|src)="(https:\/\/cdn\.jsdelivr\.net\/[^"]+)"/g)) {
     used.add(url);

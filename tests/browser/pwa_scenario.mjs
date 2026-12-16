@@ -22,6 +22,7 @@ const LOCAL_ASSETS = [
   "manifest.json",
   "css/app.css",
   "js/app.js",
+  "js/theme.js",
   "js/db.js",
   "js/db-worker.js",
   "js/db-queries.js",
@@ -48,6 +49,7 @@ const LOCAL_ASSETS = [
 ];
 const CDN_ASSETS = [
   "https://cdn.jsdelivr.net/npm/daisyui@5",
+  "https://cdn.jsdelivr.net/npm/daisyui@5/themes.css",
   "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4",
   `${SQLITE_DIR}sqlite3.mjs`,
   `${SQLITE_DIR}sqlite3.wasm`,
@@ -180,31 +182,61 @@ export async function run({ page, context, baseUrl, timeout }) {
   // ---------- Fase A: online, tanpa ?sw=1 ----------
   await page.goto(`${baseUrl}/index.html`, { waitUntil: "load", timeout }).catch(() => {});
 
-  await check("A1", "judul dan tema corporate terang", async () => {
-    const r = await page.evaluate(() => ({
-      title: document.title,
-      theme: document.documentElement.dataset.theme,
-      scheme: getComputedStyle(document.documentElement).colorScheme,
-    }));
+  await check("A1", "judul dan tema default sunset (mengikuti dark), toggle ke corporate bertahan sesudah reload, toggle kembali ke sunset", async () => {
+    const snap = () =>
+      page.evaluate(() => ({
+        title: document.title,
+        theme: document.documentElement.dataset.theme,
+        scheme: getComputedStyle(document.documentElement).colorScheme,
+        stored: localStorage.getItem("spkrt-theme"),
+      }));
+    const initial = await snap();
     const heading = await text("app-title");
+    await page.locator(role("theme-toggle")).click({ timeout: ACT_MS });
+    const afterFirstClick = await snap();
+    await settleIcons();
+    await page.reload({ waitUntil: "load", timeout }).catch(() => {});
+    await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
+    const afterReload = await snap();
+    await page.locator(role("theme-toggle")).click({ timeout: ACT_MS });
+    const afterSecondClick = await snap();
+    const ok =
+      initial.title === "SPKRT Toolkit" &&
+      heading === "SPKRT Toolkit" &&
+      initial.theme === "sunset" &&
+      initial.scheme.includes("dark") &&
+      afterFirstClick.theme === "corporate" &&
+      afterFirstClick.scheme.includes("light") &&
+      afterFirstClick.stored === "corporate" &&
+      afterReload.theme === "corporate" &&
+      afterReload.scheme.includes("light") &&
+      afterSecondClick.theme === "sunset" &&
+      afterSecondClick.scheme.includes("dark") &&
+      afterSecondClick.stored === "sunset";
     return [
-      r.title === "SPKRT Toolkit" && r.theme === "corporate" && r.scheme.includes("light") && heading === "SPKRT Toolkit",
-      JSON.stringify({ ...r, heading }),
+      ok,
+      JSON.stringify({ initial, afterFirstClick, afterReload, afterSecondClick, heading }),
     ];
   });
 
-  await check("A2", "dua tab, target sentuh >= 44 px, panel cari aktif", async () => {
+  await check("A2", "dua tab, target sentuh >= 44 px (termasuk update-button dan theme-toggle), panel cari aktif", async () => {
     const heights = [];
-    for (const value of ["tab-cari", "tab-validasi", "update-button"]) {
+    for (const value of ["tab-cari", "tab-validasi"]) {
       heights.push((await page.locator(role(value)).boundingBox())?.height ?? 0);
     }
+    const headerBoxes = {};
+    for (const value of ["update-button", "theme-toggle"]) {
+      const box = await page.locator(role(value)).boundingBox();
+      headerBoxes[value] = { w: box?.width ?? 0, h: box?.height ?? 0 };
+    }
+    const headerOk = Object.values(headerBoxes).every((b) => Math.round(b.w) >= 44 && Math.round(b.h) >= 44);
     const cari = await page.locator(role("tab-cari")).getAttribute("aria-selected");
     const validasi = await page.locator(role("tab-validasi")).getAttribute("aria-selected");
     const panelCari = await page.locator(role("panel-cari")).isVisible();
     const panelValidasi = await page.locator(role("panel-validasi")).isVisible();
     return [
-      cari === "true" && validasi === "false" && heights.every((h) => h >= 44) && panelCari && !panelValidasi,
-      `heights=${heights} cari=${cari} validasi=${validasi} panel=${panelCari}/${panelValidasi}`,
+      cari === "true" && validasi === "false" && heights.every((h) => h >= 44) && headerOk && panelCari && !panelValidasi,
+      `heights=${heights} header=${JSON.stringify(headerBoxes)} cari=${cari} validasi=${validasi} panel=${panelCari}/${panelValidasi}`,
     ];
   });
 
@@ -324,7 +356,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       [SHELL_PREFIX, [...LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
     );
 
-  await check("B2", "satu cache shell berisi 20 berkas lokal dan 4 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi 21 berkas lokal dan 5 URL CDN", async () => {
     const r = await inspectShell();
     return [r.shells.length === 1 && r.missing.length === 0, `shells=${r.shells} missing=${r.missing}`];
   });

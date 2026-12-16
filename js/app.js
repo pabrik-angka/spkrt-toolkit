@@ -2,6 +2,7 @@
 // Cek Pembaruan, indikator offline, dan registrasi service worker. Tidak mengekspor apa pun.
 import { createDbClient } from "./db.js";
 import { createSyncManager } from "./sync.js";
+import { initThemeController } from "./theme.js";
 import { mountSearchPage } from "../pages/search/search.js";
 import { mountScanPage } from "../pages/scan/scan.js";
 import { createStore } from "../pages/scan/store.js";
@@ -29,6 +30,7 @@ const storage = {
   setItem: (key, value) => localStorage.setItem(key, value),
   removeItem: (key) => localStorage.removeItem(key),
 };
+initThemeController({ storage, checkbox: byRole("theme-input") });
 // Pilih manual: Cari Kode di dialog kedua. Pilih, picker-close, dan Escape berakhir di finish yang sama.
 function openPicker() {
   return new Promise((resolve) => {

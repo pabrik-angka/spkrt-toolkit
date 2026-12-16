@@ -1,12 +1,7 @@
 /*
- * Tema tunggal SPKRT Toolkit (D-020 butir 2, 3, 8).
+ * Tema SPKRT Toolkit (D-020, D-041): tema terang corporate dan gelap sunset.
  * Sumber: https://cdn.jsdelivr.net/npm/daisyui@5/themes.css (daisyUI 5.8.3 - MIT License)
- * Hanya mode terang dan tema corporate; tanpa tema lain.
  */
-:root {
-  color-scheme: light;
-}
-
 [data-theme=corporate] {
   color-scheme: light;
   --color-base-100: oklch(100% 0 0);
@@ -39,7 +34,24 @@
   --noise: 0;
 }
 
-/* Primary bawaan corporate (oklch 58% .158 241.966) = ~4,23:1 pada base-100; 90% menjaga hue biru dan lolos >= 4,5:1. */
-.kode-text {
+/* Pada sunset memakai token tema langsung; penggelapan hanya untuk latar terang corporate agar >= 4,5:1. */
+.kode-text,
+.cand-kode-text {
+  color: var(--color-primary);
+}
+
+[data-theme="corporate"] .kode-text {
   color: color-mix(in oklab, var(--color-primary) 90%, black);
+}
+
+[data-theme="corporate"] .cand-kode-text {
+  color: color-mix(in oklab, var(--color-primary) 85%, black);
+}
+
+[data-theme="corporate"] .btn-scan-primary {
+  --btn-color: color-mix(in oklab, var(--color-primary) 90%, black);
+}
+
+[data-theme="corporate"] .btn-scan-success {
+  --btn-color: color-mix(in oklab, var(--color-success) 85%, black);
 }

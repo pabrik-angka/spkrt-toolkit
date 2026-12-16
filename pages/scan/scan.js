@@ -5,12 +5,11 @@ import { FIELDS, readTable as readTableDefault } from "./gemini.js";
 import { findCandidates, pickAuto } from "./match.js";
 import { chooseCode, createRow, editField, needsAttention } from "./rows.js";
 
-const SENDING = "Membaca tabel… bisa sampai 2 menit";
 const UNSAVED = "Draf tidak tersimpan di perangkat.";
 const CLEAR_TEXT = "Hapus semua";
-// Token digelapkan agar teks putih tetap >= 4,5:1.
-const BTN_PRIMARY = "btn-primary [--btn-color:color-mix(in_oklab,var(--color-primary)_90%,black)]";
-const BTN_SUCCESS = "btn-success [--btn-color:color-mix(in_oklab,var(--color-success)_85%,black)]";
+// Penggelapan warna tombol/kode khusus tema corporate diatur lewat css/app.css.
+const BTN_PRIMARY = "btn-primary btn-scan-primary";
+const BTN_SUCCESS = "btn-success btn-scan-success";
 const GRID = "grid grid-cols-[2.75rem_1fr_auto] md:grid-cols-[2.75rem_2rem_1fr_1fr_8rem_1fr_1fr] gap-x-2 gap-y-1 items-center";
 const LABELS = { no: "No", jenis: "Jenis", kualitas: "Kualitas", jumlah: "Jumlah dan satuan", nilai: "Nilai (Rp)", cara: "Cara perolehan", pasar: "Jenis pasar" };
 
@@ -56,7 +55,29 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
 
   const status = el("p", "text-sm", {}, "scan-status");
   status.setAttribute("aria-live", "polite");
-  const privacy = el("p", "text-sm text-center", { textContent: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." }, "scan-privacy");
+  const privacy = el("div", "alert alert-warning", {}, "scan-privacy");
+  privacy.setAttribute("role", "alert");
+  const privacyIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  privacyIcon.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  privacyIcon.setAttribute("class", "h-6 w-6 shrink-0 stroke-current");
+  privacyIcon.setAttribute("fill", "none");
+  privacyIcon.setAttribute("viewBox", "0 0 24 24");
+  privacyIcon.setAttribute("aria-hidden", "true");
+  const privacyPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  privacyPath.setAttribute("stroke-linecap", "round");
+  privacyPath.setAttribute("stroke-linejoin", "round");
+  privacyPath.setAttribute("stroke-width", "2");
+  privacyPath.setAttribute("d", "M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z");
+  privacyIcon.append(privacyPath);
+  privacy.append(privacyIcon, el("span", "", { textContent: "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." }));
+  const loadingBox = el("div", "skeleton w-full p-4 flex flex-col gap-2", { hidden: true }, "scan-skeleton");
+  loadingBox.setAttribute("aria-live", "polite");
+  loadingBox.setAttribute("aria-busy", "true");
+  loadingBox.append(
+    el("span", "text-sm font-medium", { textContent: "Membaca tabel…" }),
+    el("div", "h-3 w-3/4 rounded bg-base-300/60"),
+    el("div", "h-3 w-1/2 rounded bg-base-300/60"),
+  );
   const errorBox = el("div", "alert alert-error alert-soft text-sm", { hidden: true }, "scan-error");
   errorBox.setAttribute("role", "alert");
   const retry = el("button", "btn h-11", { type: "button", textContent: "Kirim ulang", hidden: true }, "scan-retry");
@@ -72,7 +93,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   head.append(...["", "No", "Jenis", "Kualitas", "Kode", "Hal LK", "Hal S"].map((textContent) => el("span", "", { textContent })));
   const list = el("ul", "divide-y divide-base-200");
   const clear = el("button", "btn h-11 self-start", { type: "button", textContent: CLEAR_TEXT }, "scan-clear");
-  root.append(header, pickers, privacy, keyBox, status, errorBox, retry, cropSlot, head, list, clear);
+  root.append(header, pickers, privacy, keyBox, loadingBox, status, errorBox, retry, cropSlot, head, list, clear);
   container.replaceChildren(root);
 
   function showError(message) {
@@ -124,7 +145,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   function candOption(candidate, onChoose) {
     const option = el("button", "btn h-auto min-h-11 w-full flex-col items-start gap-1 py-2 text-left font-normal", { type: "button" }, "cand-option");
     option.append(
-      el("span", "font-mono text-lg font-semibold [color:color-mix(in_oklab,var(--color-primary)_85%,black)]", { textContent: candidate.kode }, "cand-kode"),
+      el("span", "font-mono text-lg font-semibold cand-kode-text", { textContent: candidate.kode }, "cand-kode"),
       el("span", "text-sm font-medium break-words", { textContent: candidate.nama }),
       el("span", "text-sm break-words", { textContent: candidate.namaKual }),
     );
@@ -321,7 +342,8 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
       input.parentElement.classList.toggle("btn-disabled", value);
     }
     keySave.disabled = value;
-    status.textContent = value ? SENDING : "";
+    loadingBox.hidden = !value;
+    status.textContent = "";
   }
 
   async function send() {

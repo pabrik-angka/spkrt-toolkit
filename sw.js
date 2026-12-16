@@ -1,11 +1,11 @@
 // Service worker SPKRT Toolkit (T-010, D-026). Skrip klasik, tanpa import.
-// - Precache shell lokal + 4 URL CDN ter-pin (semua atau tidak sama sekali).
+// - Precache shell lokal + 5 URL CDN ter-pin (semua atau tidak sama sekali).
 // - Shell lokal: cache dulu, lalu revalidasi di latar belakang. CDN: cache dulu tanpa revalidasi.
 // - ./data/** tidak dicegat (D-018 butir 8); cache spkrt-data-v1 milik js/sync.js tidak disentuh.
 // - Tanpa skipWaiting agar tab terbuka tidak mencampur modul lama dan baru.
 // Naikkan SHELL_VERSION hanya bila daftar precache atau kontrak ekspor antar-modul berubah.
 
-const SHELL_VERSION = "v4";
+const SHELL_VERSION = "v5";
 const SHELL_PREFIX = "spkrt-shell-";
 const SHELL_CACHE = SHELL_PREFIX + SHELL_VERSION;
 
@@ -15,6 +15,7 @@ const LOCAL_ASSETS = [
   "./manifest.json",
   "./css/app.css",
   "./js/app.js",
+  "./js/theme.js",
   "./js/db.js",
   "./js/db-worker.js",
   "./js/db-queries.js",
@@ -43,6 +44,7 @@ const LOCAL_ASSETS = [
 const SQLITE_PREFIX = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
 const CDN_ASSETS = [
   "https://cdn.jsdelivr.net/npm/daisyui@5",
+  "https://cdn.jsdelivr.net/npm/daisyui@5/themes.css",
   "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4",
   `${SQLITE_PREFIX}sqlite-wasm/jswasm/sqlite3.mjs`,
   `${SQLITE_PREFIX}sqlite-wasm/jswasm/sqlite3.wasm`,

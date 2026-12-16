@@ -36,7 +36,15 @@ export async function run({ page, context, baseUrl }) {
     const end = Date.now() + ACT;
     while (requests.length < count && Date.now() < end) await page.waitForTimeout(50);
     if (requests.length < count) throw new Error(`permintaan ke-${count} tidak terkirim`);
-    await page.waitForFunction(() => document.querySelector('[data-role="scan-status"]')?.textContent === "", null, { timeout: ACT });
+    await page.waitForFunction(
+      () => {
+        const status = document.querySelector('[data-role="scan-status"]');
+        const skeleton = document.querySelector('[data-role="scan-skeleton"]');
+        return status?.textContent === "" && skeleton?.hidden === true;
+      },
+      null,
+      { timeout: ACT },
+    );
   };
   const check = async (id, fn) => {
     try {
@@ -72,10 +80,17 @@ export async function run({ page, context, baseUrl }) {
     await tap("scan-button");
     await pick();
     await see("crop-send");
-    const privacy = page.getByText("Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu.");
+    const privacy = at("scan-privacy");
     const note = (await privacy.count()) === 1 &&
-      (await privacy.evaluate((p) => getComputedStyle(p).textAlign === "center" &&
-        p.previousElementSibling.contains(document.querySelector('[data-role="scan-file"]'))));
+      (await privacy.evaluate((el) => {
+        const classes = el.className.split(/\s+/);
+        return el.getAttribute("role") === "alert" &&
+          classes.includes("alert") &&
+          classes.includes("alert-warning") &&
+          Boolean(el.querySelector("svg")) &&
+          el.textContent.trim() === "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." &&
+          el.previousElementSibling.contains(document.querySelector('[data-role="scan-file"]'));
+      }));
     await at("crop-send").evaluate((b) => (b.click(), b.click()));
     await see("scan-key-input");
     const before = requests.length;
@@ -119,7 +134,14 @@ export async function run({ page, context, baseUrl }) {
     mode = "hold";
     await pick();
     await tap("crop-send");
-    await page.waitForFunction(() => document.querySelector('[data-role="scan-status"]')?.textContent === "Membaca tabel… bisa sampai 2 menit", null, { timeout: ACT });
+    await page.waitForFunction(
+      () => {
+        const skeleton = document.querySelector('[data-role="scan-skeleton"]');
+        return Boolean(skeleton) && skeleton.hidden === false && skeleton.textContent.includes("Membaca tabel");
+      },
+      null,
+      { timeout: ACT },
+    );
     await tap("scan-close");
     mode = "ok";
     release();
@@ -191,15 +213,34 @@ export async function run({ page, context, baseUrl }) {
 
   await check("warna", async () => {
     const [hijau, biru] = [await classesOf(1), await classesOf(2)];
-    const putih = [];
-    for (const i of [1, 2]) {
-      const button = at("row-kode").nth(i);
-      const color = await button.evaluate((n) => getComputedStyle(n).color);
-      putih.push({ color, rasio: await contrast(button) });
+    const prevTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
+    const hasilTema = {};
+    try {
+      for (const theme of ["corporate", "sunset"]) {
+        await page.evaluate((t) => {
+          document.documentElement.dataset.theme = t;
+        }, theme);
+        const putih = [];
+        for (const i of [1, 2]) {
+          const button = at("row-kode").nth(i);
+          const color = await button.evaluate((n) => getComputedStyle(n).color);
+          putih.push({ color, rasio: await contrast(button) });
+        }
+        hasilTema[theme] = putih;
+      }
+    } finally {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.theme = t;
+      }, prevTheme);
     }
+    const semuaLolos = Object.values(hasilTema).every((arr) => arr.every((p) => p.rasio >= 4.5));
     return [
-      hijau.includes("btn-success") && biru.includes("btn-primary") && putih.every((p) => p.rasio >= 4.5),
-      `kode=${hijau} kosong=${biru} kontras=${putih.map((p) => `${p.color} ${p.rasio.toFixed(2)}`).join(" | ")}`,
+      hijau.includes("btn-success") &&
+        hijau.includes("btn-scan-success") &&
+        biru.includes("btn-primary") &&
+        biru.includes("btn-scan-primary") &&
+        semuaLolos,
+      `kode=${hijau} kosong=${biru} kontras=${JSON.stringify(hasilTema)}`,
     ];
   });
 
@@ -293,10 +334,28 @@ export async function run({ page, context, baseUrl }) {
     const kode = option.locator(role("cand-kode"));
     const kodeText = await kode.textContent({ timeout: ACT });
     const kodeClass = await kode.getAttribute("class");
-    const kodeKontras = await contrast(kode, option);
+    const prevTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
+    let kodeKontrasCorporate = 0;
+    let kodeKontrasSunset = 0;
+    try {
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "corporate";
+      });
+      kodeKontrasCorporate = await contrast(kode, option);
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "sunset";
+      });
+      kodeKontrasSunset = await contrast(kode, option);
+    } finally {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.theme = t;
+      }, prevTheme);
+    }
     const kodeTokens = kodeClass.split(/\s+/);
     const gelap = !kodeTokens.includes("text-primary") &&
-      kodeTokens.includes("[color:color-mix(in_oklab,var(--color-primary)_85%,black)]") && kodeKontras >= 4.5;
+      kodeTokens.includes("cand-kode-text") &&
+      kodeKontrasCorporate >= 4.5 &&
+      kodeKontrasSunset >= 4.5;
     const text = await option.innerText();
     const badges = await option.locator(".badge").count();
     const view = kodeText === cand.kode && /^\d{10}$/.test(kodeText) && /\bfont-mono\b/.test(kodeClass) && gelap &&
@@ -309,7 +368,7 @@ export async function run({ page, context, baseUrl }) {
     const full = ["lk", "s"].every((side, n) => row[side].badge === "none" || pages[n].includes(row[side].label));
     return [
       options >= 1 && options <= 5 && height >= 44 && view && (await code(2)) === cand.kode && row.kode === cand.kode && full,
-      `calon=${options} tinggi=${height} butir2=${view} kontras=${kodeKontras.toFixed(2)} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
+      `calon=${options} tinggi=${height} butir2=${view} kontrasCorporate=${kodeKontrasCorporate.toFixed(2)} kontrasSunset=${kodeKontrasSunset.toFixed(2)} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
     ];
   });
 
@@ -320,7 +379,7 @@ export async function run({ page, context, baseUrl }) {
     const manual = (await at("cand-manual").getAttribute("class")).split(/\s+/);
     await page.keyboard.press("Escape");
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
-    return [["modal", "modal-bottom", "sm:modal-middle"].every((c) => classes.includes(c)) && handle === 1 && manual.includes("btn-primary"), `kelas=${classes} pegangan=${handle} manual=${manual}`];
+    return [["modal", "modal-bottom", "sm:modal-middle"].every((c) => classes.includes(c)) && handle === 1 && manual.includes("btn-primary") && manual.includes("btn-scan-primary"), `kelas=${classes} pegangan=${handle} manual=${manual}`];
   });
 
   await check("S5", async () => {
