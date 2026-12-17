@@ -15,7 +15,7 @@
 - Tanpa bundler, tanpa dependensi baru, tanpa `innerHTML` dari data.
 - Komponen dan warna DaisyUI; kontras teks >= 4,5:1 di `corporate` dan `sunset`; target sentuh >= 44 px; baca `.agents/skills/daisyui/SKILL.md`.
 - Teks UI bahasa Indonesia, disalin persis dari plan ini.
-- Tiap task menaikkan `SHELL_VERSION` (T-027 `v6`, T-028 `v7`, T-029 `v8`, T-030 `v9`) dan memasukkan berkas baru ke `LOCAL_ASSETS` (`sw.js`, `tests/browser/pwa_scenario.mjs`).
+- Tiap task menaikkan `SHELL_VERSION` (T-027 `v6`, T-031 `v7`, T-028 `v8`, T-029 `v9`, T-030 `v10`; D-047: T-031 dikerjakan sebelum T-028, plan `2026-12-17-drawer-desain-ulang.md`) dan memasukkan berkas baru ke `LOCAL_ASSETS` (`sw.js`, `tests/browser/pwa_scenario.mjs`).
 - Gerbang tiap task: `node --test` exit 0, lalu `node tools/webcheck.mjs run tests/browser/{pwa,search,scan}_scenario.mjs` satu per satu, semua exit 0 (EPERM: D-028 butir 5).
 
 ## Review Focus

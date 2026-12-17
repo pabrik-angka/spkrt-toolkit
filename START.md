@@ -10,9 +10,10 @@
 - **Tujuan:** Aplikasi web PWA untuk pencarian kode komoditas (kata kunci / scan kamera) dan validasi konsistensi data kuesioner SPKRT 2027 berbasis rule .json, deploy di GitHub Pages dengan database & rule tersimpan lokal.
 - **Stack:** HTML + JS + CSS + DaisyUI + PWA + Zero Build (file aturan stack: tidak ada)
 - **Status saat ini (satu-satunya sumber status, maks 5 baris, hanya Planner yang mengubah):**
-  - T-001 s/d T-005 done (mapping, SQLite + hierarchy.json, audit, dan test negatif selesai di commit e3edc5e). Rencana Jalur A (Pencarian & Drill-down PWA) dikunci di D-016 dan dipecah ke T-006..T-010.
-  - T-006 s/d T-010 dan T-011 s/d T-014 done (DB Worker, Sync Manager, formatter/drill-down, UI Search-first, ikon Scan Kamera, ikon filter kualitas, kode kualitas 3 digit, PWA shell offline; semua di-commit dan diverifikasi Reviewer). Jalur A selesai; belum diuji di HP (installability Android, subpath GitHub Pages).
-  - Sisa: T-015 (ikon aplikasi PNG, D-027 dan D-028; todo, handoff sudah di inbox Coder). Koreksi uji offline SW di D-028 dan `.rules/web-testing.md`.
+  - T-001 s/d T-015 done (mapping, SQLite + hierarchy.json, audit, Jalur A pencarian PWA, ikon aplikasi PNG).
+  - T-016 s/d T-026 done (Scan Dokumen, uji HP 1/3-3/3, thinkingLevel MEDIUM + fallback timeout Gemini, Theme Controller + tombol reload bulat + alert privasi + skeleton loading scan di `acd403a`, serta sembunyikan ikon kamera saat `Pilih manual`/`onPick` di `031354e`).
+  - T-027, T-031 (`023a2eb`), dan T-028 (semua kandidat scan + kotak cari, `482c508`) done; T-028 belum diuji di HP nyata (kecepatan dan gulir kata generik "IKAN").
+  - Sisa (todo, berurutan): T-029 versi dan update aplikasi (rilis GitHub, D-045), lalu T-030 pencarian suara (D-046).
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
