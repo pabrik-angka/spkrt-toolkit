@@ -23,6 +23,7 @@ const LOCAL_ASSETS = [
   "css/app.css",
   "js/app.js",
   "js/theme.js",
+  "js/toast.js",
   "js/db.js",
   "js/db-worker.js",
   "js/db-queries.js",
@@ -219,24 +220,48 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  await check("A2", "dua tab, target sentuh >= 44 px (termasuk update-button dan theme-toggle), panel cari aktif", async () => {
-    const heights = [];
-    for (const value of ["tab-cari", "tab-validasi"]) {
-      heights.push((await page.locator(role(value)).boundingBox())?.height ?? 0);
-    }
+  await check("A2", "header menu-button/update-button/theme-toggle >= 44 px, drawer tertutup, panel cari aktif, footer SPKRT Toolkit", async () => {
     const headerBoxes = {};
-    for (const value of ["update-button", "theme-toggle"]) {
+    for (const value of ["menu-button", "update-button", "theme-toggle"]) {
       const box = await page.locator(role(value)).boundingBox();
       headerBoxes[value] = { w: box?.width ?? 0, h: box?.height ?? 0 };
     }
     const headerOk = Object.values(headerBoxes).every((b) => Math.round(b.w) >= 44 && Math.round(b.h) >= 44);
-    const cari = await page.locator(role("tab-cari")).getAttribute("aria-selected");
-    const validasi = await page.locator(role("tab-validasi")).getAttribute("aria-selected");
+    const drawerClosed = !(await page.locator(role("app-drawer")).isChecked());
+    const navCariActive = await page.locator(role("nav-cari")).evaluate(
+      (el) => el.classList.contains("menu-active") && el.getAttribute("aria-current") === "page",
+    );
+    const navLkInactive = await page.locator(role("nav-lk")).evaluate(
+      (el) => !el.classList.contains("menu-active") && el.getAttribute("aria-current") === null,
+    );
+    const navSInactive = await page.locator(role("nav-s")).evaluate(
+      (el) => !el.classList.contains("menu-active") && el.getAttribute("aria-current") === null,
+    );
     const panelCari = await page.locator(role("panel-cari")).isVisible();
-    const panelValidasi = await page.locator(role("panel-validasi")).isVisible();
+    const panelLk = await page.locator(role("panel-lk")).isVisible();
+    const panelS = await page.locator(role("panel-s")).isVisible();
+    const footerText = await text("drawer-footer");
+    const menuHeights = [];
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
+    for (const value of ["nav-cari", "nav-lk", "nav-s"]) {
+      menuHeights.push((await page.locator(role(value)).boundingBox())?.height ?? 0);
+    }
+    await page.keyboard.press("Escape");
+    const closedAfterEsc = !(await page.locator(role("app-drawer")).isChecked());
     return [
-      cari === "true" && validasi === "false" && heights.every((h) => h >= 44) && headerOk && panelCari && !panelValidasi,
-      `heights=${heights} header=${JSON.stringify(headerBoxes)} cari=${cari} validasi=${validasi} panel=${panelCari}/${panelValidasi}`,
+      headerOk &&
+        drawerClosed &&
+        navCariActive &&
+        navLkInactive &&
+        navSInactive &&
+        panelCari &&
+        !panelLk &&
+        !panelS &&
+        footerText === "SPKRT Toolkit" &&
+        menuHeights.every((h) => Math.round(h) >= 44) &&
+        closedAfterEsc,
+      `header=${JSON.stringify(headerBoxes)} menuH=${menuHeights} drawer=${drawerClosed}/${closedAfterEsc} panel=${panelCari}/${panelLk}/${panelS} footer=${footerText}`,
     ];
   });
 
@@ -247,19 +272,54 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [rows === 12 && found >= 1, `rows=${rows} komoditas=${found}`];
   });
 
-  await check("A4", "beralih tab tidak membongkar state", async () => {
+  await check("A4", "drawer beralih panel tanpa membongkar state dan Escape menutup drawer", async () => {
     const before = await count("komoditas-row");
-    await page.locator(role("tab-validasi")).click({ timeout: ACT_MS });
-    const shown = await page.locator(role("panel-validasi")).isVisible();
-    const note = await text("panel-validasi");
-    const hidden = !(await page.locator(role("panel-cari")).isVisible());
-    const attached = (await count("panel-cari")) === 1;
-    await page.locator(role("tab-cari")).click({ timeout: ACT_MS });
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-lk")).click({ timeout: ACT_MS });
+    const drawerClosedLk = !(await page.locator(role("app-drawer")).isChecked());
+    const lkVisible = await page.locator(role("panel-lk")).isVisible();
+    const lkText = await text("panel-lk");
+    const cariHidden = !(await page.locator(role("panel-cari")).isVisible());
+    const cariAttached = (await count("panel-cari")) === 1;
+    const navLkActive = await page.locator(role("nav-lk")).evaluate(
+      (el) => el.classList.contains("menu-active") && el.getAttribute("aria-current") === "page",
+    );
+
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-s")).click({ timeout: ACT_MS });
+    const sVisible = await page.locator(role("panel-s")).isVisible();
+    const sText = await text("panel-s");
+
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    const opened = await page.locator(role("app-drawer")).isChecked();
+    await page.keyboard.press("Escape");
+    const closedEsc = !(await page.locator(role("app-drawer")).isChecked());
+    const sStillVisible = await page.locator(role("panel-s")).isVisible();
+
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).click({ timeout: ACT_MS });
+    const drawerClosedCari = !(await page.locator(role("app-drawer")).isChecked());
+    const cariVisible = await page.locator(role("panel-cari")).isVisible();
     const value = await page.locator(role("search-input")).inputValue({ timeout: ACT_MS });
     const after = await count("komoditas-row");
     return [
-      shown && note.includes("segera hadir") && hidden && attached && value === "beras" && before >= 1 && after === before,
-      `value=${value} rows=${before}/${after}`,
+      drawerClosedLk &&
+        lkVisible &&
+        lkText === "Masih dalam pengembangan." &&
+        cariHidden &&
+        cariAttached &&
+        navLkActive &&
+        sVisible &&
+        sText === "Masih dalam pengembangan." &&
+        opened &&
+        closedEsc &&
+        sStillVisible &&
+        drawerClosedCari &&
+        cariVisible &&
+        value === "beras" &&
+        before >= 1 &&
+        after === before,
+      `value=${value} rows=${before}/${after} lk=${lkText} s=${sText} esc=${opened}/${closedEsc}`,
     ];
   });
 
@@ -356,7 +416,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       [SHELL_PREFIX, [...LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
     );
 
-  await check("B2", "satu cache shell berisi 21 berkas lokal dan 5 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi 29 berkas lokal dan 5 URL CDN", async () => {
     const r = await inspectShell();
     return [r.shells.length === 1 && r.missing.length === 0, `shells=${r.shells} missing=${r.missing}`];
   });
@@ -467,11 +527,18 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [true, await text("sync-banner")];
   });
 
-  await check("C6", "Cek Pembaruan offline", async () => {
+  await check("C6", "Cek Pembaruan offline memunculkan toast peringatan", async () => {
     await page.locator(role("update-button")).click({ timeout: ACT_MS });
-    await waitText("update-status", "Offline: tidak bisa memeriksa pembaruan.", timeout);
+    await waitText("app-toast", "Offline: tidak bisa memeriksa pembaruan.", timeout);
+    const toastMeta = await page.locator(role("app-toast")).evaluate((el) => ({
+      role: el.getAttribute("role"),
+      warning: el.classList.contains("alert-warning"),
+    }));
     const enabled = await page.locator(role("update-button")).isEnabled();
-    return [enabled, `enabled=${enabled}`];
+    return [
+      enabled && toastMeta.role === "status" && toastMeta.warning,
+      `enabled=${enabled} toast=${JSON.stringify(toastMeta)}`,
+    ];
   });
 
   // C7 harus berada sebelum context.unroute: request SW ke jaringan masih digagalkan, jadi fetch berikut
@@ -503,29 +570,49 @@ export async function run({ page, context, baseUrl, timeout }) {
   await context.setOffline(false);
   offline = false;
 
-  await check("D1", "database sudah terbaru dan halaman cari tidak dipasang ulang", async () => {
+  await check("D1", "database sudah terbaru memunculkan toast sukses dan halaman cari tidak dipasang ulang", async () => {
     await page.locator(role("net-badge")).waitFor({ state: "hidden", timeout: ACT_MS });
     await setMarker();
     await page.locator(role("update-button")).click({ timeout: ACT_MS });
-    await waitText("update-status", "Database sudah terbaru.", timeout);
+    await waitText("app-toast", "Database sudah terbaru.", timeout);
+    const success = await page.locator(role("app-toast")).evaluate((el) => el.classList.contains("alert-success"));
     const marker = await readMarker();
-    return [marker === "lama", `marker=${marker}`];
+    return [success && marker === "lama", `success=${success} marker=${marker}`];
   });
 
-  await check("D2", "database diperbarui: versi belum cocok dan halaman cari dipasang ulang", async () => {
+  await check("D2", "database diperbarui: spinner saat cek, toast peringatan, halaman cari dipasang ulang", async () => {
     await page.route("**/data/hierarchy.json", async (route) => {
       const response = await route.fetch();
       const json = await response.json();
+      await new Promise((r) => setTimeout(r, 150));
       await route.fulfill({ response, json: { ...json, excel_sha256: "0".repeat(64) } });
     });
     await setMarker();
     await page.locator(role("update-button")).click({ timeout: ACT_MS });
-    await waitText("update-status", "Versi database belum cocok; muat ulang nanti.", timeout);
+    const duringCheck = await page.evaluate(() => {
+      const btn = document.querySelector('[data-role="update-button"]');
+      return {
+        disabled: btn?.disabled === true,
+        spinner: Boolean(btn?.querySelector(".loading.loading-spinner")),
+      };
+    });
+    await waitText("app-toast", "Versi database belum cocok; muat ulang nanti.", timeout);
+    const warning = await page.locator(role("app-toast")).evaluate((el) => el.classList.contains("alert-warning"));
     const marker = await readMarker();
     await waitRows("hierarchy-row", 12, timeout);
     const rows = await count("hierarchy-row");
     const found = await searchBeras();
-    return [marker === null && rows === 12 && found >= 1, `marker=${marker} rows=${rows} komoditas=${found}`];
+    return [
+      duringCheck.disabled && duringCheck.spinner && warning && marker === null && rows === 12 && found >= 1,
+      `during=${JSON.stringify(duringCheck)} warning=${warning} marker=${marker} rows=${rows} komoditas=${found}`,
+    ];
+  });
+
+  await check("D3", "toast hilang sendiri dalam 3000 ms", async () => {
+    await page.waitForFunction(() => document.querySelectorAll('[data-role="app-toast"]').length === 0, null, {
+      timeout: 3000,
+    });
+    return [(await count("app-toast")) === 0, "toast=0"];
   });
 
   await page.unroute("**/data/hierarchy.json").catch(() => {});

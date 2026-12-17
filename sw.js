@@ -5,7 +5,7 @@
 // - Tanpa skipWaiting agar tab terbuka tidak mencampur modul lama dan baru.
 // Naikkan SHELL_VERSION hanya bila daftar precache atau kontrak ekspor antar-modul berubah.
 
-const SHELL_VERSION = "v5";
+const SHELL_VERSION = "v6";
 const SHELL_PREFIX = "spkrt-shell-";
 const SHELL_CACHE = SHELL_PREFIX + SHELL_VERSION;
 
@@ -16,6 +16,7 @@ const LOCAL_ASSETS = [
   "./css/app.css",
   "./js/app.js",
   "./js/theme.js",
+  "./js/toast.js",
   "./js/db.js",
   "./js/db-worker.js",
   "./js/db-queries.js",

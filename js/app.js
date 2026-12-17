@@ -1,8 +1,9 @@
-// Titik masuk PWA shell (T-010, D-026): merangkai modul yang sudah ada, tab, tombol
-// Cek Pembaruan, indikator offline, dan registrasi service worker. Tidak mengekspor apa pun.
+// Titik masuk PWA shell (T-010, D-026; diperbarui T-027, D-043): merangkai modul,
+// drawer navigasi, tombol cek database + toast, indikator offline, dan service worker.
 import { createDbClient } from "./db.js";
 import { createSyncManager } from "./sync.js";
 import { initThemeController } from "./theme.js";
+import { showToast, toastSpec } from "./toast.js";
 import { mountSearchPage } from "../pages/search/search.js";
 import { mountScanPage } from "../pages/scan/scan.js";
 import { createStore } from "../pages/scan/store.js";
@@ -85,20 +86,37 @@ mountScanPage(scanBox, {
 const onScan = () => scanDialog.showModal();
 let searchView = mountSearchPage(searchContainer, { syncManager, dbClient, onScan });
 
-// --- Tab: panel disembunyikan (tidak dibongkar) agar kueri dan hasil bertahan. ---
-const tabs = [
-  { tab: byRole("tab-cari"), panel: byRole("panel-cari") },
-  { tab: byRole("tab-validasi"), panel: byRole("panel-validasi") },
+// --- Drawer navigasi: panel disembunyikan (tidak dibongkar) agar kueri dan hasil bertahan. ---
+const drawerToggle = byRole("app-drawer");
+const menuButton = byRole("menu-button");
+const navItems = [
+  { nav: byRole("nav-cari"), panel: byRole("panel-cari") },
+  { nav: byRole("nav-lk"), panel: byRole("panel-lk") },
+  { nav: byRole("nav-s"), panel: byRole("panel-s") },
 ];
-for (const { tab } of tabs) {
-  tab.addEventListener("click", () => {
-    for (const item of tabs) {
-      const active = item.tab === tab;
-      item.tab.setAttribute("aria-selected", String(active));
+for (const { nav } of navItems) {
+  nav.addEventListener("click", () => {
+    for (const item of navItems) {
+      const active = item.nav === nav;
+      item.nav.classList.toggle("menu-active", active);
+      if (active) item.nav.setAttribute("aria-current", "page");
+      else item.nav.removeAttribute("aria-current");
       item.panel.hidden = !active;
     }
+    drawerToggle.checked = false;
   });
 }
+menuButton.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    drawerToggle.checked = !drawerToggle.checked;
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && drawerToggle.checked && !document.querySelector("dialog[open]")) {
+    drawerToggle.checked = false;
+  }
+});
 
 // --- Badge Offline. ---
 const netBadge = byRole("net-badge");
@@ -109,26 +127,17 @@ window.addEventListener("online", showNetState);
 window.addEventListener("offline", showNetState);
 showNetState();
 
-// --- Cek Pembaruan (D-026 butir 5). Progress unduhan ditampilkan banner halaman cari. ---
+// --- Cek database (D-026 butir 5, D-043 butir 3). Hasil ditampilkan lewat toast. ---
 const updateButton = byRole("update-button");
-const updateStatus = byRole("update-status");
-
-function resultText(result) {
-  switch (result.state) {
-    case "ready":
-      return result.updated ? "Database diperbarui." : "Database sudah terbaru.";
-    case "offline-fallback":
-      return "Offline: tidak bisa memeriksa pembaruan.";
-    case "version-mismatch":
-      return "Versi database belum cocok; muat ulang nanti.";
-    default:
-      return `Pembaruan gagal: ${result.error}`;
-  }
-}
+const updateIcon = updateButton.querySelector("svg");
 
 updateButton.addEventListener("click", async () => {
+  const spinner = document.createElement("span");
+  spinner.className = "loading loading-spinner loading-sm";
+  spinner.setAttribute("aria-hidden", "true");
   updateButton.disabled = true;
-  updateStatus.textContent = "Memeriksa pembaruan…";
+  updateButton.setAttribute("aria-busy", "true");
+  updateButton.replaceChildren(spinner);
   try {
     const result = await syncManager.syncDatabase(dbClient);
     if (result.updated === true) {
@@ -136,11 +145,13 @@ updateButton.addEventListener("click", async () => {
       searchView.destroy();
       searchView = mountSearchPage(searchContainer, { syncManager, dbClient, onScan });
     }
-    updateStatus.textContent = resultText(result);
+    showToast(document, toastSpec(result));
   } catch (error) {
-    updateStatus.textContent = `Pembaruan gagal: ${error?.message ?? error}`;
+    showToast(document, toastSpec({ state: "error", error: error?.message ?? error }));
   } finally {
     updateButton.disabled = false;
+    updateButton.removeAttribute("aria-busy");
+    if (updateIcon) updateButton.replaceChildren(updateIcon);
   }
 });
 

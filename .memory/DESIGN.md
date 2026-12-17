@@ -59,7 +59,7 @@ Dua peran: sans netral yang terbaca untuk teks (system font stack, tanpa unduhan
 
 ## Layout
 
-Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Pada layar Cari Kode utama, ikon kamera berada di dalam kotak cari, di sisi kanan, satu baris dengan input; tidak ada tombol terpisah (D-022). Perilakunya bergantung pada pengait `onScan` dan `onPick` (D-033 butir 3f, D-042): bila `onPick` diberikan (mode `"Pilih manual"` dari Scan Dokumen), ikon kamera dan keterangannya dihilangkan serta input memakai padding kanan standar; selain itu, bila `onScan` diberikan, ikon aktif berlabel "Scan Dokumen" dan membuka layar scan (T-018), dan tanpa `onScan`, ikon hanya memunculkan keterangan "Scan Kamera segera hadir" sesaat di bawah bilah cari tanpa menggeser daftar. Input diberi ruang di kanan (hanya saat ikon kamera tampil) agar tombol "x" bawaan peramban berada di kiri ikon. Hierarki dan hasil cari berupa daftar polos tanpa kartu (D-020 butir 4). Detail komoditas dan variasi kualitas memakai `modal` dengan `modal-bottom` di ponsel; pegangan hanya visual, tanpa gestur tarik (D-020 butir 5). Kotak "Filter variasi kualitas" di sheet itu berbentuk sama dengan kotak cari utama (tinggi 44 px, font monospace) dengan ikon lup dekoratif 24 px di sisi kiri; ikon bukan kontrol, sentuhan padanya memfokuskan kotak, dan sisi kanan dibiarkan untuk tombol "x" bawaan peramban (D-023). Target sentuh minimal 44 px, termasuk ikon kamera saat ditampilkan (gambar 24 px, area sentuh 44 x 44 px). Hasil cari menebalkan kata yang cocok.
+Satu kolom, mobile-first. Header memuat tombol menu (burger) di kiri, judul "SPKRT Toolkit", badge Offline (saat offline), tombol bulat cek database, dan pengalih tema (D-043). Navigasi memakai komponen `drawer` DaisyUI di sisi kiri (menggantikan tab): item "Pencarian Kode" (bawaan), pemisah `menu-title` "Lembar Bantu", serta "Dokumen LK" dan "Dokumen S" (panel disembunyikan tanpa dibongkar sehingga kueri bertahan), dengan kaki drawer di bagian bawah (`mt-auto`). Hasil cek database tampil sebagai `toast toast-top toast-center` (satu toast pada satu waktu, hilang otomatis dalam 2000 ms) memakai `alert-success`/`alert-warning`/`alert-error` (pada `corporate`, `alert-success` digelapkan 85% agar kontras >= 4,5:1). Kotak cari menempel di atas dan selalu terlihat. Pada layar Cari Kode utama, ikon kamera berada di dalam kotak cari, di sisi kanan, satu baris dengan input; tidak ada tombol terpisah (D-022). Perilakunya bergantung pada pengait `onScan` dan `onPick` (D-033 butir 3f, D-042): bila `onPick` diberikan (mode `"Pilih manual"` dari Scan Dokumen), ikon kamera dan keterangannya dihilangkan serta input memakai padding kanan standar; selain itu, bila `onScan` diberikan, ikon aktif berlabel "Scan Dokumen" dan membuka layar scan (T-018), dan tanpa `onScan`, ikon hanya memunculkan keterangan "Scan Kamera segera hadir" sesaat di bawah bilah cari tanpa menggeser daftar. Input diberi ruang di kanan (hanya saat ikon kamera tampil) agar tombol "x" bawaan peramban berada di kiri ikon. Hierarki dan hasil cari berupa daftar polos tanpa kartu (D-020 butir 4). Detail komoditas dan variasi kualitas memakai `modal` dengan `modal-bottom` di ponsel; pegangan hanya visual, tanpa gestur tarik (D-020 butir 5). Kotak "Filter variasi kualitas" di sheet itu berbentuk sama dengan kotak cari utama (tinggi 44 px, font monospace) dengan ikon lup dekoratif 24 px di sisi kiri; ikon bukan kontrol, sentuhan padanya memfokuskan kotak, dan sisi kanan dibiarkan untuk tombol "x" bawaan peramban (D-023). Target sentuh minimal 44 px, termasuk tombol header, item menu drawer, dan ikon kamera saat ditampilkan (gambar 24 px, area sentuh 44 x 44 px). Hasil cari menebalkan kata yang cocok.
 
 ### Layar Scan Dokumen (D-032, D-033, D-041; T-018)
 
@@ -79,7 +79,7 @@ Satu kolom, mobile-first. Kotak cari menempel di atas dan selalu terlihat. Pada 
 
 ## Elevation & Depth
 
-Datar. Pemisahan lewat perbedaan permukaan dan garis tipis, bukan bayangan. Satu-satunya elevasi nyata: sheet dan toast.
+Datar. Pemisahan lewat perbedaan permukaan dan garis tipis, bukan bayangan. Satu-satunya elevasi nyata: sheet, drawer, dan toast.
 
 ## Shapes
 
@@ -89,8 +89,8 @@ Radius mengikuti tema `corporate` (sudut kecil); tidak ada override radius. Kota
 
 **Do**
 
-- Pertahankan dua tema resmi (`corporate` terang dan `sunset` gelap) lewat Theme Controller di header (tombol reload bulat + pengalih tema di kanan judul).
-- Pakai komponen DaisyUI (`input`, `btn`, `badge`, `modal`, `alert`, `skeleton`, `swap`, `theme-controller`, `progress`, `toast`) dan baca skill `daisyui` sebelum menulis kelas.
+- Pertahankan dua tema resmi (`corporate` terang dan `sunset` gelap) lewat Theme Controller di header (tombol menu di kiri; tombol cek database bulat + pengalih tema di kanan judul), navigasi lewat `drawer` kiri, dan hasil cek database lewat `toast` atas-tengah (D-043).
+- Pakai komponen DaisyUI (`input`, `btn`, `badge`, `modal`, `alert`, `skeleton`, `swap`, `theme-controller`, `progress`, `toast`, `drawer`, `menu`, `loading`) dan baca skill `daisyui` sebelum menulis kelas.
 - Tampilkan progres unduhan DB dan jalan coba ulang saat gagal (D-019).
 - Tampilkan "Cocok di kualitas: ..." pada komoditas induk.
 - Letakkan ikon kamera di dalam kotak cari; dengan `onScan` ikon membuka Scan Dokumen, tanpa `onScan` hanya memunculkan "segera hadir" saat disentuh (D-022, D-033).
