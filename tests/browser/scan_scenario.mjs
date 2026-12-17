@@ -329,10 +329,12 @@ export async function run({ page, context, baseUrl }) {
     await see("cand-option");
     const options = await at("cand-option").count();
     const height = Math.round((await at("cand-option").first().boundingBox()).height);
-    const cand = (await draft())[2].candidates[0];
     const option = at("cand-option").first();
     const kode = option.locator(role("cand-kode"));
-    const kodeText = await kode.textContent({ timeout: ACT });
+    const candKode = await kode.textContent({ timeout: ACT });
+    const spans = await option.locator(":scope > span").allTextContents();
+    const candNama = spans[1]?.trim() ?? "";
+    const candNamaKual = spans[2]?.trim() ?? "";
     const kodeClass = await kode.getAttribute("class");
     const prevTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
     let kodeKontrasCorporate = 0;
@@ -358,8 +360,8 @@ export async function run({ page, context, baseUrl }) {
       kodeKontrasSunset >= 4.5;
     const text = await option.innerText();
     const badges = await option.locator(".badge").count();
-    const view = kodeText === cand.kode && /^\d{10}$/.test(kodeText) && /\bfont-mono\b/.test(kodeClass) && gelap &&
-      text.includes(cand.nama) && text.includes(cand.namaKual) && /\bLK\b/.test(text) && /\bS\b/.test(text) && badges === 2;
+    const view = /^\d{10}$/.test(candKode) && candNama.length > 0 && candNamaKual.length > 0 && /\bfont-mono\b/.test(kodeClass) && gelap &&
+      text.includes(candNama) && text.includes(candNamaKual) && /\bLK\b/.test(text) && /\bS\b/.test(text) && badges === 2;
     await option.click({ timeout: ACT });
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
     const row = (await draft())[2];
@@ -367,7 +369,7 @@ export async function run({ page, context, baseUrl }) {
     for (const side of ["lk", "s"]) pages.push(await at("scan-row").nth(2).locator(role(`row-${side}`)).textContent());
     const full = ["lk", "s"].every((side, n) => row[side].badge === "none" || pages[n].includes(row[side].label));
     return [
-      options >= 1 && options <= 5 && height >= 44 && view && (await code(2)) === cand.kode && row.kode === cand.kode && full,
+      options > 5 && height >= 44 && view && (await code(2)) === candKode && row.kode === candKode && full,
       `calon=${options} tinggi=${height} butir2=${view} kontrasCorporate=${kodeKontrasCorporate.toFixed(2)} kontrasSunset=${kodeKontrasSunset.toFixed(2)} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
     ];
   });
@@ -429,14 +431,102 @@ export async function run({ page, context, baseUrl }) {
     await at("row-toggle").nth(1).click({ timeout: ACT });
     await at("detail-jenis").nth(1).fill("XYZ", { timeout: ACT });
     await at("detail-jenis").nth(1).fill("ALPUKAT", { timeout: ACT });
-    const stored = (await draft())[1].candidates.length;
+    const raw = (await draft())[1];
+    const stored = raw.candidates?.length ?? 0;
     await openSheet(1);
     await see("cand-option");
     const options = await at("cand-option").count();
     const text = await code(1);
     await page.keyboard.press("Escape");
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
-    return [stored === 0 && options >= 1 && text === "Pilih kode", `tersimpan=${stored} calon=${options} kode=${text}`];
+    return [!("candidates" in raw) && stored === 0 && options >= 1 && text === "Pilih kode", `tersimpan=${stored} calon=${options} kode=${text}`];
+  });
+
+  await check("cand-filter", async () => {
+    await at("detail-jenis").nth(1).fill("WAFER", { timeout: ACT });
+    await at("detail-kualitas").nth(1).fill("", { timeout: ACT });
+    await openSheet(1);
+    await see("cand-option");
+    const fewCount = await at("cand-option").count();
+    const fewFilter = await at("cand-filter").count();
+    await page.keyboard.press("Escape");
+    await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
+
+    await at("detail-jenis").nth(1).fill("TEH", { timeout: ACT });
+    await reopen();
+    await openSheet(1);
+    await see("cand-option");
+    await see("cand-filter");
+    const initialCount = await at("cand-option").count();
+    const filter = at("cand-filter");
+    const filterMeta = await filter.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return {
+        type: el.type,
+        label: el.getAttribute("aria-label"),
+        height: Math.round(box.height),
+        mono: el.className.split(/\s+/).includes("font-mono") && /mono/i.test(getComputedStyle(el).fontFamily),
+        y: box.y,
+      };
+    });
+    const listY = await at("cand-option").first().evaluate((el) => el.getBoundingClientRect().y);
+    const scrollCheck = await at("cand-sheet").locator(".modal-box").evaluate((modalBox) => {
+      const list = modalBox.querySelector(".overflow-y-auto");
+      const heading = modalBox.querySelector("h3");
+      const filterEl = modalBox.querySelector('[data-role="cand-filter"]');
+      const manual = modalBox.querySelector('[data-role="cand-manual"]');
+      if (!list) return { hasList: false };
+      list.scrollTop = 200;
+      const inView = (node) => {
+        const r = node.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight;
+      };
+      return {
+        hasList: true,
+        listScrolled: list.scrollTop > 0,
+        boxScrolled: modalBox.scrollTop === 0,
+        fits: modalBox.scrollWidth <= modalBox.clientWidth,
+        headingVisible: inView(heading),
+        filterVisible: inView(filterEl),
+        manualVisible: inView(manual),
+      };
+    });
+    await filter.fill("zzzxxx999", { timeout: ACT });
+    const emptyCount = await at("cand-option").count();
+    const emptyNote = await at("cand-sheet").getByText("Tidak ada calon yang cocok.").isVisible();
+    const manualOnEmpty = await at("cand-manual").isVisible();
+    await filter.fill("sari murni", { timeout: ACT });
+    const filteredCount = await at("cand-option").count();
+    const firstMatch = at("cand-option").first();
+    const pickedKode = await firstMatch.locator(role("cand-kode")).textContent({ timeout: ACT });
+    await firstMatch.click({ timeout: ACT });
+    await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
+    const appliedKode = await code(1);
+    return [
+      fewCount >= 1 &&
+        fewCount <= 5 &&
+        fewFilter === 0 &&
+        initialCount > 5 &&
+        filterMeta.type === "search" &&
+        filterMeta.label === "Cari di daftar calon" &&
+        filterMeta.height >= 44 &&
+        filterMeta.mono &&
+        filterMeta.y < listY &&
+        scrollCheck.hasList &&
+        scrollCheck.listScrolled &&
+        scrollCheck.boxScrolled &&
+        scrollCheck.fits &&
+        scrollCheck.headingVisible &&
+        scrollCheck.filterVisible &&
+        scrollCheck.manualVisible &&
+        emptyCount === 0 &&
+        emptyNote &&
+        manualOnEmpty &&
+        filteredCount >= 1 &&
+        filteredCount < initialCount &&
+        appliedKode === pickedKode,
+      `few=${fewCount}/${fewFilter} awal=${initialCount} saring=${filteredCount} kosong=${emptyCount}/${emptyNote}/${manualOnEmpty} gulir=${JSON.stringify(scrollCheck)} kode=${appliedKode}`,
+    ];
   });
 
   await check("S11", async () => [!errors.length && !consoleErrors.length, [...errors, ...consoleErrors].join(" ; ") || "bersih"]);

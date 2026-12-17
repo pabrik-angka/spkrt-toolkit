@@ -68,7 +68,7 @@ Satu kolom, mobile-first. Header memuat tombol menu (burger) di kiri, judul "SPK
 - Saat mengirim/menunggu jawaban Gemini, tampilkan komponen DaisyUI `skeleton` persegi panjang berisi konten (`w-full`) menggantikan teks tunggu polos.
 - Hasil berupa tabel dengan tombol (+) di kolom kiri. Di bawah 768 px, Jenis/Kualitas digabung dan LK/S digabung; label `LK` dan `S` tetap terlihat.
 - Status baris selalu berupa teks: "Mencocokkan…", "Pilih kode", "Perlu dicek". Ikon atau warna saja tidak cukup.
-- Kode terisi otomatis hanya bila tepat satu calon cocok persis. Memilih kode lewat sheet bawah (maksimal 5 calon dan "Pilih manual"); "Pilih manual" memakai ulang layar Cari Kode.
+- Kode terisi otomatis hanya bila tepat satu calon cocok persis. Memilih kode lewat sheet bawah (semua calon tanpa batas jumlah, dengan kotak cari `cand-filter` di atas daftar bila calon > 5, hanya daftar yang menggulir, dan "Pilih manual"); "Pilih manual" memakai ulang layar Cari Kode.
 - Warna tombol dan `cand-kode`: pada tema `corporate` token digelapkan via `css/app.css` (`success` 85%, `primary` 90%, `cand-kode` 85%) agar kontras >= 4,5:1; pada tema `sunset` memakai token bawaan tema dengan kontras >= 4,5:1. `cand-manual` ("Pilih manual") memakai `btn-primary` + kelas tema.
 
 | Keadaan `row-kode` | Kelas |

@@ -2,7 +2,7 @@
 import { badgeView } from "../search/search.js";
 import { mountCropper } from "./crop.js";
 import { FIELDS, readTable as readTableDefault } from "./gemini.js";
-import { findCandidates, pickAuto } from "./match.js";
+import { filterCandidates, findCandidates, pickAuto } from "./match.js";
 import { chooseCode, createRow, editField, needsAttention } from "./rows.js";
 
 const UNSAVED = "Draf tidak tersimpan di perangkat.";
@@ -143,7 +143,7 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
   }
 
   function candOption(candidate, onChoose) {
-    const option = el("button", "btn h-auto min-h-11 w-full flex-col items-start gap-1 py-2 text-left font-normal", { type: "button" }, "cand-option");
+    const option = el("button", "btn h-auto min-h-11 w-full shrink-0 flex-col items-start gap-1 py-2 text-left font-normal", { type: "button" }, "cand-option");
     option.append(
       el("span", "font-mono text-lg font-semibold cand-kode-text", { textContent: candidate.kode }, "cand-kode"),
       el("span", "text-sm font-medium break-words", { textContent: candidate.nama }),
@@ -180,14 +180,15 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
     const box = el("div", "modal-box flex flex-col gap-2 max-h-[85vh]");
     const handle = el("div", "mx-auto h-1 w-10 shrink-0 rounded-full bg-base-300 sm:hidden");
     handle.setAttribute("aria-hidden", "true");
-    const options = el("div", "flex flex-col gap-2");
-    const manual = el("button", `btn h-11 ${BTN_PRIMARY}`, { type: "button", textContent: "Pilih manual" }, "cand-manual");
+    const options = el("div", "flex flex-col gap-2 overflow-y-auto flex-1 min-h-0");
+    const manual = el("button", `btn h-11 shrink-0 ${BTN_PRIMARY}`, { type: "button", textContent: "Pilih manual" }, "cand-manual");
     manual.addEventListener("click", async () => {
       closeSheet();
       apply(await openPicker(rows[i]));
     });
     const title = [jenis, kualitas].filter(Boolean).join(" / ") || "Pilih kode";
-    box.append(handle, el("h3", "text-sm font-semibold break-words", { textContent: title }), options, manual);
+    const heading = el("h3", "text-sm font-semibold break-words shrink-0", { textContent: title });
+    box.append(handle, heading, options, manual);
     const backdrop = el("form", "modal-backdrop", { method: "dialog" });
     backdrop.append(el("button", "", { type: "submit", textContent: "tutup" }));
     dialog.append(box, backdrop);
@@ -200,16 +201,32 @@ export function mountScanPage(container, { dbClient, ensureDb, store, readTable 
     dialog.showModal();
 
     const note = (text) => options.replaceChildren(el("p", "text-sm", { textContent: text }));
-    const show = (candidates) => {
-      if (!candidates.length) return note("Tidak ada calon kode.");
+    const renderList = (items) => {
+      if (!items.length) return note("Tidak ada calon yang cocok.");
       options.replaceChildren(
-        ...candidates.slice(0, 5).map((c) =>
+        ...items.map((c) =>
           candOption(c, (choice) => {
             closeSheet();
             apply(choice);
           }),
         ),
       );
+    };
+    const show = (candidates) => {
+      if (!candidates.length) return note("Tidak ada calon kode.");
+      if (candidates.length > 5 && !box.querySelector('[data-role="cand-filter"]')) {
+        const filter = el("input", "input font-mono w-full h-11 shrink-0", {
+          type: "search",
+          autocomplete: "off",
+          placeholder: "Cari di daftar calon",
+        }, "cand-filter");
+        filter.setAttribute("aria-label", "Cari di daftar calon");
+        filter.addEventListener("input", () => {
+          renderList(filterCandidates(candidates, filter.value));
+        });
+        options.before(filter);
+      }
+      renderList(candidates);
     };
     if (rows[i].candidates.length) return show(rows[i].candidates);
     note("Mencocokkan…");

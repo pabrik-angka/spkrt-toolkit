@@ -29,11 +29,12 @@ export function createStore(storage) {
     loadDraft() {
       try {
         const rows = JSON.parse(read(DRAFT_NAME));
-        return Array.isArray(rows) ? rows.filter(isPlainObject).map(normalizeRow) : [];
+        return Array.isArray(rows) ? rows.filter(isPlainObject).map((row) => ({ ...normalizeRow(row), candidates: [] })) : [];
       } catch {
         return [];
       }
     },
-    saveDraft: (rows) => write(DRAFT_NAME, rows.length ? JSON.stringify(rows) : null),
+    saveDraft: (rows) =>
+      write(DRAFT_NAME, rows.length ? JSON.stringify(rows.map(({ candidates: _c, ...rest }) => rest)) : null),
   };
 }

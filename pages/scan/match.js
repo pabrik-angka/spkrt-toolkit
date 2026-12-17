@@ -43,7 +43,7 @@ export function buildKode(kodeKom, kodeKual) {
   return /^\d{10}$/.test(kode) ? kode : null;
 }
 
-export async function findCandidates(db, { jenis, kualitas }, { limit = 5, maxKomoditas = 30 } = {}) {
+export async function findCandidates(db, { jenis, kualitas }) {
   const name = String(jenis ?? "").trim();
   const brand = String(kualitas ?? "").trim();
   const parts = (text) => text.split(/\s+/).filter((w) => w.length >= 3);
@@ -51,7 +51,7 @@ export async function findCandidates(db, { jenis, kualitas }, { limit = 5, maxKo
 
   const byId = new Map();
   for (const term of terms) {
-    for (const row of await db.search(term)) {
+    for (const row of await db.search(term, 1000)) {
       const known = byId.get(row.id);
       if (!known) byId.set(row.id, { ...row });
       else known.matchedKualitas = [...(known.matchedKualitas ?? []), ...(row.matchedKualitas ?? [])];
@@ -63,7 +63,6 @@ export async function findCandidates(db, { jenis, kualitas }, { limit = 5, maxKo
   const rank = (row) => nameScore(row.nama, name) + (hasBrand(row) ? 0.5 : 0);
   const shortlist = [...byId.values()]
     .sort((a, b) => rank(b) - rank(a))
-    .slice(0, maxKomoditas)
     .filter((row) => nameScore(row.nama, name) >= MIN_NAME || (!GENERIC.includes(wanted) && hasBrand(row)));
 
   const candidates = [];
@@ -84,7 +83,17 @@ export async function findCandidates(db, { jenis, kualitas }, { limit = 5, maxKo
     }
   }
   candidates.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.kode.localeCompare(b.kode));
-  return candidates.slice(0, limit);
+  return candidates;
+}
+
+/** Saring daftar calon: tiap kata harus muncul di kode, nama, atau namaKual (tanpa beda huruf besar). */
+export function filterCandidates(candidates, query) {
+  const tokens = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return candidates;
+  return candidates.filter((c) => {
+    const hay = `${c.kode ?? ""} ${c.nama ?? ""} ${c.namaKual ?? ""}`.toLowerCase();
+    return tokens.every((t) => hay.includes(t));
+  });
 }
 
 /** Kode diisi otomatis hanya bila tepat satu calon cocok persis. */

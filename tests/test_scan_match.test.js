@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildKode, findCandidates, pickAuto, similarity } from "../pages/scan/match.js";
+import * as match from "../pages/scan/match.js";
+
+const { buildKode, filterCandidates, findCandidates, pickAuto, similarity } = match;
 
 const KOM = [
   { id: 1, kode_kom: "0123001", nama: "TEH BUBUK / CELUP", kual: [["1", "999"], ["62", "SARI MURNI"]] },
@@ -81,4 +83,41 @@ test("pickAuto: hanya tepat satu calon cocok persis yang diisi otomatis", () => 
   assert.equal(pickAuto([loose("0111001003"), exact("0111001004"), loose("0111001005")]).kode, "0111001004");
   assert.equal(pickAuto([loose("0111001006"), loose("0111001007")]), null);
   assert.equal(pickAuto([]), null);
+});
+
+test("findCandidates: tanpa batas 5 calon/30 komoditas dan db.search berbatas 1000", async () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    id: i + 1,
+    kode_kom: `0113${String(i + 1).padStart(3, "0")}`,
+    nama: `IKAN ${i + 1}`,
+  }));
+  const searchCalls = [];
+  const manyDb = {
+    async search(term, limit) {
+      searchCalls.push([term, limit]);
+      return rows.map((r) => ({ ...r, matchedKualitas: [] }));
+    },
+    async getKualitas() {
+      return [
+        { kode_kual: "1", nama_kual: "SEGAR" },
+        { kode_kual: "2", nama_kual: "BEKU" },
+      ];
+    },
+  };
+  const list = await findCandidates(manyDb, { jenis: "IKAN", kualitas: "" });
+  assert.equal(list.length, 80);
+  assert.ok(searchCalls.length > 0 && searchCalls.every(([, limit]) => limit === 1000));
+});
+
+test("filterCandidates: menyaring semua kata di kode/nama/kualitas, tak peka huruf besar, urutan tetap", () => {
+  const list = [
+    { kode: "0111001001", nama: "BERAS", namaKual: "IR 64" },
+    { kode: "0111001002", nama: "BERAS", namaKual: "PANDAN WANGI" },
+    { kode: "0111001003", nama: "BERAS", namaKual: "PANDAN LOKAL" },
+  ];
+  assert.deepEqual(filterCandidates(list, "beras pandan"), [list[1], list[2]]);
+  assert.deepEqual(filterCandidates(list, "001001"), [list[0]]);
+  assert.deepEqual(filterCandidates(list, "  "), list);
+  assert.deepEqual(filterCandidates(list, ""), list);
+  assert.deepEqual(filterCandidates(list, "tidakada"), []);
 });
