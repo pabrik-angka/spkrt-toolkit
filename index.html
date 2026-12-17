@@ -63,7 +63,11 @@
   <div class="drawer-side z-40">
     <label for="app-drawer" aria-label="Tutup menu" class="drawer-overlay"></label>
     <aside class="flex min-h-full w-72 flex-col bg-base-200 p-4 text-base-content">
-      <ul class="menu w-full gap-1 p-0">
+      <div data-role="drawer-brand" class="mb-2 flex items-center gap-3 border-b border-base-300 pb-3">
+        <img src="./assets/icons/icon-192.png" alt="" class="h-8 w-8 shrink-0" />
+        <span class="text-base font-bold">SPKRT Toolkit</span>
+      </div>
+      <ul class="menu w-full gap-1 p-0 [&_li>*]:rounded-none [&_summary]:rounded-none">
         <li>
           <button type="button" data-role="nav-cari" class="menu-active min-h-11" aria-current="page">
             <svg class="h-5 w-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -72,22 +76,27 @@
             <span>Pencarian Kode</span>
           </button>
         </li>
-        <li class="menu-title text-base-content/80">Lembar Bantu</li>
         <li>
-          <button type="button" data-role="nav-lk" class="min-h-11">
-            <svg class="h-5 w-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-            <span>Dokumen LK</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" data-role="nav-s" class="min-h-11">
-            <svg class="h-5 w-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-            <span>Dokumen S</span>
-          </button>
+          <details open>
+            <summary data-role="nav-lembar" class="min-h-11">
+              <svg class="h-5 w-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <span>Lembar Bantu</span>
+            </summary>
+            <ul class="ms-6">
+              <li>
+                <button type="button" data-role="nav-lk" class="min-h-11">
+                  <span>Dokumen LK</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" data-role="nav-s" class="min-h-11">
+                  <span>Dokumen S</span>
+                </button>
+              </li>
+            </ul>
+          </details>
         </li>
       </ul>
       <div data-role="drawer-footer" class="mt-auto border-t border-base-300 pt-3 text-xs text-base-content/80">

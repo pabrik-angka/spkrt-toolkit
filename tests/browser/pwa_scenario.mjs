@@ -220,7 +220,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  await check("A2", "header menu-button/update-button/theme-toggle >= 44 px, drawer tertutup, panel cari aktif, footer SPKRT Toolkit", async () => {
+  await check("A2", "header >= 44 px, drawer brand + menu tanpa padding/radius + collapse Lembar Bantu, panel cari aktif, footer SPKRT Toolkit", async () => {
     const headerBoxes = {};
     for (const value of ["menu-button", "update-button", "theme-toggle"]) {
       const box = await page.locator(role(value)).boundingBox();
@@ -241,14 +241,116 @@ export async function run({ page, context, baseUrl, timeout }) {
     const panelLk = await page.locator(role("panel-lk")).isVisible();
     const panelS = await page.locator(role("panel-s")).isVisible();
     const footerText = await text("drawer-footer");
-    const menuHeights = [];
     await page.locator(role("menu-button")).click({ timeout: ACT_MS });
     await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
-    for (const value of ["nav-cari", "nav-lk", "nav-s"]) {
-      menuHeights.push((await page.locator(role(value)).boundingBox())?.height ?? 0);
+    const menuHeights = {};
+    for (const value of ["nav-cari", "nav-lembar", "nav-lk", "nav-s"]) {
+      menuHeights[value] = (await page.locator(role(value)).boundingBox())?.height ?? 0;
     }
+    const drawerStructure = await page.evaluate(() => {
+      const brand = document.querySelector('[data-role="drawer-brand"]');
+      const brandImg = brand?.querySelector("img");
+      const menu = document.querySelector("aside ul.menu");
+      const navCari = document.querySelector('[data-role="nav-cari"]');
+      const lembar = document.querySelector('[data-role="nav-lembar"]');
+      const navLk = document.querySelector('[data-role="nav-lk"]');
+      const navS = document.querySelector('[data-role="nav-s"]');
+      const details = lembar?.parentElement;
+      const brandStyle = brand ? getComputedStyle(brand) : null;
+      const menuStyle = menu ? getComputedStyle(menu) : null;
+      const navCariRect = navCari?.querySelector("span")?.getBoundingClientRect();
+      const navLkRect = navLk?.querySelector("span")?.getBoundingClientRect();
+      const navSRect = navS?.querySelector("span")?.getBoundingClientRect();
+      const brandRect = brand?.getBoundingClientRect();
+      const menuRect = menu?.getBoundingClientRect();
+      return {
+        brandText: brand?.textContent?.trim() ?? null,
+        brandImgComplete: brandImg?.complete ?? false,
+        brandImgWidth: brandImg?.naturalWidth ?? 0,
+        brandImgSize: brandImg ? Math.round(brandImg.getBoundingClientRect().width) : 0,
+        brandDivider: brandStyle ? parseFloat(brandStyle.borderBottomWidth) > 0 : false,
+        brandAboveMenu: Boolean(brandRect && menuRect && brandRect.bottom <= menuRect.top),
+        menuPadding: menuStyle?.padding ?? null,
+        navCariRadius: navCari ? getComputedStyle(navCari).borderRadius : null,
+        lembarRadius: lembar ? getComputedStyle(lembar).borderRadius : null,
+        navLkRadius: navLk ? getComputedStyle(navLk).borderRadius : null,
+        navSRadius: navS ? getComputedStyle(navS).borderRadius : null,
+        lembarTag: lembar?.tagName ?? null,
+        detailsTag: details?.tagName ?? null,
+        detailsOpen: details?.open ?? false,
+        lembarHasSvg: Boolean(lembar?.querySelector("svg")),
+        subButtonCount: details?.querySelectorAll(":scope > ul button").length ?? 0,
+        navLkHasSvg: Boolean(navLk?.querySelector("svg")),
+        navSHasSvg: Boolean(navS?.querySelector("svg")),
+        navLkIndented: Boolean(navLkRect && navCariRect && navLkRect.x > navCariRect.x),
+        navSIndented: Boolean(navSRect && navCariRect && navSRect.x > navCariRect.x),
+      };
+    });
+    await page.locator(role("nav-lembar")).click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === false &&
+        document.querySelector('[data-role="nav-s"]')?.checkVisibility?.() === false,
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterCollapse = await page.evaluate(() => {
+      const lembar = document.querySelector('[data-role="nav-lembar"]');
+      const lk = document.querySelector('[data-role="nav-lk"]');
+      const s = document.querySelector('[data-role="nav-s"]');
+      const drawer = document.querySelector('[data-role="app-drawer"]');
+      const panelCariEl = document.querySelector('[data-role="panel-cari"]');
+      return {
+        detailsClosed: lembar?.parentElement?.open === false,
+        lkHidden: lk?.checkVisibility?.() === false,
+        sHidden: s?.checkVisibility?.() === false,
+        drawerOpen: drawer?.checked === true,
+        panelCariVisible: panelCariEl?.checkVisibility?.() === true,
+      };
+    });
+    await page.locator(role("nav-lembar")).click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === true &&
+        document.querySelector('[data-role="nav-s"]')?.checkVisibility?.() === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterExpand = await page.evaluate(() => {
+      const lembar = document.querySelector('[data-role="nav-lembar"]');
+      const lk = document.querySelector('[data-role="nav-lk"]');
+      const s = document.querySelector('[data-role="nav-s"]');
+      const drawer = document.querySelector('[data-role="app-drawer"]');
+      return {
+        detailsOpen: lembar?.parentElement?.open === true,
+        lkVisible: lk?.checkVisibility?.() === true,
+        sVisible: s?.checkVisibility?.() === true,
+        drawerOpen: drawer?.checked === true,
+      };
+    });
     await page.keyboard.press("Escape");
     const closedAfterEsc = !(await page.locator(role("app-drawer")).isChecked());
+    const structureOk =
+      drawerStructure.brandText === "SPKRT Toolkit" &&
+      drawerStructure.brandImgComplete &&
+      drawerStructure.brandImgWidth === 192 &&
+      drawerStructure.brandImgSize === 32 &&
+      drawerStructure.brandDivider &&
+      drawerStructure.brandAboveMenu &&
+      drawerStructure.menuPadding === "0px" &&
+      drawerStructure.navCariRadius === "0px" &&
+      drawerStructure.lembarRadius === "0px" &&
+      drawerStructure.navLkRadius === "0px" &&
+      drawerStructure.navSRadius === "0px" &&
+      drawerStructure.lembarTag === "SUMMARY" &&
+      drawerStructure.detailsTag === "DETAILS" &&
+      drawerStructure.detailsOpen === true &&
+      drawerStructure.lembarHasSvg &&
+      drawerStructure.subButtonCount === 2 &&
+      !drawerStructure.navLkHasSvg &&
+      !drawerStructure.navSHasSvg &&
+      drawerStructure.navLkIndented &&
+      drawerStructure.navSIndented;
     return [
       headerOk &&
         drawerClosed &&
@@ -259,9 +361,19 @@ export async function run({ page, context, baseUrl, timeout }) {
         !panelLk &&
         !panelS &&
         footerText === "SPKRT Toolkit" &&
-        menuHeights.every((h) => Math.round(h) >= 44) &&
+        Object.values(menuHeights).every((h) => Math.round(h) >= 44) &&
+        structureOk &&
+        afterCollapse.detailsClosed &&
+        afterCollapse.lkHidden &&
+        afterCollapse.sHidden &&
+        afterCollapse.drawerOpen &&
+        afterCollapse.panelCariVisible &&
+        afterExpand.detailsOpen &&
+        afterExpand.lkVisible &&
+        afterExpand.sVisible &&
+        afterExpand.drawerOpen &&
         closedAfterEsc,
-      `header=${JSON.stringify(headerBoxes)} menuH=${menuHeights} drawer=${drawerClosed}/${closedAfterEsc} panel=${panelCari}/${panelLk}/${panelS} footer=${footerText}`,
+      `header=${JSON.stringify(headerBoxes)} menuH=${JSON.stringify(menuHeights)} structure=${JSON.stringify(drawerStructure)} collapse=${JSON.stringify(afterCollapse)} expand=${JSON.stringify(afterExpand)} drawer=${drawerClosed}/${closedAfterEsc}`,
     ];
   });
 
