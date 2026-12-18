@@ -8,6 +8,7 @@
 
 const MIN_FTS_LEN = 3;
 const DEFAULT_LIMIT = 50;
+const CANDIDATE_LIMIT = 1000;
 
 const KOMODITAS_COLUMNS =
   "k.id, k.kode_kom, k.nama, k.hal_lk_min, k.hal_lk_max, k.method_lk, " +
@@ -146,6 +147,40 @@ export function buildKualitasSearchQuery(rawTerm, limit = DEFAULT_LIMIT) {
       ...short.map((t) => `%${escapeLike(t)}%`),
       limit,
     ],
+  };
+}
+
+/** Pecah kata kunci menjadi token huruf kecil tanpa duplikat; urutan kemunculan pertama dipertahankan. */
+export function tokenizeKeyword(rawTerm) {
+  const tokens = String(rawTerm ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return [...new Set(tokens)];
+}
+
+/**
+ * Kandidat baris KUALITAS untuk kata kunci gabungan (D-051 butir 3): tiap token harus ada di
+ * nama komoditas ATAU nama kualitas (substring tanpa beda huruf besar), dan minimal satu token
+ * harus ada di nama kualitas. Memakai LIKE '%tok%' sehingga maknanya sama dengan substring FTS
+ * trigram untuk token >= 3 karakter, tetapi token pendek ikut terlayani. Tanpa filter
+ * komoditas.level: tabel kualitas hanya berisi baris KOMODITAS (D-010).
+ */
+export function buildKualitasCandidateQuery(rawTerm, limit = CANDIDATE_LIMIT) {
+  requireTerm(rawTerm);
+  requireLimit(limit);
+
+  const patterns = tokenizeKeyword(rawTerm).map((t) => `%${escapeLike(t)}%`);
+  const everyToken = patterns
+    .map(() => "(k.nama LIKE ? ESCAPE '\\' OR q.nama_kual LIKE ? ESCAPE '\\')")
+    .join(" AND ");
+  const anyInKualitas = patterns.map(() => "q.nama_kual LIKE ? ESCAPE '\\'").join(" OR ");
+
+  return {
+    mode: "candidate",
+    sql:
+      `SELECT ${KUALITAS_COLUMNS} FROM kualitas q ` +
+      "JOIN komoditas k ON k.id = q.komoditas_id " +
+      `WHERE ${everyToken} AND (${anyInKualitas}) ` +
+      "ORDER BY k.kode_kom, q.id LIMIT ?",
+    params: [...patterns.flatMap((p) => [p, p]), ...patterns, limit],
   };
 }
 

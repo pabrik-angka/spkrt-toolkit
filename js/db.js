@@ -12,8 +12,10 @@ import {
   buildDrilldownKomoditasQuery,
   buildKomoditasDetailQuery,
   buildKomoditasSearchQuery,
+  buildKualitasCandidateQuery,
   buildKualitasSearchQuery,
   buildMetaQuery,
+  normalizeCodeQuery,
 } from "./db-queries.js";
 
 const KOMODITAS_FIELDS = [
@@ -28,6 +30,9 @@ const KOMODITAS_FIELDS = [
 ];
 
 const NOT_READY = "DB belum siap: panggil init() dulu";
+
+// Kata kunci kode murni sepanjang ini atau lebih hanya mencari komoditas (D-051 butir 3).
+const MIN_CODE_DIGITS = 3;
 
 /**
  * @param {{ workerUrl?: string | URL, workerFactory?: () => Worker }} [options]
@@ -161,6 +166,26 @@ export function createDbClient({ workerUrl, workerFactory } = {}) {
         });
       }
       return [...byId.values()];
+    },
+
+    /**
+     * Kandidat hasil cari (D-051): baris kualitas dan baris komoditas apa adanya, tanpa
+     * penggabungan; pengurutan dan perakitan ada di pages/search/rank.js. Kata kunci kode
+     * murni (>= 3 digit) hanya menghasilkan komoditas.
+     * @returns {Promise<{ kualitas: object[], komoditas: object[] }>}
+     */
+    async searchCandidates(rawTerm, limit = 1000) {
+      const komQuery = buildKomoditasSearchQuery(rawTerm, limit);
+      const code = normalizeCodeQuery(rawTerm);
+      const codeOnly = code !== null && code.length >= MIN_CODE_DIGITS;
+      const kualQuery = codeOnly ? null : buildKualitasCandidateQuery(rawTerm, limit);
+      if (!ready) throw new Error(NOT_READY);
+
+      const [komoditas, kualitas] = await Promise.all([
+        query(komQuery),
+        kualQuery ? query(kualQuery) : Promise.resolve([]),
+      ]);
+      return { kualitas, komoditas };
     },
 
     listByKelas(kodeKl) {

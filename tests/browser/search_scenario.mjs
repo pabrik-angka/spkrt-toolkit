@@ -12,6 +12,8 @@
 // sesudah D6-D8 sehingga total 47 cek.
 // T-017 (D-033 butir 3f, docs/superpowers/plans/2026-12-15-scan-dokumen.md Task 2): grup K1-K4
 // (pengait opsional onScan dan onPick pada mountSearchPage) sesudah J1-J2 sehingga total 51 cek.
+// T-033 (D-051, docs/superpowers/plans/2026-12-18-hasil-cari-kualitas-komoditas.md Task 1): grup L1-L8
+// (dbClient.searchCandidates pada DB nyata, tanpa UI; L8 mengukur median waktu) sebelum F1-F4.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -1071,6 +1073,120 @@ export async function run({ page, context, baseUrl, timeout }) {
       timeout: ACT_MS,
     })
     .catch(() => {});
+
+  // ---------- L1-L8: lapisan data kandidat hasil cari, DB nyata tanpa UI (T-033, D-051) ----------
+  // Memanggil dbClient.searchCandidates pada DB di OPFS sesi P4. Tampilan belum berubah (T-034).
+  log.push("--- grup L: searchCandidates pada DB nyata ---");
+  await page.waitForFunction(() => window.__search.dbClient?.isReady() === true, null, { timeout });
+  const cand = (term, limit) =>
+    page.evaluate(
+      ([t, l]) => {
+        const db = window.__search.dbClient;
+        return l === null ? db.searchCandidates(t) : db.searchCandidates(t, l);
+      },
+      [term, limit ?? null],
+    );
+  // Penyimpangan dari makna D-051 butir 3 untuk satu kata kunci: jumlah baris yang melanggar.
+  const violations = (term, found) => {
+    const tokens = [...new Set(term.toLowerCase().split(/\s+/).filter(Boolean))];
+    const badKual = found.kualitas.filter((r) => {
+      const kom = String(r.nama ?? "").toLowerCase();
+      const kual = String(r.nama_kual ?? "").toLowerCase();
+      return !(tokens.every((t) => kom.includes(t) || kual.includes(t)) && tokens.some((t) => kual.includes(t)));
+    }).length;
+    const badKom = found.komoditas.filter((r) => {
+      const hay = `${r.nama ?? ""} ${r.kode_kom ?? ""}`.toLowerCase();
+      return !tokens.every((t) => hay.includes(t));
+    }).length;
+    return { badKual, badKom, kual: found.kualitas.length, kom: found.komoditas.length };
+  };
+
+  await group("L1-L7", [
+    "L1 tempe murni: komoditas kosong; kualitas tepat 0117171 TEMPE MURNI dan MURNI MALANG",
+    "L2 vitamin cdr: tepat satu kualitas 0511003 kode 5 CDR",
+    "L3 tempe: komoditas 0117171 ada dan kualitas 0117171 TEMPE MURNI ada",
+    "L4 invarian token (tempe, tempe murni, kelapa muda): kualitas = tiap token di nama atau nama_kual dan >= 1 di nama_kual; komoditas = tiap token di nama atau kode",
+    "L5 0117171 (kode murni): kualitas kosong, komoditas memuat 0117171",
+    "L6 zzzqqq: kualitas dan komoditas kosong",
+    "L7 a dengan limit 50: tiap kelompok <= 50 baris",
+  ], async () => {
+    const l1 = await cand("tempe murni");
+    const l2 = await cand("vitamin cdr");
+    const l3 = await cand("tempe");
+    const l5 = await cand("0117171");
+    const l6 = await cand("zzzqqq");
+    const l7 = await cand("a", 50);
+    const l4 = {};
+    for (const term of ["tempe", "tempe murni", "kelapa muda"]) l4[term] = violations(term, await cand(term));
+
+    const l1Names = l1.kualitas.map((r) => r.nama_kual).sort();
+    const l2Row = l2.kualitas[0];
+    const l4Detail = Object.entries(l4)
+      .map(([term, v]) => `${term}: kualitas=${v.kual} salah=${v.badKual}, komoditas=${v.kom} salah=${v.badKom}`)
+      .join(" ; ");
+    return [
+      [
+        l1.komoditas.length === 0 &&
+          l1.kualitas.length === 2 &&
+          l1.kualitas.every((r) => r.kode_kom === "0117171") &&
+          JSON.stringify(l1Names) === JSON.stringify(["MURNI MALANG", "TEMPE MURNI"]),
+        `komoditas=${l1.komoditas.length} kualitas=${JSON.stringify(l1.kualitas.map((r) => `${r.kode_kom}/${r.kode_kual}/${r.nama_kual}`))}`,
+      ],
+      [
+        l2.kualitas.length === 1 &&
+          l2Row?.kode_kom === "0511003" &&
+          String(l2Row?.kode_kual) === "5" &&
+          l2Row?.nama_kual === "CDR",
+        `kualitas=${JSON.stringify(l2.kualitas.map((r) => `${r.kode_kom}/${r.kode_kual}/${r.nama_kual}`))}`,
+      ],
+      [
+        l3.komoditas.some((r) => r.kode_kom === "0117171") &&
+          l3.kualitas.some((r) => r.kode_kom === "0117171" && r.nama_kual === "TEMPE MURNI"),
+        `komoditas=${l3.komoditas.length} kualitas=${l3.kualitas.length}`,
+      ],
+      [
+        Object.values(l4).every((v) => v.badKual === 0 && v.badKom === 0 && v.kual + v.kom > 0),
+        l4Detail,
+      ],
+      [
+        l5.kualitas.length === 0 && l5.komoditas.some((r) => r.kode_kom === "0117171"),
+        `kualitas=${l5.kualitas.length} komoditas=${l5.komoditas.length}`,
+      ],
+      [
+        l6.kualitas.length === 0 && l6.komoditas.length === 0,
+        `kualitas=${l6.kualitas.length} komoditas=${l6.komoditas.length}`,
+      ],
+      [
+        l7.kualitas.length <= 50 && l7.komoditas.length <= 50 && l7.kualitas.length + l7.komoditas.length > 0,
+        `kualitas=${l7.kualitas.length} komoditas=${l7.komoditas.length}`,
+      ],
+    ];
+  });
+
+  await group("L8", ["L8 median 5 panggilan searchCandidates (limit bawaan) <= 300 ms untuk ikan, tempe murni, dan a"], async () => {
+    const timing = await page.evaluate(async () => {
+      const db = window.__search.dbClient;
+      const out = {};
+      for (const term of ["ikan", "tempe murni", "a"]) {
+        const samples = [];
+        let rows = 0;
+        for (let i = 0; i < 5; i += 1) {
+          const t0 = performance.now();
+          const found = await db.searchCandidates(term);
+          samples.push(performance.now() - t0);
+          rows = found.kualitas.length + found.komoditas.length;
+        }
+        samples.sort((x, y) => x - y);
+        out[term] = { median: samples[2], max: samples[4], rows };
+      }
+      return out;
+    });
+    const LIMIT_MS = 300;
+    const detail = Object.entries(timing)
+      .map(([term, t]) => `${term}: median=${t.median.toFixed(1)}ms maks=${t.max.toFixed(1)}ms baris=${t.rows}`)
+      .join(" ; ");
+    return [[Object.values(timing).every((t) => t.median <= LIMIT_MS && t.rows > 0), `batas=${LIMIT_MS}ms ${detail}`]];
+  });
 
   // ---------- F1-F4: kegagalan unduhan DB pertama + coba ulang ----------
   log.push("--- sesi P2 ---");

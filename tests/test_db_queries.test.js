@@ -5,10 +5,12 @@ import {
   buildFtsAndMatch,
   buildKomoditasDetailQuery,
   buildKomoditasSearchQuery,
+  buildKualitasCandidateQuery,
   buildKualitasSearchQuery,
   buildMetaQuery,
   escapeFtsPhrase,
   normalizeCodeQuery,
+  tokenizeKeyword,
 } from "../js/db-queries.js";
 import { createDbClient } from "../js/db.js";
 
@@ -102,6 +104,46 @@ test("empty search terms and bad limits are rejected", () => {
   assert.throws(() => buildKomoditasSearchQuery("   "), /kosong/i);
   assert.throws(() => buildKualitasSearchQuery(""), /kosong/i);
   assert.throws(() => buildKomoditasSearchQuery("beras", 0), /limit/i);
+});
+
+test("tokenizeKeyword trims, splits on whitespace, lowercases, and drops duplicates keeping first order", () => {
+  assert.deepEqual(tokenizeKeyword("  Tempe  MURNI tempe "), ["tempe", "murni"]);
+  assert.deepEqual(tokenizeKeyword("   "), []);
+});
+
+test("buildKualitasCandidateQuery matches every token in nama or nama_kual with at least one in nama_kual", () => {
+  const q = buildKualitasCandidateQuery("tempe murni");
+  assert.equal(q.mode, "candidate");
+  assert.match(q.sql, /ESCAPE '\\'/);
+  assert.match(q.sql, /k\.nama LIKE \?/);
+  assert.match(q.sql, /q\.nama_kual LIKE \?/);
+  assert.match(q.sql, /ORDER BY k\.kode_kom, q\.id LIMIT \?/);
+  assert.ok(q.params.includes("%tempe%"));
+  assert.ok(q.params.includes("%murni%"));
+  assert.equal(q.params.at(-1), 1000);
+  assert.equal(buildKualitasCandidateQuery("tempe murni", 25).params.at(-1), 25);
+  // jumlah placeholder = jumlah parameter
+  assert.equal(q.sql.split("?").length - 1, q.params.length);
+});
+
+test("buildKualitasCandidateQuery reads %, _ and backslash from user input literally", () => {
+  const q = buildKualitasCandidateQuery("50%_x\\y");
+  assert.ok(q.params.includes("%50\\%\\_x\\\\y%"));
+  assert.equal(q.sql.split("?").length - 1, q.params.length);
+});
+
+test("buildKualitasCandidateQuery keeps quotes out of the SQL text", () => {
+  const q = buildKualitasCandidateQuery(`o'brien "x"`);
+  assert.doesNotMatch(q.sql, /brien|"x"/);
+  assert.ok(q.params.includes("%o'brien%"));
+  assert.ok(q.params.includes('%"x"%'));
+});
+
+test("buildKualitasCandidateQuery rejects empty keywords and bad limits", () => {
+  assert.throws(() => buildKualitasCandidateQuery(""), /kosong/i);
+  assert.throws(() => buildKualitasCandidateQuery("   "), /kosong/i);
+  assert.throws(() => buildKualitasCandidateQuery("tempe", 0), /limit/i);
+  assert.throws(() => buildKualitasCandidateQuery("tempe", 1.5), /limit/i);
 });
 
 test("komoditas search queries only return KOMODITAS level rows", () => {
@@ -252,6 +294,90 @@ test("search() before init() rejects instead of spawning a worker", async () => 
   });
   await assert.rejects(client.search("beras"), /belum siap/i);
   assert.equal(factoryCalls, 0);
+});
+
+test("searchCandidates() before init() rejects instead of spawning a worker", async () => {
+  let factoryCalls = 0;
+  const client = createDbClient({
+    workerFactory: () => {
+      factoryCalls += 1;
+      return makeMockWorker(async () => ({}));
+    },
+  });
+  await assert.rejects(client.searchCandidates("tempe"), /belum siap/i);
+  assert.equal(factoryCalls, 0);
+});
+
+test("searchCandidates() runs the kualitas and komoditas queries and returns both row sets as-is", async () => {
+  const kualRows = [{ komoditas_id: 1, kode_kom: "0117171", kualitas_id: 10, kode_kual: "28", nama_kual: "TEMPE MURNI" }];
+  const komRows = [{ id: 1, kode_kom: "0117171", nama: "TEMPE" }];
+  const worker = makeMockWorker(async (msg) => {
+    if (msg.type === "init") return { backend: "memory", needsBuffer: false, meta: {} };
+    if (msg.type === "query") return /kualitas q/.test(msg.payload.sql) ? kualRows : komRows;
+    throw new Error(`unexpected ${msg.type}`);
+  });
+  const client = createDbClient({ workerFactory: () => worker });
+  await client.init();
+
+  const found = await client.searchCandidates("tempe", 25);
+  assert.deepEqual(found, { kualitas: kualRows, komoditas: komRows });
+  const queries = worker.calls.filter((c) => c.type === "query");
+  assert.equal(queries.length, 2);
+  for (const q of queries) assert.equal(q.payload.params.at(-1), 25, "limit diteruskan ke kedua kueri");
+});
+
+test("searchCandidates() uses limit 1000 by default", async () => {
+  const worker = makeMockWorker(async (msg) => {
+    if (msg.type === "init") return { backend: "memory", needsBuffer: false, meta: {} };
+    return [];
+  });
+  const client = createDbClient({ workerFactory: () => worker });
+  await client.init();
+  await client.searchCandidates("tempe");
+  const queries = worker.calls.filter((c) => c.type === "query");
+  assert.equal(queries.length, 2);
+  for (const q of queries) assert.equal(q.payload.params.at(-1), 1000);
+});
+
+test("searchCandidates() with a pure-code keyword (>= 3 digits) queries komoditas only", async () => {
+  const komRows = [{ id: 1, kode_kom: "0117171", nama: "TEMPE" }];
+  const worker = makeMockWorker(async (msg) => {
+    if (msg.type === "init") return { backend: "memory", needsBuffer: false, meta: {} };
+    if (msg.type === "query") return komRows;
+    throw new Error(`unexpected ${msg.type}`);
+  });
+  const client = createDbClient({ workerFactory: () => worker });
+  await client.init();
+
+  assert.deepEqual(await client.searchCandidates("01.17.171"), { kualitas: [], komoditas: komRows });
+  const queries = worker.calls.filter((c) => c.type === "query");
+  assert.equal(queries.length, 1);
+  assert.doesNotMatch(queries[0].payload.sql, /kualitas q/);
+});
+
+test("searchCandidates() with a short digit keyword (< 3 digits) still queries kualitas", async () => {
+  const worker = makeMockWorker(async (msg) => {
+    if (msg.type === "init") return { backend: "memory", needsBuffer: false, meta: {} };
+    return [];
+  });
+  const client = createDbClient({ workerFactory: () => worker });
+  await client.init();
+  await client.searchCandidates("77");
+  const sqls = worker.calls.filter((c) => c.type === "query").map((c) => c.payload.sql);
+  assert.equal(sqls.length, 2);
+  assert.ok(sqls.some((sql) => /kualitas q/.test(sql)));
+});
+
+test("searchCandidates() rejects empty keywords without touching the worker", async () => {
+  const worker = makeMockWorker(async (msg) => {
+    if (msg.type === "init") return { backend: "memory", needsBuffer: false, meta: {} };
+    throw new Error(`unexpected ${msg.type}`);
+  });
+  const client = createDbClient({ workerFactory: () => worker });
+  await client.init();
+  const before = worker.calls.length;
+  await assert.rejects(client.searchCandidates("   "), /kosong/i);
+  assert.equal(worker.calls.length, before);
 });
 
 test("search() groups kualitas hits by komoditas_id and keeps komoditas-only hits", async () => {
