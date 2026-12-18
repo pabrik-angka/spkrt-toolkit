@@ -364,7 +364,60 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
     return li;
   }
 
-  function createKomoditasRow(card, query) {
+  function createKualitasResultRow(item, query) {
+    const canPick = pickEnabled && Boolean(item.kodeLengkap);
+    const li = el("li", canPick ? "list-row p-0 flex items-center gap-2 pe-2" : "list-row p-0");
+    const btn = el(
+      "button",
+      `${canPick ? "flex-1 min-w-0" : "w-full"} min-h-11 px-2 py-2.5 text-left flex flex-col gap-1 hover:bg-base-200/60 active:bg-base-200 cursor-pointer`,
+      { role: "hasil-kualitas", type: "button" },
+    );
+    btn.dataset.kode = item.kodeLengkap ?? item.kodeTampil;
+
+    const headerLine = el("div", "flex flex-wrap items-center gap-1.5");
+    const codeEl = el("span", "kode-text font-mono text-base font-semibold tracking-wide", {
+      role: "hasil-kode",
+    });
+    appendHighlighted(codeEl, item.kodeTampil, query);
+    const typeBadge = el(
+      "span",
+      "badge badge-sm badge-success [[data-theme=corporate]_&]:[--badge-color:color-mix(in_oklab,var(--color-success)_85%,black)]",
+      {
+        role: "tipe-label",
+        text: "Kualitas",
+      },
+    );
+    headerLine.append(codeEl, typeBadge);
+
+    const nameEl = el("span", "text-sm font-medium text-base-content break-words");
+    appendHighlighted(nameEl, `${item.nama || "-"} | ${item.nama_kual || "-"}`, query);
+
+    btn.append(headerLine, nameEl);
+    appendPageLines(btn, item);
+    btn.addEventListener("click", () => controller.openKualitas(item));
+    li.append(btn);
+
+    if (canPick) {
+      const pickBtn = el("button", "btn btn-primary h-11 min-h-11 shrink-0 px-4", {
+        role: "pick-hasil",
+        type: "button",
+        text: "Pilih",
+      });
+      pickBtn.addEventListener("click", () =>
+        onPick({
+          kode: item.kodeLengkap,
+          nama: item.nama,
+          namaKual: item.nama_kual ?? "",
+          lk: item.lk,
+          s: item.s,
+        }),
+      );
+      li.append(pickBtn);
+    }
+    return li;
+  }
+
+  function createKomoditasRow(card, query, { showTypeLabel = false } = {}) {
     const li = el("li", "list-row p-0");
     const btn = el(
       "button",
@@ -378,7 +431,16 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
     appendHighlighted(codeEl, card.kode_kom, query);
     const nameEl = el("span", "text-sm font-medium text-base-content break-words");
     appendHighlighted(nameEl, card.nama, query);
-    btn.append(codeEl, nameEl);
+    if (showTypeLabel) {
+      const headerLine = el("div", "flex flex-wrap items-center gap-1.5");
+      headerLine.append(
+        codeEl,
+        el("span", "badge badge-sm badge-warning", { role: "tipe-label", text: "Komoditas" }),
+      );
+      btn.append(headerLine, nameEl);
+    } else {
+      btn.append(codeEl, nameEl);
+    }
 
     if (card.matchedKualitas?.length) {
       const first = card.matchedKualitas[0];
@@ -463,7 +525,13 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
             );
           }
           const ul = el("ul", "list divide-y divide-base-200");
-          for (const card of state.results) ul.append(createKomoditasRow(card, state.query));
+          for (const item of state.results) {
+            ul.append(
+              item.type === "kualitas"
+                ? createKualitasResultRow(item, state.query)
+                : createKomoditasRow(item, state.query, { showTypeLabel: true }),
+            );
+          }
           nodes.push(ul);
         }
       }

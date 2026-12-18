@@ -427,6 +427,44 @@ export async function run({ page, context, baseUrl }) {
     ];
   });
 
+  await check("S5b", async () => {
+    const openManual = async () => {
+      await openSheet(3);
+      await tap("cand-manual");
+      await see("picker-dialog");
+    };
+    const gone = () => at("picker-dialog").waitFor({ state: "detached", timeout: ACT });
+    const inPicker = (value) => at("picker-dialog").locator(role(value));
+    await openManual();
+    await inPicker("search-input").waitFor({ state: "visible", timeout: ACT });
+    const pickerScanCount = await inPicker("scan-button").count();
+    await inPicker("search-input").fill("tempe murni", { timeout: ACT });
+    const qualBtn = at("picker-dialog").locator('[data-role="hasil-kualitas"][data-kode="0117171028"]');
+    await qualBtn.waitFor({ state: "visible", timeout: 15000 });
+    const pickBtn = qualBtn.locator("..").locator(role("pick-hasil"));
+    await pickBtn.waitFor({ state: "visible", timeout: ACT });
+    const pickMeta = await pickBtn.evaluate((el) => ({
+      text: el.textContent?.trim() ?? "",
+      height: el.getBoundingClientRect().height,
+      insideMainBtn: Boolean(el.closest('[data-role="hasil-kualitas"]')),
+      noHScroll: document.documentElement.scrollWidth <= window.innerWidth,
+    }));
+    await pickBtn.click({ timeout: ACT });
+    await gone();
+    const picked = await code(3);
+    const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
+    return [
+      pickerScanCount === 0 &&
+        pickMeta.text === "Pilih" &&
+        Math.round(pickMeta.height) >= 44 &&
+        !pickMeta.insideMainBtn &&
+        pickMeta.noHScroll &&
+        picked === "0117171028" &&
+        scanOpen,
+      `pickerScan=${pickerScanCount} teks=${JSON.stringify(pickMeta.text)} tinggi=${pickMeta.height.toFixed(1)}px diDalamUtama=${pickMeta.insideMainBtn} noHScroll=${pickMeta.noHScroll} kode=${picked} scan=${scanOpen}`,
+    ];
+  });
+
   await check("S6b", async () => {
     await at("row-toggle").nth(1).click({ timeout: ACT });
     await at("detail-jenis").nth(1).fill("XYZ", { timeout: ACT });

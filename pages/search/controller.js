@@ -4,6 +4,7 @@
 // Tampilan ada di pages/search/search.js; modul ini diuji di Node dengan syncManager/dbClient palsu.
 import { createHierarchyNavigator } from "./drilldown.js";
 import { formatCommodityCard } from "./format.js";
+import { buildResultItems } from "./rank.js";
 
 const IDLE_SYNC = Object.freeze({
   state: "idle",
@@ -26,10 +27,11 @@ const copySync = (status) => ({
 /**
  * @param {object} deps
  * @param {object} deps.syncManager hasil createSyncManager (loadHierarchy, openDatabase, syncDatabase, getStatus, subscribe)
- * @param {object} deps.dbClient hasil createDbClient (isReady, search, listByKelas, getKualitas)
- * @param {number} [deps.searchLimit] batas hasil cari (sama dengan default js/db.js)
+ * @param {object} deps.dbClient hasil createDbClient (isReady, searchCandidates, listByKelas, getKualitas)
+ * @param {number} [deps.resultLimit] batas jumlah baris hasil yang ditampilkan (D-051 butir 5)
+ * @param {number} [deps.fetchLimit] batas jumlah baris per kelompok yang diambil dari DB
  */
-export function createSearchController({ syncManager, dbClient, searchLimit = 50 }) {
+export function createSearchController({ syncManager, dbClient, resultLimit = 500, fetchLimit = 1000 }) {
   const state = {
     hierarchyState: "loading",
     hierarchyError: null,
@@ -225,13 +227,11 @@ export function createSearchController({ syncManager, dbClient, searchLimit = 50
     emit();
     try {
       await ensureDb();
-      const rows = await dbClient.search(query, searchLimit);
+      const found = await dbClient.searchCandidates(query, fetchLimit);
       if (token !== searchToken) return;
-      state.results = rows.map((row) => ({
-        ...formatCommodityCard(row),
-        matchedKualitas: row.matchedKualitas ?? [],
-      }));
-      state.resultsTruncated = rows.length >= searchLimit;
+      const { items, truncated } = buildResultItems(found, query, { resultLimit, fetchLimit });
+      state.results = items;
+      state.resultsTruncated = truncated;
       state.searchState = "ready";
     } catch (error) {
       if (token !== searchToken) return;

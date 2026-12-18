@@ -30,7 +30,7 @@ Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Databa
 
 - 3.213 kode komoditas dengan pemetaan halaman; hierarki 12 KELOMPOK dengan turunannya.
 - Status halaman wajib dibedakan: Pasti (exact), Rentang Kelas (fallback_kelas), Rentang Kategori (derived), Tidak tercetak (none).
-- Hasil yang cocok di kualitas digabung ke komoditas induknya; tap membuka variasi kualitas dan tombol Salin kode.
+- Hasil cari menampilkan kandidat baris kualitas (kode 10 digit) di atas baris komoditas yang diurutkan menurut kedekatan kata kunci (D-051); ketukan membuka variasi kualitas komoditas induknya dan tombol Salin kode (atau tombol Pilih langsung pada mode pilih manual).
 - Tanpa backend dan tanpa autentikasi pada fase awal. API key Gemini diketik di tiap HP dan disimpan di perangkat; tidak masuk repo atau cache service worker (D-032).
 - Scan Dokumen: hanya hasil crop area tabel yang dikirim ke Google; identitas wilayah dan responden tidak boleh ikut. Kode tidak pernah dikarang AI, dan terisi otomatis hanya bila tepat satu calon cocok persis (D-032, D-033).
 - Ikon kamera berada di dalam kotak cari pada layar Cari Kode utama dan membuka Scan Dokumen bila pengait `onScan` diberikan (penyambungan di T-018); tanpa `onScan`, menyentuhnya hanya memunculkan "Scan Kamera segera hadir" sesaat tanpa mengubah daftar atau kueri; sedangkan pada mode pemilihan kode manual (`onPick` dari `"Pilih manual"` Scan Dokumen), ikon kamera dihilangkan agar antarmuka pencarian tetap bersih (D-022, D-033 butir 3f, D-042).

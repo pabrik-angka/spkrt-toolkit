@@ -14,6 +14,7 @@
 // (pengait opsional onScan dan onPick pada mountSearchPage) sesudah J1-J2 sehingga total 51 cek.
 // T-033 (D-051, docs/superpowers/plans/2026-12-18-hasil-cari-kualitas-komoditas.md Task 1): grup L1-L8
 // (dbClient.searchCandidates pada DB nyata, tanpa UI; L8 mengukur median waktu) sebelum F1-F4.
+// T-034 (D-051 Task 2): grup M1-M10 (kandidat kualitas & komoditas di UI, label tipe, kontras, mode jelajah).
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -488,20 +489,12 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  // Pilih kueri kualitas secara dinamis dari DB nyata (Step 15: dari hasil search("beras")).
+  // Pilih kueri kualitas secara dinamis dari DB nyata (T-034: dari hasil searchCandidates("beras")).
   const kualTarget = await page.evaluate(async () => {
-    const candidates = await window.__search.dbClient.search("beras");
-    for (const item of candidates) {
-      const list = await window.__search.dbClient.getKualitas(item.id);
-      for (const k of list) {
-        const term = String(k.nama_kual ?? "").trim();
-        if (term.length < 3) continue;
-        const hits = await window.__search.dbClient.search(term);
-        const found = hits.find((h) => h.kode_kom === item.kode_kom && h.matchedKualitas?.length > 0);
-        if (found) return { query: term, kodeKom: item.kode_kom };
-      }
-    }
-    return null;
+    const found = await window.__search.dbClient.searchCandidates("beras");
+    const kualIds = new Set(found.kualitas.map((q) => q.komoditas_id));
+    const target = found.komoditas.find((k) => kualIds.has(k.id));
+    return target ? { query: "beras", kodeKom: target.kode_kom } : null;
   });
 
   if (!kualTarget) throw new Error("Tidak menemukan komoditas uji kualitas dari search('beras')");
@@ -797,7 +790,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       name: li.children[1]?.textContent?.trim() ?? "",
     }));
   const vitaminRow = page.locator('[data-role="komoditas-row"][data-kode-kom="0511003"]');
-  await searchInput.fill("HEMAVITON");
+  await searchInput.fill("0511003");
   await vitaminRow.waitFor({ state: "visible", timeout });
   await vitaminRow.click();
   await page.waitForFunction(
@@ -881,6 +874,241 @@ export async function run({ page, context, baseUrl, timeout }) {
       timeout: ACT_MS,
     })
     .catch(() => {});
+
+  // ---------- M1-M10: hasil cari kandidat kualitas & komoditas (T-034, D-051) ----------
+  await group("M1", [
+    "M1 tempe murni: baris pertama hasil-kualitas 0117171028, label Kualitas badge-success, nama TEMPE | TEMPE MURNI, 2 page-line",
+  ], async () => {
+    await searchInput.fill("tempe murni", { timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="hasil-kualitas"]').length >= 1,
+      null,
+      { timeout },
+    );
+    const r = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]')];
+      const first = rows[0];
+      const label = first?.querySelector('[data-role="tipe-label"]');
+      const code = first?.querySelector('[data-role="hasil-kode"]');
+      const name = first?.querySelector("span.text-sm");
+      const lines = [...(first?.querySelectorAll('[data-role="page-line"]') ?? [])];
+      return {
+        isKualitas: first?.dataset.role === "hasil-kualitas",
+        dataKode: first?.dataset.kode ?? null,
+        codeText: code?.textContent?.trim() ?? null,
+        labelText: label?.textContent?.trim() ?? null,
+        hasSuccess: label?.classList.contains("badge-success") ?? false,
+        nameText: name?.textContent?.trim() ?? null,
+        lineCount: lines.length,
+      };
+    });
+    return [
+      [
+        r.isKualitas &&
+          r.dataKode === "0117171028" &&
+          r.codeText === "0117171028" &&
+          r.labelText === "Kualitas" &&
+          r.hasSuccess &&
+          r.nameText === "TEMPE | TEMPE MURNI" &&
+          r.lineCount === 2,
+        JSON.stringify(r),
+      ],
+    ];
+  });
+
+  await group("M2-M3", [
+    "M2 tempe: semua hasil-kualitas sebelum komoditas-row, komoditas 0117171 berlabel Komoditas badge-warning & (+N lainnya) cocok DB",
+    "M3 ketukan hasil-kualitas membuka modal komoditas induk 0117171",
+  ], async () => {
+    await searchInput.fill("tempe", { timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll('[data-role="hasil-kualitas"]').length >= 1 &&
+        document.querySelector('[data-role="komoditas-row"][data-kode-kom="0117171"]') !== null,
+      null,
+      { timeout },
+    );
+    const m2 = await page.evaluate(async () => {
+      const found = await window.__search.dbClient.searchCandidates("tempe");
+      const nExpected = found.kualitas.filter((q) => q.kode_kom === "0117171").length - 1;
+      const allRows = [...document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]')];
+      let seenKom = false;
+      let orderOk = allRows.length > 0;
+      let kualCount = 0;
+      let komCount = 0;
+      for (const el of allRows) {
+        if (el.dataset.role === "hasil-kualitas") {
+          kualCount++;
+          if (seenKom) orderOk = false;
+        } else {
+          komCount++;
+          seenKom = true;
+        }
+      }
+      const tempeKom = document.querySelector('[data-role="komoditas-row"][data-kode-kom="0117171"]');
+      const label = tempeKom?.querySelector('[data-role="tipe-label"]');
+      const note = tempeKom?.querySelector('[data-role="kualitas-note"]')?.textContent?.trim() ?? "";
+      return {
+        orderOk,
+        kualCount,
+        komCount,
+        labelText: label?.textContent?.trim() ?? null,
+        hasWarning: label?.classList.contains("badge-warning") ?? false,
+        note,
+        nExpected,
+      };
+    });
+    const m2Ok =
+      m2.orderOk &&
+      m2.kualCount >= 1 &&
+      m2.komCount >= 1 &&
+      m2.labelText === "Komoditas" &&
+      m2.hasWarning &&
+      m2.note.startsWith("Cocok di kualitas:") &&
+      (m2.nExpected <= 0 || m2.note.endsWith(`(+${m2.nExpected} lainnya)`));
+
+    await page.locator('[data-role="hasil-kualitas"][data-kode^="0117171"]').first().click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="kualitas-modal"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const modalCode = await page.locator('[data-role="kualitas-modal"] [data-role="komoditas-code"]').textContent();
+    await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="kualitas-modal"]')?.open === false,
+      null,
+      { timeout: ACT_MS },
+    );
+    return [
+      [m2Ok, JSON.stringify(m2)],
+      [modalCode?.trim() === "0117171", `modalKode=${modalCode?.trim()}`],
+    ];
+  });
+
+  await group("M4", ["M4 vitamin cdr: tepat 1 hasil-kualitas 0511003005 dan 0 komoditas-row"], async () => {
+    await searchInput.fill("vitamin cdr", { timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="hasil-kualitas"][data-kode="0511003005"]').length === 1,
+      null,
+      { timeout },
+    );
+    const kual = await page.locator('[data-role="hasil-kualitas"]').count();
+    const kode = await page.locator('[data-role="hasil-kualitas"]').first().getAttribute("data-kode");
+    const kom = await page.locator('[data-role="komoditas-row"]').count();
+    return [[kual === 1 && kode === "0511003005" && kom === 0, `kual=${kual} kode=${kode} kom=${kom}`]];
+  });
+
+  await group("M5-M6", [
+    "M5 kontras tipe-label Kualitas dan Komoditas >= 4,5 di corporate dan sunset",
+    "M6 390 px: tanpa scroll horizontal & tinggi tiap baris >= 44 px",
+  ], async () => {
+    await searchInput.fill("tempe", { timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="hasil-kualitas"] [data-role="tipe-label"]') !== null &&
+        document.querySelector('[data-role="komoditas-row"] [data-role="tipe-label"]') !== null,
+      null,
+      { timeout },
+    );
+    const r = await page.evaluate(() => {
+      const html = document.documentElement;
+      const prevTheme = html.getAttribute("data-theme") ?? "corporate";
+      const ratioOf = (el) => {
+        const s = getComputedStyle(el);
+        return window.__u.contrastRatio(s.color, s.backgroundColor);
+      };
+      const kualitasLabel = document.querySelector('[data-role="hasil-kualitas"] [data-role="tipe-label"]');
+      const komoditasLabel = document.querySelector('[data-role="komoditas-row"] [data-role="tipe-label"]');
+      const ratios = {};
+      try {
+        for (const theme of ["corporate", "sunset"]) {
+          html.dataset.theme = theme;
+          ratios[theme] = {
+            kualitas: ratioOf(kualitasLabel),
+            komoditas: ratioOf(komoditasLabel),
+          };
+        }
+      } finally {
+        html.dataset.theme = prevTheme;
+      }
+      const rows = [...document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]')];
+      const minHeight = rows.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
+      return {
+        ratios,
+        noHScroll: document.documentElement.scrollWidth <= window.innerWidth,
+        minHeight,
+        count: rows.length,
+      };
+    });
+    const contrastOk = Object.values(r.ratios).every((t) => t.kualitas >= 4.5 && t.komoditas >= 4.5);
+    return [
+      [contrastOk, JSON.stringify(r.ratios)],
+      [r.noHScroll && r.count > 0 && Math.round(r.minHeight) >= 44, `noHScroll=${r.noHScroll} minH=${r.minHeight.toFixed(1)}px count=${r.count}`],
+    ];
+  });
+
+  await group("M7-M10", [
+    'M7 "a": baris hasil <= 500 dan truncated-note tampil',
+    "M8 mode jelajah KELAS: komoditas-row ada dan tipe-label tidak ada",
+    'M9 "0117171": 0 hasil-kualitas dan 1 komoditas-row 0117171',
+    'M10 "zzzqqq": empty memuat "Tidak ada hasil"',
+  ], async () => {
+    await searchInput.fill("a", { timeout: ACT_MS });
+    await page.waitForSelector('[data-role="truncated-note"]', { timeout });
+    const m7 = await page.evaluate(() => ({
+      rows: document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]').length,
+      note: document.querySelector('[data-role="truncated-note"]')?.textContent?.trim() ?? "",
+    }));
+
+    await searchInput.fill("", { timeout: ACT_MS });
+    await page.waitForFunction(browseRestored, null, { timeout });
+    await page.locator('[data-role="hierarchy-row"]').first().click({ timeout: ACT_MS });
+    await page.waitForSelector('[data-role="breadcrumbs"]', { timeout });
+    await page.locator('[data-role="hierarchy-row"]').first().click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="hierarchy-row"]').length > 0,
+      null,
+      { timeout },
+    );
+    await page.locator('[data-role="hierarchy-row"]').first().click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-role="komoditas-row"]').length > 0,
+      null,
+      { timeout },
+    );
+    const m8 = await page.evaluate(() => ({
+      komCount: document.querySelectorAll('[data-role="komoditas-row"]').length,
+      tipeCount: document.querySelectorAll('[data-role="tipe-label"]').length,
+    }));
+    await page.locator('[data-role="crumb-root"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(browseRestored, null, { timeout });
+
+    await searchInput.fill("0117171", { timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="komoditas-row"][data-kode-kom="0117171"]') !== null,
+      null,
+      { timeout },
+    );
+    const m9 = await page.evaluate(() => ({
+      kualCount: document.querySelectorAll('[data-role="hasil-kualitas"]').length,
+      komCount: document.querySelectorAll('[data-role="komoditas-row"]').length,
+      kode: document.querySelector('[data-role="komoditas-row"]')?.dataset.kodeKom ?? null,
+    }));
+
+    await searchInput.fill("zzzqqq", { timeout: ACT_MS });
+    await page.waitForSelector('[data-role="empty"]', { timeout });
+    const m10Text = await page.locator('[data-role="empty"]').textContent();
+    await searchInput.fill("", { timeout: ACT_MS });
+    await page.waitForFunction(browseRestored, null, { timeout });
+
+    return [
+      [m7.rows > 0 && m7.rows <= 500 && m7.note.includes("Menampilkan"), `rows=${m7.rows} note="${m7.note}"`],
+      [m8.komCount > 0 && m8.tipeCount === 0, `kom=${m8.komCount} tipeLabel=${m8.tipeCount}`],
+      [m9.kualCount === 0 && m9.komCount === 1 && m9.kode === "0117171", JSON.stringify(m9)],
+      [Boolean(m10Text?.includes("Tidak ada hasil")), m10Text],
+    ];
+  });
 
   // ---------- K2: hanya onScan (T-017, T-026, D-033 butir 3f, D-042) ----------
   // Sesi baru yang memakai ulang DB di OPFS (tanpa resetStorage). onScan dihitung di window.__k.

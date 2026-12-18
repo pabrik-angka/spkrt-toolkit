@@ -56,13 +56,31 @@ const row = (id, kode_kom, nama, extra = {}) => ({
   ...extra,
 });
 
+const kual = (komoditas_id, kode_kom, nama, kualitas_id, kode_kual, nama_kual, extra = {}) => ({
+  komoditas_id,
+  kode_kom,
+  nama,
+  hal_lk_min: 2,
+  hal_lk_max: 2,
+  method_lk: "exact",
+  hal_s_min: null,
+  hal_s_max: null,
+  method_s: "none",
+  kualitas_id,
+  kode_kual,
+  nama_kual,
+  ...extra,
+});
+
+const found = (kualitas = [], komoditas = []) => ({ kualitas, komoditas });
+
 function makeFakes({ hierarchy = doc, open, sync } = {}) {
   const calls = [];
   const listeners = new Set();
   const impl = {
     open: open ?? (async () => ({ backend: "memory", dbSha256: "sha-1", downloaded: false })),
     sync: sync ?? (async () => ({ state: "ready", updated: false })),
-    search: async () => [],
+    searchCandidates: async () => found(),
     listByKelas: async () => [],
     getKualitas: async () => [],
   };
@@ -90,9 +108,9 @@ function makeFakes({ hierarchy = doc, open, sync } = {}) {
   };
   const dbClient = {
     isReady: () => ready,
-    async search(term, limit) {
-      calls.push(`search:${term}:${limit}`);
-      return impl.search(term, limit);
+    async searchCandidates(term, limit) {
+      calls.push(`searchCandidates:${term}:${limit}`);
+      return impl.searchCandidates(term, limit);
     },
     async listByKelas(kl) {
       calls.push(`listByKelas:${kl}`);
@@ -135,8 +153,9 @@ test("syncDatabase starts in the background only after openDatabase and never bl
   await tick();
   assert.deepEqual(f.calls, ["loadHierarchy", "openDatabase", "syncDatabase"]);
   assert.equal(ctrl.getState().dbReady, true);
-  f.impl.search = async () => [row(1, "0111001", "BERAS")];
+  f.impl.searchCandidates = async () => found([], [row(1, "0111001", "BERAS")]);
   await ctrl.searchQuery("beras");
+  assert.ok(f.calls.includes("searchCandidates:beras:1000"));
   assert.equal(ctrl.getState().results.length, 1);
   gateSync.resolve({ state: "ready", updated: false });
 });
@@ -151,7 +170,7 @@ test("a failed first open sets dbError, keeps browsing, and retryDatabase reopen
       return {};
     },
   });
-  f.impl.search = async () => [row(1, "0111001", "BERAS")];
+  f.impl.searchCandidates = async () => found([], [row(1, "0111001", "BERAS")]);
   const ctrl = ctrlOf(f);
   await ctrl.bootstrap();
   await tick();
@@ -226,7 +245,7 @@ test("selectHierarchy ignores an unknown or stale kode and keeps the current vie
 // 7
 test("a blank query returns to browsing, clears results, and does not query again", async () => {
   const f = makeFakes();
-  f.impl.search = async () => [row(1, "0111001", "BERAS")];
+  f.impl.searchCandidates = async () => found([], [row(1, "0111001", "BERAS")]);
   const ctrl = ctrlOf(f);
   await ctrl.bootstrap();
   await ctrl.searchQuery("beras");
@@ -237,63 +256,76 @@ test("a blank query returns to browsing, clears results, and does not query agai
   assert.equal(s.searchState, "idle");
   assert.deepEqual(s.results, []);
   assert.equal(s.resultsTruncated, false);
-  assert.equal(f.calls.filter((c) => c.startsWith("search:")).length, 1);
+  assert.equal(f.calls.filter((c) => c.startsWith("searchCandidates:")).length, 1);
 });
 
 // 8
-test("searchQuery waits for the database, sends the trimmed term and limit, maps cards, and flags truncation", async () => {
+test("searchQuery waits for the database, sends the trimmed term and fetchLimit, ranks kualitas before komoditas, and flags truncation", async () => {
   const gate = deferred();
   const f = makeFakes({ open: () => gate.promise });
-  f.impl.search = async () => [
-    row(1, "0111001", "BERAS LOKAL", {
-      matchedKualitas: [{ id: 5, kode_kual: "01", nama_kual: "118 SUPER" }],
-    }),
-    row(2, "0111002", "BERAS IMPOR"),
-  ];
-  const ctrl = ctrlOf(f, { searchLimit: 2 });
+  f.impl.searchCandidates = async () =>
+    found(
+      [
+        kual(10, "0117171", "TEMPE", 1, "17", "MURNI MALANG"),
+        kual(10, "0117171", "TEMPE", 2, "28", "TEMPE MURNI"),
+      ],
+      [row(11, "0117172", "TEMPE MURNI LAIN")],
+    );
+  const ctrl = ctrlOf(f, { resultLimit: 2, fetchLimit: 10 });
   await ctrl.bootstrap();
-  const pending = ctrl.searchQuery("  beras  ");
+  const pending = ctrl.searchQuery("  tempe murni  ");
   await tick();
   assert.equal(ctrl.getState().searchState, "loading");
-  assert.equal(ctrl.getState().query, "beras");
-  assert.ok(!f.calls.some((c) => c.startsWith("search:")));
+  assert.equal(ctrl.getState().query, "tempe murni");
+  assert.ok(!f.calls.some((c) => c.startsWith("searchCandidates:")));
   gate.resolve({});
   await pending;
-  assert.ok(f.calls.includes("search:beras:2"));
+  assert.ok(f.calls.includes("searchCandidates:tempe murni:10"));
   const s = ctrl.getState();
   assert.equal(s.searchState, "ready");
-  assert.deepEqual(s.results.map((r) => r.kode_kom), ["0111001", "0111002"]);
-  assert.equal(s.results[0].matchedKualitas[0].nama_kual, "118 SUPER");
+  assert.deepEqual(s.results.map((r) => r.type), ["kualitas", "kualitas"]);
+  assert.deepEqual(s.results.map((r) => r.kodeLengkap), ["0117171028", "0117171017"]);
   assert.equal(s.results[0].lk.badge, "exact");
   assert.equal(s.resultsTruncated, true);
-  f.impl.search = async () => [row(3, "0111003", "BERAS KETAN")];
-  await ctrl.searchQuery("ketan");
-  assert.equal(ctrl.getState().resultsTruncated, false);
+
+  f.impl.searchCandidates = async () =>
+    found(
+      [kual(10, "0117171", "TEMPE", 2, "28", "TEMPE MURNI")],
+      [row(11, "0117172", "TEMPE KEDELAI")],
+    );
+  const ctrlAll = ctrlOf(f, { resultLimit: 5, fetchLimit: 10 });
+  await ctrlAll.bootstrap();
+  await ctrlAll.searchQuery("tempe");
+  const all = ctrlAll.getState();
+  assert.deepEqual(all.results.map((r) => r.type), ["kualitas", "komoditas"]);
+  assert.equal(all.results[0].kodeLengkap, "0117171028");
+  assert.equal(all.results[1].kode_kom, "0117172");
+  assert.equal(all.resultsTruncated, false);
 });
 
 // 9
 test("the latest searchQuery wins, and a blank query discards an in-flight response", async () => {
   const slow = deferred();
   const f = makeFakes();
-  f.impl.search = (term) =>
-    term === "ber" ? slow.promise : Promise.resolve([row(2, "0111001", "BERAS")]);
+  f.impl.searchCandidates = (term) =>
+    term === "ber" ? slow.promise : Promise.resolve(found([], [row(2, "0111001", "BERAS")]));
   const ctrl = ctrlOf(f);
   await ctrl.bootstrap();
   const first = ctrl.searchQuery("ber");
   await tick();
   await ctrl.searchQuery("beras");
-  slow.resolve([row(1, "0211001", "BERBAGAI")]);
+  slow.resolve(found([], [row(1, "0211001", "BERBAGAI")]));
   await first;
   assert.equal(ctrl.getState().query, "beras");
   assert.deepEqual(ctrl.getState().results.map((r) => r.kode_kom), ["0111001"]);
   assert.equal(ctrl.getState().searchState, "ready");
 
   const slow2 = deferred();
-  f.impl.search = () => slow2.promise;
+  f.impl.searchCandidates = () => slow2.promise;
   const third = ctrl.searchQuery("kopi");
   await tick();
   await ctrl.searchQuery("");
-  slow2.resolve([row(9, "0311001", "KOPI")]);
+  slow2.resolve(found([], [row(9, "0311001", "KOPI")]));
   await third;
   assert.deepEqual(ctrl.getState().results, []);
   assert.equal(ctrl.getState().searchState, "idle");
@@ -302,9 +334,9 @@ test("the latest searchQuery wins, and a blank query discards an in-flight respo
 // 10
 test("a failing search sets searchError and the next query recovers", async () => {
   const f = makeFakes();
-  f.impl.search = async (term) => {
+  f.impl.searchCandidates = async (term) => {
     if (term === "(") throw new Error("fts5: syntax error");
-    return [row(1, "0111001", "BERAS")];
+    return found([], [row(1, "0111001", "BERAS")]);
   };
   const ctrl = ctrlOf(f);
   await ctrl.bootstrap();
@@ -366,7 +398,7 @@ test("a hierarchy load failure sets hierarchyError, searching still works, and r
       return doc;
     },
   });
-  f.impl.search = async () => [row(1, "0111001", "BERAS")];
+  f.impl.searchCandidates = async () => found([], [row(1, "0111001", "BERAS")]);
   const ctrl = ctrlOf(f);
   await ctrl.bootstrap();
   assert.equal(ctrl.getState().hierarchyState, "error");
@@ -420,9 +452,9 @@ test("after a database update the hierarchy is reloaded and the current view is 
 });
 
 // 16
-test("controller.js stays free of DOM, storage, and network APIs and imports only format and drilldown", () => {
+test("controller.js stays free of DOM, storage, and network APIs and imports only drilldown, format, and rank", () => {
   const src = fs.readFileSync(path.join(ROOT, "pages/search/controller.js"), "utf8");
   assert.doesNotMatch(src, /\b(?:document|window)\b|\blocalStorage\b|\bfetch\(/);
   const imports = [...src.matchAll(/^\s*import\s[^;]*from\s+"([^"]+)"/gm)].map((m) => m[1]).sort();
-  assert.deepEqual(imports, ["./drilldown.js", "./format.js"]);
+  assert.deepEqual(imports, ["./drilldown.js", "./format.js", "./rank.js"]);
 });

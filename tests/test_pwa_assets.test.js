@@ -299,6 +299,7 @@ test("3 precache mencakup closure impor shell dan ikon yang dirujuk new URL", as
     "js/app-update.js",
     "pages/search/controller.js",
     "pages/search/highlight.js",
+    "pages/search/rank.js",
     "assets/icons/camera.png",
     "assets/icons/search.png",
   ]) {
@@ -496,7 +497,7 @@ test("14 refresh-shell sukses mengganti semua berkas lokal dengan cache reload d
   const sw = loadServiceWorker();
   await sw.install();
   const { local, urls: urlsBefore } = await shellState(sw);
-  assert.ok(local.length >= 29, `berkas lokal ter-precache terlalu sedikit: ${local.length}`);
+  assert.ok(local.length >= 31, `berkas lokal ter-precache terlalu sedikit: ${local.length}`);
   sw.setFetch(versioned("v2"));
   const before = sw.calls.length;
   const { replies } = await sw.dispatchMessage({ type: "refresh-shell" });
@@ -569,11 +570,12 @@ test("16 skip-waiting memanggil self.skipWaiting hanya lewat pesan; pesan lain a
   await assert.doesNotReject(sw.dispatchMessage({ type: "refresh-shell" }, { withPort: false }));
 });
 
-test("17 SHELL_VERSION naik dari v8 (T-028) dan revalidasi latar belakang dihapus dari sw.js", () => {
+test("17 SHELL_VERSION naik dari v10 (T-032), rank.js di LOCAL_ASSETS, dan revalidasi latar belakang dihapus dari sw.js", () => {
   const source = read("sw.js");
   const match = source.match(/const SHELL_VERSION = "v(\d+)"/);
   assert.ok(match, "SHELL_VERSION tidak ditemukan");
-  assert.ok(Number(match[1]) >= 9, `SHELL_VERSION harus >= v9, sekarang v${match[1]}`);
+  assert.ok(Number(match[1]) >= 11, `SHELL_VERSION harus >= v11, sekarang v${match[1]}`);
   assert.doesNotMatch(source, /function revalidate|no-cache/);
   assert.ok(source.includes('"./js/app-update.js"'), "app-update.js belum ada di LOCAL_ASSETS");
+  assert.ok(source.includes('"./pages/search/rank.js"'), "rank.js belum ada di LOCAL_ASSETS");
 });
