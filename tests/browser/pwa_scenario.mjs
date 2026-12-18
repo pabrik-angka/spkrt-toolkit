@@ -36,6 +36,7 @@ const LOCAL_ASSETS = [
   "pages/search/drilldown.js",
   "pages/search/highlight.js",
   "pages/search/rank.js",
+  "pages/search/voice.js",
   "pages/scan/match.js",
   "pages/scan/gemini.js",
   "pages/scan/rows.js",
@@ -45,6 +46,7 @@ const LOCAL_ASSETS = [
   "pages/scan/scan.js",
   "assets/icons/camera.png",
   "assets/icons/search.png",
+  "assets/icons/mic.png",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
   "assets/icons/icon-maskable-512.png",
@@ -737,7 +739,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       [SHELL_PREFIX, [...LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
     );
 
-  await check("B2", "satu cache shell berisi 31 berkas lokal dan 5 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi 33 berkas lokal dan 5 URL CDN", async () => {
     const r = await inspectShell();
     return [r.shells.length === 1 && r.missing.length === 0, `shells=${r.shells} missing=${r.missing}`];
   });

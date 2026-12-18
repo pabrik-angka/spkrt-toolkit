@@ -15,6 +15,7 @@
 // T-033 (D-051, docs/superpowers/plans/2026-12-18-hasil-cari-kualitas-komoditas.md Task 1): grup L1-L8
 // (dbClient.searchCandidates pada DB nyata, tanpa UI; L8 mengukur median waktu) sebelum F1-F4.
 // T-034 (D-051 Task 2): grup M1-M10 (kandidat kualitas & komoditas di UI, label tipe, kontras, mode jelajah).
+// T-030 (D-046): grup V1-V7 (pencarian suara: tombol mikrofon, dialog info sekali, dialog rekam, batal/abort, pasang ulang) & K3 cek tanpa mic-button.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -139,6 +140,50 @@ export async function run({ page, context, baseUrl, timeout }) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseUrl });
+
+  await page.addInitScript(() => {
+    const instances = [];
+    class FakeSpeechRecognition {
+      constructor() {
+        this.lang = "";
+        this.interimResults = false;
+        this.continuous = true;
+        this.started = false;
+        this.stopped = false;
+        this.aborted = false;
+        this.onresult = null;
+        this.onerror = null;
+        this.onend = null;
+        instances.push(this);
+      }
+      start() {
+        this.started = true;
+      }
+      stop() {
+        this.stopped = true;
+      }
+      abort() {
+        this.aborted = true;
+      }
+    }
+    window.SpeechRecognition = FakeSpeechRecognition;
+    window.__voiceMock = {
+      FakeSpeechRecognition,
+      instances,
+      emitResult(index, transcript, isFinal) {
+        const rec = instances[index];
+        const item = [{ transcript }];
+        item.isFinal = isFinal;
+        rec?.onresult?.({ results: [item] });
+      },
+      emitError(index, code) {
+        instances[index]?.onerror?.({ error: code });
+      },
+      emitEnd(index) {
+        instances[index]?.onend?.();
+      },
+    };
+  });
 
   await page.goto(`${baseUrl}/${HARNESS}`, { waitUntil: "load", timeout });
   await page.waitForFunction(() => window.__ready === true, null, { timeout });
@@ -393,9 +438,9 @@ export async function run({ page, context, baseUrl, timeout }) {
       const first = document.querySelector('[data-role="hierarchy-row"]');
       const kode = first.dataset.kode;
       const node = doc.items.find((n) => n.kode === kode);
-      first.click();
       return node?.children?.length ?? -1;
     });
+    await page.locator('[data-role="hierarchy-row"]').first().click({ timeout: ACT_MS });
     await page.waitForSelector('[data-role="breadcrumbs"]', { timeout });
     const actualCount = await page.locator('[data-role="hierarchy-row"]').count();
     return [[actualCount === expectedChildren && actualCount > 0, `actual=${actualCount} expected=${expectedChildren}`]];
@@ -1110,6 +1155,379 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
+  // ---------- V1-V7: pencarian suara (T-030, D-046) ----------
+  await page
+    .waitForFunction(
+      () => {
+        const img = document.querySelector('[data-role="mic-button"] img');
+        return !img || img.complete;
+      },
+      null,
+      { timeout: ACT_MS },
+    )
+    .catch(() => {});
+
+  await group("V1-V2", [
+    "V1 mic-button: >= 44 px, ikon 24 px termuat alt='', aria-label, di kiri scan-button, input pe-24 (>= 88 px), tanpa scroll horizontal di 390 px",
+    "V2 offline dan tanpa dukungan peramban memunculkan toast sesuai teks dan tidak membuka dialog suara",
+  ], async () => {
+    const v1 = await page.evaluate(() => {
+      const mic = document.querySelector('[data-role="mic-button"]');
+      const scan = document.querySelector('[data-role="scan-button"]');
+      const input = document.querySelector('[data-role="search-input"]');
+      const img = mic?.querySelector("img") ?? null;
+      const micRect = mic?.getBoundingClientRect();
+      const scanRect = scan?.getBoundingClientRect();
+      const inputRect = input?.getBoundingClientRect();
+      const root = document.documentElement;
+      const inside =
+        Boolean(micRect && inputRect) &&
+        micRect.left >= inputRect.left - 0.5 &&
+        micRect.right <= inputRect.right + 0.5 &&
+        micRect.top >= inputRect.top - 0.5 &&
+        micRect.bottom <= inputRect.bottom + 0.5;
+      const leftOfScan = Boolean(micRect && scanRect) && micRect.right <= scanRect.left + 0.5;
+      return {
+        exists: Boolean(mic),
+        label: mic?.getAttribute("aria-label") ?? null,
+        w: micRect?.width ?? 0,
+        h: micRect?.height ?? 0,
+        imgAlt: img?.getAttribute("alt") ?? null,
+        imgW: img?.getAttribute("width") ?? null,
+        imgH: img?.getAttribute("height") ?? null,
+        imgLoaded: Boolean(img?.complete) && (img?.naturalWidth ?? 0) > 0,
+        inputPr: input ? parseFloat(getComputedStyle(input).paddingRight) || 0 : 0,
+        inside,
+        leftOfScan,
+        noHScroll: root.scrollWidth <= root.clientWidth,
+      };
+    });
+
+    const micBtn = page.locator('[data-role="mic-button"]');
+    await context.setOffline(true);
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForSelector('[data-role="app-toast"]', { timeout: ACT_MS });
+    const offlineToast = await page.locator('[data-role="app-toast"]').textContent();
+    await context.setOffline(false);
+
+    await page.evaluate(() => {
+      window.__savedSpeech = window.SpeechRecognition;
+      window.SpeechRecognition = undefined;
+      window.webkitSpeechRecognition = undefined;
+    });
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-role="app-toast"]')
+          ?.textContent?.includes("Peramban ini tidak mendukung pencarian suara."),
+      null,
+      { timeout: ACT_MS },
+    );
+    const unsupportedToast = await page.locator('[data-role="app-toast"]').textContent();
+    const afterInvalid = await page.evaluate(() => {
+      window.SpeechRecognition = window.__savedSpeech;
+      delete window.__savedSpeech;
+      return {
+        infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
+        voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.open),
+        count: window.__voiceMock.instances.length,
+      };
+    });
+
+    const v1Ok =
+      v1.exists &&
+      v1.label === "Cari dengan suara" &&
+      Math.round(v1.w) >= 44 &&
+      Math.round(v1.h) >= 44 &&
+      v1.imgAlt === "" &&
+      v1.imgW === "24" &&
+      v1.imgH === "24" &&
+      v1.imgLoaded &&
+      v1.inputPr >= 88 &&
+      v1.inside &&
+      v1.leftOfScan &&
+      v1.noHScroll;
+    const v2Ok =
+      offlineToast?.trim() === "Pencarian suara butuh internet. Gunakan ketik." &&
+      unsupportedToast?.trim() === "Peramban ini tidak mendukung pencarian suara." &&
+      !afterInvalid.infoOpen &&
+      !afterInvalid.voiceOpen &&
+      afterInvalid.count === 0;
+    return [
+      [v1Ok, JSON.stringify(v1)],
+      [v2Ok, `offline="${offlineToast?.trim()}" unsupported="${unsupportedToast?.trim()}" invalid=${JSON.stringify(afterInvalid)}`],
+    ];
+  });
+
+  await group("V3-V4", [
+    "V3 dialog info pertama (alert-info) teks persis, kontras >= 4,5 di dua tema, tombol >= 44 px, Batal tidak mengubah kotak atau simpan spkrt-voice-info",
+    "V4 Mulai bicara simpan spkrt-voice-info, tampilkan teks sementara, hasil final 'beras.' mengisi 'beras', tutup dialog, dan cari",
+  ], async () => {
+    await page.evaluate(() => localStorage.removeItem("spkrt-voice-info"));
+    const micBtn = page.locator('[data-role="mic-button"]');
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-info"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+
+    const v3 = await page.evaluate(async () => {
+      const dlg = document.querySelector('[data-role="voice-info"]');
+      const alert = dlg?.querySelector('[role="alert"]');
+      const startBtn = dlg?.querySelector('[data-role="voice-info-start"]');
+      const cancelBtn = dlg?.querySelector('[data-role="voice-info-cancel"]');
+      const html = document.documentElement;
+      const prevTheme = html.getAttribute("data-theme") ?? "corporate";
+      const ratios = {};
+      try {
+        for (const theme of ["corporate", "sunset"]) {
+          html.dataset.theme = theme;
+          await Promise.all(
+            [alert, startBtn, cancelBtn]
+              .flatMap((el) => el?.getAnimations() ?? [])
+              .map((anim) => anim.finished.catch(() => {})),
+          );
+          const aStyle = getComputedStyle(alert);
+          const sStyle = getComputedStyle(startBtn);
+          const cStyle = getComputedStyle(cancelBtn);
+          ratios[theme] = {
+            alert: window.__u.contrastRatio(aStyle.color, aStyle.backgroundColor),
+            start: window.__u.contrastRatio(sStyle.color, sStyle.backgroundColor),
+            cancel: window.__u.contrastRatio(cStyle.color, cStyle.backgroundColor),
+          };
+        }
+      } finally {
+        html.dataset.theme = prevTheme;
+      }
+      return {
+        hasAlertInfo: Boolean(alert?.classList.contains("alert") && alert?.classList.contains("alert-info")),
+        alertText: alert?.textContent?.trim() ?? "",
+        startH: startBtn?.getBoundingClientRect().height ?? 0,
+        cancelH: cancelBtn?.getBoundingClientRect().height ?? 0,
+        ratios,
+      };
+    });
+
+    await page.locator('[data-role="voice-info-cancel"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-info"]')?.open === false,
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterCancel = await page.evaluate(() => ({
+      stored: localStorage.getItem("spkrt-voice-info"),
+      instances: window.__voiceMock.instances.length,
+      query: document.querySelector('[data-role="search-input"]')?.value ?? null,
+    }));
+
+    const expectedInfoText =
+      "Butuh internet dan peramban Chrome, Edge, atau Safari. Izinkan mikrofon saat diminta. Suara dikirim ke layanan pengenal suara peramban; jangan sebut nama atau alamat responden.";
+    const v3ContrastOk = Object.values(v3.ratios).every(
+      (r) => r.alert >= 4.5 && r.start >= 4.5 && r.cancel >= 4.5,
+    );
+    const v3Ok =
+      v3.hasAlertInfo &&
+      v3.alertText === expectedInfoText &&
+      Math.round(v3.startH) >= 44 &&
+      Math.round(v3.cancelH) >= 44 &&
+      v3ContrastOk &&
+      afterCancel.stored === null &&
+      afterCancel.instances === 0 &&
+      afterCancel.query === "";
+
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-info"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    await page.locator('[data-role="voice-info-start"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="voice-info"]')?.open === false &&
+        document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+
+    const recProps = await page.evaluate(() => {
+      const rec = window.__voiceMock.instances[0];
+      return {
+        stored: localStorage.getItem("spkrt-voice-info"),
+        title: document.querySelector('[data-role="voice-dialog"] h2')?.textContent?.trim() ?? "",
+        live: document.querySelector('[data-role="voice-transcript"]')?.getAttribute("aria-live") ?? null,
+        lang: rec?.lang,
+        interim: rec?.interimResults,
+        continuous: rec?.continuous,
+        started: rec?.started,
+      };
+    });
+
+    await page.evaluate(() => window.__voiceMock.emitResult(0, "ber", false));
+    const interimSnapshot = await page.evaluate(() => ({
+      transcript: document.querySelector('[data-role="voice-transcript"]')?.textContent ?? "",
+      inputVal: document.querySelector('[data-role="search-input"]')?.value ?? null,
+    }));
+
+    await page.evaluate(() => window.__voiceMock.emitResult(0, "beras.", true));
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]').length >= 1,
+      null,
+      { timeout },
+    );
+    const finalSnapshot = await page.evaluate(() => ({
+      inputVal: document.querySelector('[data-role="search-input"]')?.value ?? null,
+      rows: document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]').length,
+    }));
+
+    const v4Ok =
+      recProps.stored === "1" &&
+      recProps.title === "Mendengarkan…" &&
+      recProps.live === "polite" &&
+      recProps.lang === "id-ID" &&
+      recProps.interim === true &&
+      recProps.continuous === false &&
+      recProps.started === true &&
+      interimSnapshot.transcript === "ber" &&
+      interimSnapshot.inputVal === "" &&
+      finalSnapshot.inputVal === "beras" &&
+      finalSnapshot.rows >= 1;
+
+    return [
+      [v3Ok, JSON.stringify({ v3, afterCancel })],
+      [v4Ok, JSON.stringify({ recProps, interimSnapshot, finalSnapshot })],
+    ];
+  });
+
+  await group("V5-V7", [
+    "V5 pemakaian kedua langsung ke voice-dialog; tutup sebelum hasil datang memanggil abort dan tidak mengubah kotak cari",
+    "V6 galat suara (not-allowed) menutup dialog rekam dan menampilkan toast tanpa mengubah kotak cari",
+    "V7 pasang ulang halaman cari membatalkan rekaman lama dan tidak menggandakan rekaman baru",
+  ], async () => {
+    const micBtn = page.locator('[data-role="mic-button"]');
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const secondOpen = await page.evaluate(() => ({
+      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
+      instances: window.__voiceMock.instances.length,
+    }));
+    await page.evaluate(() => window.__voiceMock.emitResult(1, "kopi", false));
+    await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterAbort = await page.evaluate(() => {
+      window.__voiceMock.emitResult(1, "tempe.", true);
+      return {
+        aborted: window.__voiceMock.instances[1]?.aborted ?? false,
+        query: document.querySelector('[data-role="search-input"]')?.value ?? null,
+      };
+    });
+    const v5Ok =
+      !secondOpen.infoOpen &&
+      secondOpen.instances === 2 &&
+      afterAbort.aborted &&
+      afterAbort.query === "beras";
+
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    await page.evaluate(() => window.__voiceMock.emitError(2, "not-allowed"));
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        document
+          .querySelector('[data-role="app-toast"]')
+          ?.textContent?.includes("Izin mikrofon ditolak. Aktifkan di setelan peramban."),
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterErr = await page.evaluate(() => ({
+      toast: document.querySelector('[data-role="app-toast"]')?.textContent?.trim() ?? "",
+      query: document.querySelector('[data-role="search-input"]')?.value ?? null,
+    }));
+    const v6Ok =
+      afterErr.toast === "Izin mikrofon ditolak. Aktifkan di setelan peramban." &&
+      afterErr.query === "beras";
+
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    await page.evaluate(() => {
+      window.__search.stop();
+      window.__voiceMock.emitResult(3, "gula.", true);
+    });
+    await page.waitForTimeout(RELEASE_MS);
+    await page.evaluate(() => {
+      window.__k = { scans: 0, picks: [] };
+      window.__search.start({
+        onScan: () => {
+          window.__k.scans += 1;
+        },
+      });
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll('[data-role="hierarchy-row"]').length === 12 &&
+        window.__search.dbClient?.isReady() === true,
+      null,
+      { timeout },
+    );
+    const beforeRemountMic = await page.evaluate(() => window.__voiceMock.instances.length);
+    await page.locator('[data-role="mic-button"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterRemountMic = await page.evaluate(() => window.__voiceMock.instances.length);
+    await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "tempe.", true), afterRemountMic - 1);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        document.querySelector('[data-role="search-input"]')?.value === "tempe" &&
+        document.querySelectorAll('[data-role="hasil-kualitas"]').length >= 1,
+      null,
+      { timeout },
+    );
+    await page.locator('[data-role="scan-button"]').click({ force: true, timeout: ACT_MS });
+    const v7 = await page.evaluate(() => ({
+      oldAborted: window.__voiceMock.instances[3]?.aborted ?? false,
+      added: window.__voiceMock.instances.length - 4,
+      scans: window.__k.scans,
+      query: document.querySelector('[data-role="search-input"]')?.value ?? null,
+    }));
+    const v7Ok =
+      v7.oldAborted &&
+      beforeRemountMic === 4 &&
+      afterRemountMic === 5 &&
+      v7.added === 1 &&
+      v7.scans === 1 &&
+      v7.query === "tempe";
+
+    return [
+      [v5Ok, JSON.stringify({ secondOpen, afterAbort })],
+      [v6Ok, JSON.stringify(afterErr)],
+      [v7Ok, JSON.stringify({ beforeRemountMic, afterRemountMic, v7 })],
+    ];
+  });
+
   // ---------- K2: hanya onScan (T-017, T-026, D-033 butir 3f, D-042) ----------
   // Sesi baru yang memakai ulang DB di OPFS (tanpa resetStorage). onScan dihitung di window.__k.
   log.push("--- sesi P3 ---");
@@ -1175,6 +1593,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     window.__search.start({ onScan: () => {}, onPick: () => {} });
     const counts = {
       scanButtons: document.querySelectorAll('[data-role="scan-button"]').length,
+      micButtons: document.querySelectorAll('[data-role="mic-button"]').length,
       scanHints: document.querySelectorAll('[data-role="scan-hint"]').length,
     };
     window.__search.stop();
@@ -1227,6 +1646,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const input = document.querySelector('[data-role="search-input"]');
       return {
         scanButtons: document.querySelectorAll('[data-role="scan-button"]').length,
+        micButtons: document.querySelectorAll('[data-role="mic-button"]').length,
         scanHints: document.querySelectorAll('[data-role="scan-hint"]').length,
         inputPr: parseFloat(getComputedStyle(input).paddingRight) || 0,
         noHScroll: document.documentElement.scrollWidth <= window.innerWidth,
@@ -1253,8 +1673,10 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [
       [
         bothCounts.scanButtons === 0 &&
+          bothCounts.micButtons === 0 &&
           bothCounts.scanHints === 0 &&
           before.scanButtons === 0 &&
+          before.micButtons === 0 &&
           before.scanHints === 0 &&
           before.inputPr < 44 &&
           before.noHScroll &&
