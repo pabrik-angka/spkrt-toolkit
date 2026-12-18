@@ -9,7 +9,7 @@
 // - Tanpa skipWaiting otomatis agar tab terbuka tidak mencampur modul lama dan baru.
 // Naikkan SHELL_VERSION hanya bila daftar precache atau kontrak ekspor antar-modul berubah.
 
-const SHELL_VERSION = "v9";
+const SHELL_VERSION = "v10";
 const SHELL_PREFIX = "spkrt-shell-";
 const SHELL_CACHE = SHELL_PREFIX + SHELL_VERSION;
 

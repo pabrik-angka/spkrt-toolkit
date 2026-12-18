@@ -408,6 +408,52 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
+  // T-032, D-050: teks tiap item menu drawer berada di tengah vertikal item (|pusatY(item) - pusatY(span teks)| <= 1 px)
+  // tanpa menyusutkan tinggi item (>= 44 px). Drawer dibuka lalu ditutup lagi agar keadaan awal cek berikutnya tetap sama.
+  await check("menuTengah", "teks item menu drawer rata tengah vertikal (selisih pusat <= 1 px, tinggi >= 44 px)", async () => {
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === true &&
+        document.querySelector('[data-role="nav-s"]')?.checkVisibility?.() === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const measured = await page.evaluate(() => {
+      const out = {};
+      for (const [key, hook] of [
+        ["cari", "nav-cari"],
+        ["lembar", "nav-lembar"],
+        ["lk", "nav-lk"],
+        ["s", "nav-s"],
+      ]) {
+        const item = document.querySelector(`[data-role="${hook}"]`);
+        const label = item?.querySelector("span");
+        if (!item || !label) {
+          out[key] = null;
+          continue;
+        }
+        const itemRect = item.getBoundingClientRect();
+        const labelRect = label.getBoundingClientRect();
+        out[key] = {
+          gap: Math.abs(itemRect.top + itemRect.height / 2 - (labelRect.top + labelRect.height / 2)),
+          height: itemRect.height,
+        };
+      }
+      return out;
+    });
+    await page.keyboard.press("Escape");
+    const closed = !(await page.locator(role("app-drawer")).isChecked());
+    const entries = Object.entries(measured);
+    const centered = entries.every(([, m]) => m !== null && m.gap <= 1);
+    const tallEnough = entries.every(([, m]) => m !== null && Math.round(m.height) >= 44);
+    const detail = entries
+      .map(([key, m]) => `${key}=${m === null ? "tidak ada" : `${m.gap.toFixed(2)}px (tinggi ${m.height.toFixed(1)})`}`)
+      .join(" ");
+    return [centered && tallEnough && closed, `selisih pusat: ${detail} drawerTertutup=${closed}`];
+  });
+
   await check("A3", "12 hierarchy-row dan cari beras menemukan hasil", async () => {
     await waitRows("hierarchy-row", 12, timeout);
     const rows = await count("hierarchy-row");
