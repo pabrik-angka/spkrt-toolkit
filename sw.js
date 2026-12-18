@@ -1,11 +1,15 @@
-// Service worker SPKRT Toolkit (T-010, D-026). Skrip klasik, tanpa import.
+// Service worker SPKRT Toolkit (T-010, D-026; diperbarui T-029, D-045). Skrip klasik, tanpa import.
 // - Precache shell lokal + 5 URL CDN ter-pin (semua atau tidak sama sekali).
-// - Shell lokal: cache dulu, lalu revalidasi di latar belakang. CDN: cache dulu tanpa revalidasi.
+// - Shell lokal dan CDN: cache dulu TANPA revalidasi latar belakang. Shell hanya diganti lewat pesan
+//   "refresh-shell" (tombol Update aplikasi) atau saat sw.js berubah (worker baru).
+// - Pesan dari halaman: "refresh-shell" (unduh semua berkas lokal dulu, baru tulis; balasan {ok} lewat port
+//   pertama) dan "skip-waiting" (satu-satunya jalan memanggil skipWaiting).
 // - ./data/** tidak dicegat (D-018 butir 8); cache spkrt-data-v1 milik js/sync.js tidak disentuh.
-// - Tanpa skipWaiting agar tab terbuka tidak mencampur modul lama dan baru.
+// - Permintaan lintas-origin non-CDN (mis. api.github.com untuk cek versi) diteruskan apa adanya.
+// - Tanpa skipWaiting otomatis agar tab terbuka tidak mencampur modul lama dan baru.
 // Naikkan SHELL_VERSION hanya bila daftar precache atau kontrak ekspor antar-modul berubah.
 
-const SHELL_VERSION = "v8";
+const SHELL_VERSION = "v9";
 const SHELL_PREFIX = "spkrt-shell-";
 const SHELL_CACHE = SHELL_PREFIX + SHELL_VERSION;
 
@@ -17,6 +21,7 @@ const LOCAL_ASSETS = [
   "./js/app.js",
   "./js/theme.js",
   "./js/toast.js",
+  "./js/app-update.js",
   "./js/db.js",
   "./js/db-worker.js",
   "./js/db-queries.js",
@@ -79,19 +84,40 @@ async function store(cache, key, response) {
   }
 }
 
-// no-cache: selalu tanya server, agar cache HTTP tidak menahan shell lama.
-async function revalidate(cache, url) {
-  const response = await fetch(url, { cache: "no-cache" });
-  if (response.ok && response.type === "basic") await store(cache, url, response);
+// Unduh SEMUA berkas lokal dulu (cache HTTP dilewati), baru tulis ke cache. Satu kegagalan unduh tidak
+// mengubah satu berkas pun; kegagalan menyimpan di tengah jalan (mis. kuota) mengembalikan berkas yang
+// sudah tertulis, sehingga shell lama tetap utuh (Review Focus T-029).
+async function refreshShell() {
+  const cache = await caches.open(SHELL_CACHE);
+  const fresh = await Promise.all(
+    LOCAL_ASSETS.map(async (path) => {
+      const url = scopeUrl(path);
+      const response = await fetch(url, { cache: "reload" });
+      if (!response.ok || response.type !== "basic") throw new Error(`refresh-shell: ${url} ${response.status}`);
+      return [url, response];
+    }),
+  );
+  const previous = new Map();
+  for (const [url] of fresh) previous.set(url, await cache.match(url, { ignoreVary: true }));
+  const written = [];
+  try {
+    for (const [url, response] of fresh) {
+      await cache.put(url, response);
+      written.push(url);
+    }
+  } catch (error) {
+    for (const url of written) {
+      const old = previous.get(url);
+      if (old) await cache.put(url, old).catch(() => {});
+    }
+    throw error;
+  }
 }
 
 async function fromShell(event, key) {
   const cache = await caches.open(SHELL_CACHE);
   const cached = await cache.match(key, { ignoreVary: true });
-  if (cached) {
-    event.waitUntil(revalidate(cache, key).catch(() => {}));
-    return cached;
-  }
+  if (cached) return cached;
   const response = await fetch(event.request);
   if (response.ok && response.type === "basic") await store(cache, key, response.clone());
   return response;
@@ -112,6 +138,27 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(removeOldShells());
+});
+
+// Pesan dari halaman (D-045). Hanya klien same-origin yang bisa mengirim ke worker ini.
+self.addEventListener("message", (event) => {
+  const type = event.data?.type;
+  if (type === "skip-waiting") {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
+  if (type === "refresh-shell") {
+    const port = event.ports?.[0];
+    event.waitUntil(
+      refreshShell()
+        .then(() => true)
+        .catch((error) => {
+          console.warn("sw: refresh-shell gagal", error);
+          return false;
+        })
+        .then((ok) => port?.postMessage({ ok })),
+    );
+  }
 });
 
 self.addEventListener("fetch", (event) => {

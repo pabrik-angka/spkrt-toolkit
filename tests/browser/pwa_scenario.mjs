@@ -15,6 +15,7 @@ const ACT_MS = 5000;
 const RELEASE_MS = 500;
 const DATA_CACHE = "spkrt-data-v1";
 const SHELL_PREFIX = "spkrt-shell-";
+const GITHUB_API = "https://api.github.com/";
 const SQLITE_DIR = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/";
 
 const LOCAL_ASSETS = [
@@ -24,6 +25,7 @@ const LOCAL_ASSETS = [
   "js/app.js",
   "js/theme.js",
   "js/toast.js",
+  "js/app-update.js",
   "js/db.js",
   "js/db-worker.js",
   "js/db-queries.js",
@@ -86,7 +88,28 @@ export async function run({ page, context, baseUrl, timeout }) {
   let offline = false;
   // Hanya tiga sinyal yang diizinkan (D-028 butir 4): ERR_ABORTED pada .sqlite, dan dua sinyal
   // hierarchy.json saat offline. Tidak ada izin ikon: seluruh ikon PNG/ICO harus termuat tanpa galat.
-  const ignored = { aborted: 0, offline: 0 };
+  const ignored = { aborted: 0, offline: 0, releaseConsole: 0, releaseHttp: 0 };
+  // Tiruan api.github.com (T-029, D-045). Awalnya 404 (repo tanpa release): satu-satunya sinyal tambahan
+  // yang diizinkan adalah 404 pada URL api.github.com selama status tiruan 404 (console + HTTP).
+  const releaseState = { status: 404, tag: null, calls: 0 };
+  await context.route(`${GITHUB_API}**`, (route) => {
+    releaseState.calls++;
+    const headers = { "access-control-allow-origin": "*" };
+    if (releaseState.status === 200) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers,
+        body: JSON.stringify({ tag_name: releaseState.tag }),
+      });
+    }
+    return route.fulfill({
+      status: releaseState.status,
+      contentType: "application/json",
+      headers,
+      body: JSON.stringify({ message: "Not Found" }),
+    });
+  });
   const unexpected = [];
   const dbUrl = `${baseUrl}${DB_PATH}`;
   const hierarchyUrl = `${baseUrl}${HIERARCHY_PATH}`;
@@ -109,6 +132,10 @@ export async function run({ page, context, baseUrl, timeout }) {
     if (msg.type() !== "error") return;
     const url = msg.location()?.url ?? "";
     if (isRootFavicon(url)) return;
+    if (url.startsWith(GITHUB_API) && releaseState.status === 404 && /404/.test(msg.text())) {
+      ignored.releaseConsole++;
+      return;
+    }
     if (offline && url === hierarchyUrl && /Failed to load resource.*ERR_INTERNET_DISCONNECTED/.test(msg.text())) {
       ignored.offline++;
       return;
@@ -119,6 +146,10 @@ export async function run({ page, context, baseUrl, timeout }) {
   page.on("response", (res) => {
     if (res.status() < 400) return;
     if (isRootFavicon(res.url())) return;
+    if (res.url().startsWith(GITHUB_API) && res.status() === 404 && releaseState.status === 404) {
+      ignored.releaseHttp++;
+      return;
+    }
     unexpected.push(`http: ${res.status()} ${res.url()}`);
   });
 
@@ -240,7 +271,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const panelCari = await page.locator(role("panel-cari")).isVisible();
     const panelLk = await page.locator(role("panel-lk")).isVisible();
     const panelS = await page.locator(role("panel-s")).isVisible();
-    const footerText = await text("drawer-footer");
+    const footerText = await text("app-version");
     await page.locator(role("menu-button")).click({ timeout: ACT_MS });
     await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
     const menuHeights = {};
@@ -466,17 +497,19 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await check("A8", "link ikon kepala menunjuk favicon.ico dan apple-touch-icon yang bisa diambil", async () => {
-    const r = await page.evaluate(async () => {
-      const hrefOf = (rel) => document.querySelector(`link[rel="${rel}"]`)?.href ?? null;
-      const icon = hrefOf("icon");
-      const apple = hrefOf("apple-touch-icon");
-      const sizeOf = async (url) => {
-        if (!url) return { ok: false, bytes: 0 };
-        const res = await fetch(url);
-        return { ok: res.ok, bytes: (await res.arrayBuffer()).byteLength };
-      };
-      return { icon, apple, iconFetch: await sizeOf(icon), appleFetch: await sizeOf(apple) };
-    });
+    const hrefs = await page.evaluate(() => ({
+      icon: document.querySelector('link[rel="icon"]')?.href ?? null,
+      apple: document.querySelector('link[rel="apple-touch-icon"]')?.href ?? null,
+    }));
+    // Diambil lewat page.request, bukan fetch halaman: sejak context.route tiruan api.github.com dipasang di
+    // awal (T-029), fetch halaman ke favicon.ico (yang juga diminta Chromium sendiri) gagal "Failed to fetch";
+    // page.request tidak lewat intersepsi route dan tetap membuktikan berkas bisa diambil dari server.
+    const sizeOf = async (url) => {
+      if (!url) return { ok: false, bytes: 0 };
+      const res = await page.request.get(url);
+      return { ok: res.ok(), bytes: (await res.body()).byteLength };
+    };
+    const r = { ...hrefs, iconFetch: await sizeOf(hrefs.icon), appleFetch: await sizeOf(hrefs.apple) };
     return [
       !!r.icon &&
         !!r.apple &&
@@ -488,6 +521,135 @@ export async function run({ page, context, baseUrl, timeout }) {
         r.appleFetch.bytes > 0,
       JSON.stringify(r),
     ];
+  });
+
+  // ---------- Versi dan update aplikasi (T-029, D-045): api.github.com ditiru lewat context.route ----------
+  const versionUi = () =>
+    page.evaluate(() => ({
+      labelHidden: document.querySelector('[data-role="update-label"]')?.hidden === true,
+      buttonHidden: document.querySelector('[data-role="app-update-button"]')?.hidden === true,
+      labelText: document.querySelector('[data-role="update-label"]')?.textContent?.trim() ?? null,
+      version: document.querySelector('[data-role="app-version"]')?.textContent?.trim() ?? null,
+      installed: localStorage.getItem("spkrt-app-version"),
+    }));
+  const reloadClean = async () => {
+    await settleIcons();
+    await page.reload({ waitUntil: "load", timeout }).catch(() => {});
+    await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
+  };
+  // Rasio kontras dihitung dari piksel kanvas agar warna oklch/color-mix DaisyUI ikut terbaca.
+  const measureContrast = () =>
+    page.evaluate(() => {
+      const rgb = (css) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        return [d[0], d[1], d[2]];
+      };
+      const lum = ([r, g, b]) => {
+        const f = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const ratio = (a, b) => {
+        const [hi, lo] = [lum(a), lum(b)].sort((p, q) => q - p);
+        return (hi + 0.05) / (lo + 0.05);
+      };
+      const label = document.querySelector('[data-role="update-label"]');
+      const button = document.querySelector('[data-role="app-update-button"]');
+      const aside = document.querySelector("aside");
+      const labelStyle = getComputedStyle(label);
+      const buttonStyle = getComputedStyle(button);
+      return {
+        label: ratio(rgb(labelStyle.color), rgb(getComputedStyle(aside).backgroundColor)),
+        button: ratio(rgb(buttonStyle.color), rgb(buttonStyle.backgroundColor)),
+      };
+    });
+
+  await check("A9", "repo tanpa release (404): label, tombol, dan nomor versi tersembunyi; 404 teramati tanpa galat lain", async () => {
+    const ui = await versionUi();
+    return [
+      releaseState.calls >= 1 &&
+        ignored.releaseHttp >= 1 &&
+        ui.labelHidden &&
+        ui.buttonHidden &&
+        ui.version === "SPKRT Toolkit" &&
+        ui.installed === null,
+      `calls=${releaseState.calls} http404=${ignored.releaseHttp} console404=${ignored.releaseConsole} ui=${JSON.stringify(ui)}`,
+    ];
+  });
+
+  await check("A10", "release v1: cek pertama menyimpan v1 sebagai terpasang, label dan tombol tetap tersembunyi", async () => {
+    releaseState.status = 200;
+    releaseState.tag = "v1";
+    await page.evaluate(() => {
+      localStorage.removeItem("spkrt-release-check");
+      localStorage.removeItem("spkrt-app-version");
+    });
+    await reloadClean();
+    await waitText("app-version", "SPKRT Toolkit v1", timeout);
+    const ui = await versionUi();
+    return [ui.labelHidden && ui.buttonHidden && ui.installed === "v1", JSON.stringify(ui)];
+  });
+
+  await check("A11", "release v2: label 'Versi v2 tersedia' dan tombol 'Update aplikasi' muncul (44 px, kontras >= 4,5:1 di dua tema)", async () => {
+    releaseState.tag = "v2";
+    const callsBefore = releaseState.calls;
+    await page.evaluate(() => {
+      localStorage.setItem("spkrt-release-check", JSON.stringify({ tag: "v1", at: 0 }));
+      window.dispatchEvent(new Event("online"));
+    });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="update-label"]')?.hidden === false,
+      null,
+      { timeout },
+    );
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("app-update-button")).waitFor({ state: "visible", timeout: ACT_MS });
+    const ui = await versionUi();
+    const buttonInfo = await page.locator(role("app-update-button")).evaluate((el) => ({
+      text: el.textContent.trim(),
+      hasSvg: Boolean(el.querySelector("svg")),
+      height: el.getBoundingClientRect().height,
+    }));
+    const original = await page.evaluate(() => document.documentElement.dataset.theme);
+    const ratios = {};
+    for (const theme of ["corporate", "sunset"]) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.theme = value;
+      }, theme);
+      ratios[theme] = await measureContrast();
+    }
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value;
+    }, original);
+    await page.keyboard.press("Escape");
+    const contrastOk = Object.values(ratios).every((r) => r.label >= 4.5 && r.button >= 4.5);
+    return [
+      releaseState.calls === callsBefore + 1 &&
+        ui.labelText === "Versi v2 tersedia" &&
+        ui.version === "SPKRT Toolkit v1" &&
+        buttonInfo.text === "Update aplikasi" &&
+        buttonInfo.hasSvg &&
+        Math.round(buttonInfo.height) >= 44 &&
+        contrastOk,
+      `ui=${JSON.stringify(ui)} button=${JSON.stringify(buttonInfo)} kontras=${JSON.stringify(ratios)} fetch=${releaseState.calls - callsBefore}`,
+    ];
+  });
+
+  await check("A12", "tombol update: memuat ulang, versi v2 tersimpan, label dan tombol hilang", async () => {
+    await settleIcons();
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("app-update-button")).waitFor({ state: "visible", timeout: ACT_MS });
+    const loaded = page.waitForEvent("load", { timeout });
+    await page.locator(role("app-update-button")).click({ timeout: ACT_MS });
+    await loaded;
+    await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
+    await waitText("app-version", "SPKRT Toolkit v2", timeout);
+    const ui = await versionUi();
+    return [ui.labelHidden && ui.buttonHidden && ui.installed === "v2", JSON.stringify(ui)];
   });
 
   // ---------- Fase B: ?sw=1 ----------
@@ -528,7 +690,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       [SHELL_PREFIX, [...LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
     );
 
-  await check("B2", "satu cache shell berisi 29 berkas lokal dan 5 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi 30 berkas lokal dan 5 URL CDN", async () => {
     const r = await inspectShell();
     return [r.shells.length === 1 && r.missing.length === 0, `shells=${r.shells} missing=${r.missing}`];
   });
@@ -572,8 +734,10 @@ export async function run({ page, context, baseUrl, timeout }) {
   // ---------- Fase C: reload offline ----------
   // context.setOffline(true) hanya memutus request halaman; request yang dikirim service worker tetap
   // lolos ke jaringan, sehingga SW yang meneruskan ke jaringan juga akan lulus reload offline. Karena itu
-  // request milik SW digagalkan lewat route dan dihitung (C1): reload hanya bisa lulus bila SW melayani
-  // dari cache. Request lain diteruskan (fallback) ke setOffline.
+  // request milik SW digagalkan lewat route dan dihitung: reload hanya bisa lulus bila SW melayani dari
+  // cache. Request lain diteruskan (fallback) ke setOffline. Sejak D-045 SW tidak lagi merevalidasi shell di
+  // latar belakang, jadi melayani dari cache tidak menyentuh jaringan sama sekali: penghitung itu tidak lagi
+  // naik sendiri di C1 dan dibuktikan efektif oleh C8, yang sengaja memancing request SW.
   let swBlocked = 0;
   const blockServiceWorkerNetwork = (route) => {
     if (route.request().serviceWorker()) {
@@ -591,12 +755,13 @@ export async function run({ page, context, baseUrl, timeout }) {
   await context.setOffline(true);
   await page.reload({ waitUntil: "load", timeout }).catch(() => {});
 
-  await check("C1", "reload offline dilayani service worker (request SW ke jaringan digagalkan)", async () => {
+  await check("C1", "reload offline dilayani service worker (halaman termuat dari cache tanpa jaringan)", async () => {
     const controlled = await page.evaluate(() => navigator.serviceWorker.controller !== null);
     const online = await page.evaluate(() => navigator.onLine);
+    const titleVisible = await page.locator(role("app-title")).isVisible();
     return [
-      controlled && !online && swBlocked > 0,
-      `controlled=${controlled} onLine=${online} request SW yang digagalkan=${swBlocked}`,
+      controlled && !online && titleVisible,
+      `controlled=${controlled} onLine=${online} judul=${titleVisible} request SW yang digagalkan=${swBlocked}`,
     ];
   });
 
@@ -675,6 +840,31 @@ export async function run({ page, context, baseUrl, timeout }) {
       return out;
     }, urls);
     return [r.length === 4 && r.every((x) => x.ok && x.bytes > 0), JSON.stringify(r)];
+  });
+
+  // C8 (T-029, D-045; Review Focus plan): update aplikasi yang jaringannya putus di tengah jalan harus
+  // meninggalkan shell lama utuh. Karena SW tidak lagi menyentuh jaringan saat melayani dari cache, ini
+  // juga satu-satunya bukti bahwa pemblokiran request SW efektif (swBlocked naik), sehingga C1-C7 tidak
+  // lulus hampa. Harus sebelum context.unroute dan tanpa reload agar penanda halaman untuk D1 tetap ada.
+  await check("C8", "refresh-shell saat jaringan SW putus membalas ok false dan shell lama tetap utuh", async () => {
+    const before = swBlocked;
+    const reply = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return await new Promise((resolve) => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(() => resolve({ timeout: true }), 8000);
+        channel.port1.onmessage = (event) => {
+          clearTimeout(timer);
+          resolve(event.data);
+        };
+        registration.active.postMessage({ type: "refresh-shell" }, [channel.port2]);
+      });
+    });
+    const r = await inspectShell();
+    return [
+      reply?.ok === false && swBlocked > before && r.shells.length === 1 && r.missing.length === 0,
+      `balasan=${JSON.stringify(reply)} request SW yang digagalkan=${swBlocked - before} shells=${r.shells} missing=${r.missing}`,
+    ];
   });
 
   // ---------- Fase D: online lagi ----------

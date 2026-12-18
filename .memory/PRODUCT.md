@@ -24,7 +24,7 @@ Pencarian kode komoditas yang terhubung langsung ke letak halaman kuesioner VPKR
 
 ## Operating Context
 
-Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Database master (SQLite, 5,14 MB) diunduh dari GitHub Pages lalu disimpan lokal; pencarian tidak boleh menunggu pengecekan versi (D-018). Scan Dokumen membutuhkan internet; Cari Kode tetap offline. Bahasa antarmuka: Indonesia.
+Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Database master (SQLite, 5,14 MB) diunduh dari GitHub Pages lalu disimpan lokal; pencarian tidak boleh menunggu pengecekan versi (D-018). Scan Dokumen membutuhkan internet; Cari Kode tetap offline. Versi aplikasi terpasang dibandingkan dengan rilis terbaru di GitHub (dicek paling sering sekali per jam saat online, gagal secara diam); aplikasi hanya diperbarui lewat tombol "Update aplikasi" yang membutuhkan internet, dan shell tidak lagi diperbarui sendiri di latar belakang (D-045). Bahasa antarmuka: Indonesia.
 
 ## Capabilities and Constraints
 
@@ -35,6 +35,7 @@ Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Databa
 - Scan Dokumen: hanya hasil crop area tabel yang dikirim ke Google; identitas wilayah dan responden tidak boleh ikut. Kode tidak pernah dikarang AI, dan terisi otomatis hanya bila tepat satu calon cocok persis (D-032, D-033).
 - Ikon kamera berada di dalam kotak cari pada layar Cari Kode utama dan membuka Scan Dokumen bila pengait `onScan` diberikan (penyambungan di T-018); tanpa `onScan`, menyentuhnya hanya memunculkan "Scan Kamera segera hadir" sesaat tanpa mengubah daftar atau kueri; sedangkan pada mode pemilihan kode manual (`onPick` dari `"Pilih manual"` Scan Dokumen), ikon kamera dihilangkan agar antarmuka pencarian tetap bersih (D-022, D-033 butir 3f, D-042).
 - Sudah diputuskan: hierarki berupa daftar polos tanpa kartu dan tema `corporate` (terang) / `sunset` (gelap) dengan pengalih di header; tanpa ilustrasi hero (D-020, D-041).
+- Versi dan update aplikasi (D-045): kaki drawer menampilkan "SPKRT Toolkit {versi}"; bila rilis terbaru di GitHub berbeda dari versi terpasang, muncul label "Versi {latest} tersedia" dan tombol "Update aplikasi". Batasan yang diterima: update mengambil isi situs saat itu, jadi bisa memuat push yang belum dirilis, dan nomor versi hanyalah label rilis, bukan jaminan isi identik (butir 4); push tanpa Release tidak sampai ke HP yang sudah terpasang kecuali `SHELL_VERSION` naik (butir 5). Update yang terputus di tengah jalan harus meninggalkan shell lama utuh.
 
 ## Brand Commitments
 

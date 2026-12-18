@@ -4,6 +4,7 @@ import { createDbClient } from "./db.js";
 import { createSyncManager } from "./sync.js";
 import { initThemeController } from "./theme.js";
 import { showToast, toastSpec } from "./toast.js";
+import { applyUpdate, checkVersion, markInstalled } from "./app-update.js";
 import { mountSearchPage } from "../pages/search/search.js";
 import { mountScanPage } from "../pages/scan/scan.js";
 import { createStore } from "../pages/scan/store.js";
@@ -152,6 +153,54 @@ updateButton.addEventListener("click", async () => {
     updateButton.disabled = false;
     updateButton.removeAttribute("aria-busy");
     if (updateIcon) updateButton.replaceChildren(updateIcon);
+  }
+});
+
+// --- Versi dan update aplikasi (T-029, D-045). Cek rilis gagal = diam; label dan tombol tersembunyi. ---
+const updateLabel = byRole("update-label");
+const appUpdateButton = byRole("app-update-button");
+const appVersion = byRole("app-version");
+let latestTag = null;
+
+async function refreshVersion() {
+  const result = await checkVersion({ storage });
+  latestTag = result.latest;
+  // textContent saja: tag berasal dari jaringan.
+  appVersion.textContent = result.installed ? `SPKRT Toolkit ${result.installed}` : "SPKRT Toolkit";
+  updateLabel.textContent = result.available ? `Versi ${result.latest} tersedia` : "";
+  updateLabel.hidden = !result.available;
+  appUpdateButton.hidden = !result.available;
+}
+
+if (navigator.onLine !== false) refreshVersion();
+window.addEventListener("online", refreshVersion);
+
+appUpdateButton.addEventListener("click", async () => {
+  if (navigator.onLine === false) {
+    showToast(document, { text: "Butuh internet untuk update aplikasi.", variant: "alert-warning" });
+    return;
+  }
+  const original = [...appUpdateButton.childNodes];
+  const spinner = document.createElement("span");
+  spinner.className = "loading loading-spinner loading-sm";
+  spinner.setAttribute("aria-hidden", "true");
+  appUpdateButton.disabled = true;
+  appUpdateButton.setAttribute("aria-busy", "true");
+  appUpdateButton.replaceChildren(spinner);
+  const tag = latestTag;
+  const ok = await applyUpdate({
+    container: navigator.serviceWorker,
+    // Versi ditandai sebelum reload agar label tidak muncul lagi di halaman baru.
+    reload: () => {
+      if (tag) markInstalled(storage, tag);
+      location.reload();
+    },
+  });
+  if (!ok) {
+    appUpdateButton.replaceChildren(...original);
+    appUpdateButton.disabled = false;
+    appUpdateButton.removeAttribute("aria-busy");
+    showToast(document, { text: "Update gagal. Coba lagi.", variant: "alert-error" });
   }
 });
 

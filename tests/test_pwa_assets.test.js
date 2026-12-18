@@ -106,6 +106,7 @@ function loadServiceWorker({ scope = SCOPE, fetchImpl = versioned("v1") } = {}) 
   const handlers = new Map();
   const calls = [];
   let claimed = 0;
+  let skipped = 0;
   let currentFetch = fetchImpl;
   const fetchFake = (req, init) => {
     calls.push({ url: urlOf(req), mode: typeof req === "string" ? undefined : req.mode, init });
@@ -119,6 +120,10 @@ function loadServiceWorker({ scope = SCOPE, fetchImpl = versioned("v1") } = {}) 
       claim: async () => {
         claimed++;
       },
+    },
+    // T-029 (D-045): skipWaiting hanya boleh dipanggil lewat pesan "skip-waiting", tidak otomatis.
+    skipWaiting: async () => {
+      skipped++;
     },
   };
   vm.runInNewContext(source, {
@@ -144,11 +149,23 @@ function loadServiceWorker({ scope = SCOPE, fetchImpl = versioned("v1") } = {}) 
     cachesFake,
     calls,
     claimed: () => claimed,
+    skipped: () => skipped,
     setFetch: (impl) => {
       currentFetch = impl;
     },
     install: () => lifecycle("install"),
     activate: () => lifecycle("activate"),
+    // Pesan dari halaman; balasan lewat port pertama (seperti MessageChannel asli).
+    async dispatchMessage(data, { withPort = true } = {}) {
+      const replies = [];
+      const waits = [];
+      const ports = withPort
+        ? [{ postMessage: (message) => replies.push(JSON.parse(JSON.stringify(message))) }]
+        : [];
+      handlers.get("message")({ data, ports, waitUntil: (p) => waits.push(p) });
+      await Promise.all(waits);
+      return { replies, waits };
+    },
     async dispatchFetch(req) {
       const request = typeof req === "string" ? { url: req, method: "GET", mode: "cors" } : req;
       const waits = [];
@@ -279,6 +296,7 @@ test("3 precache mencakup closure impor shell dan ikon yang dirujuk new URL", as
   }
   for (const guard of [
     "js/db-worker.js",
+    "js/app-update.js",
     "pages/search/controller.js",
     "pages/search/highlight.js",
     "assets/icons/camera.png",
@@ -339,6 +357,8 @@ test("7 sw tidak mencegat data, bukan-GET, sw.js, dan lintas-origin asing", asyn
     `${SCOPE}sw.js`,
     "https://example.com/x.js",
     "https://cdn.jsdelivr.net/npm/lain@1/x.js",
+    // T-029: cek versi rilis harus langsung ke jaringan, tanpa dicegat atau di-cache.
+    "https://api.github.com/repos/pabrik-angka/spkrt-toolkit/releases/latest",
   ];
   for (const request of requests) {
     const { intercepted } = await sw.dispatchFetch(request);
@@ -352,35 +372,36 @@ test("13 sw tidak mencegat Gemini", async () => {
   assert.equal((await gemini.dispatchFetch("https://generativelanguage.googleapis.com/")).intercepted, false);
 });
 
-test("8 shell lokal: cache dulu, revalidasi di latar belakang memperbarui cache", async () => {
+test("8 shell lokal: disajikan dari cache tanpa fetch revalidasi (D-045 butir 3)", async () => {
   const sw = loadServiceWorker();
   await sw.install();
   sw.setFetch(versioned("v2"));
   const css = `${SCOPE}css/app.css`;
+  const before = sw.calls.length;
   const first = await sw.dispatchFetch(css);
   assert.equal(first.intercepted, true);
   assert.equal(await first.response.text(), `v1 ${css}`);
   await Promise.all(first.waits);
-  assert.equal(await cachedText(sw, css), `v2 ${css}`);
-  // Revalidasi harus melewati cache HTTP; tanpa itu GitHub Pages bisa menahan shell lama.
-  const revalidation = sw.calls.filter((c) => c.url === css).at(-1);
-  assert.equal(revalidation.init?.cache, "no-cache");
+  assert.equal(first.waits.length, 0, "tidak boleh ada pekerjaan latar belakang (revalidasi)");
+  assert.equal(sw.calls.length, before, "berkas ter-cache disajikan tanpa fetch ke jaringan");
+  assert.equal(await cachedText(sw, css), `v1 ${css}`, "cache tidak boleh berubah oleh permintaan biasa");
+  // Navigasi juga: index.html tetap versi lama sampai tombol update atau sw.js berubah.
+  const nav = await sw.dispatchFetch({ url: `${SCOPE}?x=1`, method: "GET", mode: "navigate" });
+  assert.equal(await nav.response.text(), `v1 ${SCOPE}index.html`);
+  assert.equal(sw.calls.length, before);
 
+  // Jalur miss (berkas belum ada di cache) tetap mengambil dari jaringan dan menyimpannya.
   const baru = `${SCOPE}js/baru.js`;
   const miss = await sw.dispatchFetch(baru);
   assert.equal(await miss.response.text(), `v2 ${baru}`);
   assert.equal(await cachedText(sw, baru), `v2 ${baru}`);
 
-  // Hanya respons ok dan basic yang boleh disimpan, baik lewat revalidasi maupun jalur miss.
+  // Hanya respons ok dan basic yang boleh disimpan lewat jalur miss.
   for (const [label, make] of [
     ["non-ok", () => typed("basic", "galat", { status: 500 })],
     ["non-basic", () => typed("cors", "lintas")],
   ]) {
     sw.setFetch(async () => make());
-    const revalidated = await sw.dispatchFetch(css);
-    assert.equal(await revalidated.response.text(), `v2 ${css}`, label);
-    await Promise.all(revalidated.waits);
-    assert.equal(await cachedText(sw, css), `v2 ${css}`, `revalidasi ${label} menimpa cache`);
     const tidakAda = `${SCOPE}js/${label}.js`;
     const missed = await sw.dispatchFetch(tidakAda);
     await Promise.all(missed.waits);
@@ -458,4 +479,101 @@ test("12 ikon PNG dan ICO sah: dimensi, tanda tangan, dan kepala", () => {
   const ico = readBinary("assets/icons/favicon.ico");
   assert.deepEqual([...ico.subarray(0, 4)], [0x00, 0x00, 0x01, 0x00], "kepala ICO salah");
   assert.ok(ico.readUInt16LE(4) >= 1, "ICO tanpa gambar");
+});
+
+// ---------- T-029 (D-045): update aplikasi lewat pesan ----------
+
+async function shellState(sw) {
+  const cache = await sw.cachesFake.open(await shellCacheName(sw));
+  const urls = (await cache.keys()).map((key) => key.url);
+  const local = urls.filter((url) => url.startsWith(SCOPE));
+  const texts = new Map();
+  for (const url of urls) texts.set(url, await cachedText(sw, url));
+  return { cache, urls, local, texts };
+}
+
+test("14 refresh-shell sukses mengganti semua berkas lokal dengan cache reload dan membalas ok true", async () => {
+  const sw = loadServiceWorker();
+  await sw.install();
+  const { local, urls: urlsBefore } = await shellState(sw);
+  assert.ok(local.length >= 29, `berkas lokal ter-precache terlalu sedikit: ${local.length}`);
+  sw.setFetch(versioned("v2"));
+  const before = sw.calls.length;
+  const { replies } = await sw.dispatchMessage({ type: "refresh-shell" });
+  assert.deepEqual(replies, [{ ok: true }]);
+  const fetched = sw.calls.slice(before);
+  assert.deepEqual(
+    [...new Set(fetched.map((call) => call.url))].sort(),
+    [...local].sort(),
+    "hanya berkas lokal yang diunduh ulang, tanpa CDN",
+  );
+  for (const call of fetched) assert.equal(call.init?.cache, "reload", `harus melewati cache HTTP: ${call.url}`);
+  const after = await shellState(sw);
+  for (const url of local) assert.equal(after.texts.get(url), `v2 ${url}`, url);
+  for (const url of CDN_URLS) assert.equal(after.texts.get(url), `v1 ${url}`, `CDN tidak boleh berubah: ${url}`);
+  assert.deepEqual([...after.urls].sort(), [...urlsBefore].sort(), "tidak boleh ada kunci cache baru atau hilang");
+});
+
+test("15 refresh-shell gagal (jaringan putus, HTTP 500, atau gagal menyimpan) membalas ok false dan shell lama utuh", async () => {
+  const failures = {
+    "jaringan putus": (url) => Promise.reject(new TypeError("putus")),
+    "HTTP 500": (url) => Promise.resolve(respond(url, "galat", { status: 500 })),
+    "bukan basic": (url) => Promise.resolve(typed("opaque", "lintas")),
+  };
+  for (const [label, failOne] of Object.entries(failures)) {
+    const sw = loadServiceWorker();
+    await sw.install();
+    const baseline = await shellState(sw);
+    sw.setFetch((req) => {
+      const url = urlOf(req);
+      return url.endsWith("js/app.js") ? failOne(url) : Promise.resolve(respond(url, `v2 ${url}`));
+    });
+    const { replies } = await sw.dispatchMessage({ type: "refresh-shell" });
+    assert.deepEqual(replies, [{ ok: false }], label);
+    const after = await shellState(sw);
+    for (const [url, text] of baseline.texts) assert.equal(after.texts.get(url), text, `${label}: berubah ${url}`);
+  }
+
+  // Kegagalan menyimpan di tengah jalan (mis. kuota): berkas yang sudah tertulis dikembalikan.
+  const sw = loadServiceWorker();
+  await sw.install();
+  const baseline = await shellState(sw);
+  const realPut = baseline.cache.put.bind(baseline.cache);
+  let puts = 0;
+  baseline.cache.put = async (req, res) => {
+    puts++;
+    if (puts === 3) throw new Error("kuota penuh");
+    return realPut(req, res);
+  };
+  sw.setFetch(versioned("v2"));
+  const { replies } = await sw.dispatchMessage({ type: "refresh-shell" });
+  assert.deepEqual(replies, [{ ok: false }]);
+  baseline.cache.put = realPut;
+  const after = await shellState(sw);
+  for (const [url, text] of baseline.texts) assert.equal(after.texts.get(url), text, `kuota: berubah ${url}`);
+});
+
+test("16 skip-waiting memanggil self.skipWaiting hanya lewat pesan; pesan lain atau tanpa port tidak melempar", async () => {
+  const sw = loadServiceWorker();
+  await sw.install();
+  await sw.activate();
+  assert.equal(sw.skipped(), 0, "install dan activate tidak boleh memanggil skipWaiting sendiri");
+  await sw.dispatchMessage({ type: "skip-waiting" });
+  assert.equal(sw.skipped(), 1);
+  for (const data of [{ type: "lain" }, {}, null, undefined, "teks"]) {
+    const { replies } = await sw.dispatchMessage(data);
+    assert.deepEqual(replies, []);
+  }
+  assert.equal(sw.skipped(), 1);
+  // refresh-shell tanpa port balasan tetap tidak boleh melempar.
+  await assert.doesNotReject(sw.dispatchMessage({ type: "refresh-shell" }, { withPort: false }));
+});
+
+test("17 SHELL_VERSION naik dari v8 (T-028) dan revalidasi latar belakang dihapus dari sw.js", () => {
+  const source = read("sw.js");
+  const match = source.match(/const SHELL_VERSION = "v(\d+)"/);
+  assert.ok(match, "SHELL_VERSION tidak ditemukan");
+  assert.ok(Number(match[1]) >= 9, `SHELL_VERSION harus >= v9, sekarang v${match[1]}`);
+  assert.doesNotMatch(source, /function revalidate|no-cache/);
+  assert.ok(source.includes('"./js/app-update.js"'), "app-update.js belum ada di LOCAL_ASSETS");
 });
