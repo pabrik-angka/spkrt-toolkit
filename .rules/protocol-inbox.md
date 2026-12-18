@@ -11,7 +11,7 @@ Tulis ringkas dan jelas agar mudah dibaca maupun diedit:
 - Status: todo | in-progress | ditutup | blocked (status ENTRI inbox, bukan status task)
 - Tujuan:
 - File disentuh: (path saja, jangan salin isi file; tiap path diberi `(baru)` atau `(ubah)`)
-- Kriteria selesai: (jika manual, tulis checklist singkat yang bisa dicek)
+- Kriteria selesai: (tulis sebagai checklist `[ ] ...` yang bisa dicek; semua role — Planner, Coder, Reviewer — wajib langsung mengubah `[ ]` menjadi `[x]` per item begitu item tersebut selesai dikerjakan tanpa menunggu seluruh item selesai, agar progres mudah dipantau)
 - Verifikasi: test | manual
 - Progres: (Coder memperbarui tiap selesai satu langkah; `-` jika belum mulai)
 - Berikutnya: (satu langkah berikutnya, agar sesi baru bisa melanjutkan jika chat mati)
@@ -25,8 +25,8 @@ Agent tidak bisa saling memanggil. Inbox hanya catatan di file; user yang mengge
 
 1. **Kirim:** Baca inbox penerima, lalu sisipkan entri handoff baru tepat sebelum `<!-- INBOX_INSERT -->` (terbaru di atas) memakai `edit_file` atau `apply_patch`, dengan tetap menyertakan `<!-- INBOX_INSERT -->` di akhir `new_string`. Jangan pakai `write_file`. Jangan menaruh marker `<!-- INBOX_INSERT -->` di dalam isi handoff.
 2. **Beri tahu user:** Tutup balasan dengan singkat: `Handoff <ID-task> dikirim ke <role>; buka chat <role> dan kirim kalimat bootstrap.`
-3. **Terima:** Di awal sesi, baca inbox sendiri (hanya bagian di atas `## Arsip`, lihat `.rules/core.md`). Lanjutkan dulu entri `in-progress` mulai dari field `Berikutnya`, lalu kerjakan entri `todo` dari atas ke bawah. Saat mulai mengerjakan sebuah entri, ubah statusnya menjadi `in-progress`.
-4. **Kepemilikan:** Hanya penerima yang mengubah status entri di inbox miliknya. Role lain hanya boleh menambahkan entri baru.
+3. **Terima:** Di awal sesi, baca inbox sendiri (hanya bagian di atas `## Arsip`, lihat `.rules/core.md`). Lanjutkan dulu entri `in-progress` mulai dari field `Berikutnya`, lalu kerjakan entri `todo` dari atas ke bawah. Saat mulai mengerjakan sebuah entri, ubah statusnya menjadi `in-progress`. Selama mengerjakan, setiap kali satu item pada `Kriteria selesai:` selesai dikerjakan, semua role (Planner, Coder, Reviewer) wajib langsung menandainya dari `[ ]` menjadi `[x]` tanpa menunggu semua item selesai.
+4. **Kepemilikan:** Hanya penerima yang mengubah status entri dan menandai checklist `Kriteria selesai:` di inbox miliknya. Role lain hanya boleh menambahkan entri baru.
 5. **Tutup:** Saat entri sudah dijawab (diselesaikan atau ditolak), penerima mengubah statusnya menjadi `ditutup`, menambah satu baris hasil singkat, lalu memindahkannya ke bagian `## Arsip` (tanpa menghapus riwayat). `ditutup` hanya berarti entri sudah dijawab, bukan task selesai: status task ada di `.memory/tasks.md`, dan `done` hanya sah setelah commit berhasil. Pembersihan arsip dilakukan oleh user atau Planner.
 6. **ID task:** Samakan ID handoff dengan ID di `.memory/tasks.md` (`T-nnn` dari Planner, atau `F-nnn` untuk jalur cepat). Cek nomor tertinggi yang ada di `tasks.md` agar tidak duplikat.
 7. **Putaran:** `n` = jumlah revisi yang sudah diminta Reviewer. Planner (atau Coder pada jalur cepat) menulis `Putaran 0` pada handoff pertama; Coder menyalin nilai `n` yang sama ke handoff berikutnya. Saat menolak, Reviewer menulis entri baru ke inbox Coder dengan `n+1`. Maksimal 2 revisi: jika Reviewer menolak padahal `n` sudah 2, set status `blocked` dan eskalasikan ke user.

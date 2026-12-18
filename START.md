@@ -12,8 +12,8 @@
 - **Status saat ini (satu-satunya sumber status, maks 5 baris, hanya Planner yang mengubah):**
   - T-001 s/d T-015 done (mapping, SQLite + hierarchy.json, audit, Jalur A pencarian PWA, ikon aplikasi PNG).
   - T-016 s/d T-026 done (Scan Dokumen, uji HP 1/3-3/3, thinkingLevel MEDIUM + fallback timeout Gemini, Theme Controller + tombol reload bulat + alert privasi + skeleton loading scan di `acd403a`, serta sembunyikan ikon kamera saat `Pilih manual`/`onPick` di `031354e`).
-  - T-027, T-031 (`023a2eb`), dan T-028 (semua kandidat scan + kotak cari, `482c508`) done; T-028 belum diuji di HP nyata (kecepatan dan gulir kata generik "IKAN").
-  - Sisa (todo, berurutan): T-029 versi dan update aplikasi (rilis GitHub, D-045), lalu T-030 pencarian suara (D-046).
+  - T-027, T-031 (`023a2eb`), T-028 (`482c508`), dan T-029 (versi dan update aplikasi, `ae268b4`) done; belum teruji penuh di HP: T-028 (kecepatan dan gulir kata generik "IKAN") dan T-029 (versi di HP cocok dengan Release v2, tetapi jalur update dengan Release baru belum, `D-049`).
+  - Sisa (todo): T-030 pencarian suara (D-046).
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
