@@ -380,7 +380,7 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
   const voiceBox = el("div", "modal-box relative flex flex-col justify-between h-60");
   const voiceHeader = el("div", "flex flex-col gap-1");
   const voiceTitle = el("h2", "text-base font-semibold text-base-content", { text: "Mendengarkan…" });
-  voiceTranscript = el("p", "min-h-6 text-sm font-mono text-base-content/80 break-words", {
+  voiceTranscript = el("p", "min-h-6 text-sm font-mono text-base-content/80 truncate", {
     role: "voice-transcript",
     text: "",
   });

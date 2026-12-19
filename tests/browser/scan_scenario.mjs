@@ -596,6 +596,15 @@ export async function run({ page, context, baseUrl }) {
         { timeout: ACT },
       )
       .catch(() => {});
+    // `dialog.open` menjadi false sinkron saat Escape, tetapi event `close` (yang memanggil abort())
+    // berjalan sebagai task terpisah; tunggu abort nyata supaya snapshot tidak berlomba dengan event itu.
+    await page
+      .waitForFunction(
+        (i) => window.__voiceMock.instances[i]?.aborted === true,
+        idx1,
+        { timeout: ACT },
+      )
+      .catch(() => {});
     const afterEsc = await page.evaluate((i) => ({
       voiceOpen: Boolean(document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open),
       pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.open),

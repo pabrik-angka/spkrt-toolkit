@@ -1800,9 +1800,78 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   }
 
+  // Teks sementara panjang (T-030 Putaran 2, F2, D-052): `voice-transcript` harus tetap satu baris (berelipsis)
+  // agar tidak menimpa lingkaran aura yang dipusatkan absolut; hasil final tetap utuh di kotak cari.
+  const LONG_INTERIM = "beras kualitas medium ".repeat(5).trim();
+  async function checkVoiceLongInterim(modeLabel) {
+    await page.evaluate(() => localStorage.setItem("spkrt-voice-info", "1"));
+    const rows = [];
+    try {
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 844 });
+        const idx = await page.evaluate(() => window.__voiceMock.instances.length);
+        await page.locator('[data-role="mic-button"]').click({ timeout: ACT_MS });
+        await page.waitForFunction(
+          () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+          null,
+          { timeout: ACT_MS },
+        );
+        await page.evaluate(([i, text]) => window.__voiceMock.emitResult(i, text, false), [idx, LONG_INTERIM]);
+        const m = await page.evaluate(async () => {
+          const dlg = document.querySelector('[data-role="voice-dialog"]');
+          const box = dlg?.querySelector(".modal-box");
+          await Promise.all(
+            [dlg, box].flatMap((el) => el?.getAnimations() ?? []).map((anim) => anim.finished.catch(() => {})),
+          );
+          const t = dlg?.querySelector('[data-role="voice-transcript"]');
+          const aura = dlg?.querySelector('[data-role="voice-aura"]');
+          const tr = t?.getBoundingClientRect();
+          const ar = aura?.getBoundingClientRect();
+          const br = box?.getBoundingClientRect();
+          return {
+            text: t?.textContent ?? "",
+            tHeight: tr?.height ?? -1,
+            tBottom: tr?.bottom ?? -1,
+            auraTop: ar?.top ?? -1,
+            boxH: br?.height ?? -1,
+            noHScroll: Boolean(box) && box.scrollWidth <= box.clientWidth,
+            noVScroll: Boolean(box) && box.scrollHeight <= box.clientHeight + 1,
+          };
+        });
+        await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
+        await page.waitForFunction(
+          () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+          null,
+          { timeout: ACT_MS },
+        );
+        rows.push({ width, ...m });
+      }
+    } finally {
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    const ok =
+      rows.length === 2 &&
+      rows.every(
+        (r) =>
+          LONG_INTERIM.length >= 90 &&
+          r.text === LONG_INTERIM &&
+          r.tHeight > 0 &&
+          r.tHeight <= 24 &&
+          r.tBottom <= r.auraTop + 0.5 &&
+          Math.abs(r.boxH - 240) <= 1 &&
+          r.noHScroll &&
+          r.noVScroll,
+      );
+    return [ok, `${modeLabel}: len=${LONG_INTERIM.length} ${JSON.stringify(rows)}`];
+  }
+
   await group("V10", [
     "V10 ({ onScan }) dialog rekam beraura DaisyUI bulat di tengah sheet 240 px, judul & Batal tetap posisi baseline, tanpa tumpang tindih atau scroll",
   ], async () => [await checkVoiceAuraDialog("onScan", true)]);
+
+  await group("V11", [
+    "V11 ({ onScan }) teks sementara 90+ karakter pada 390 px dan 360 px tetap satu baris (tinggi <= 24 px), tidak menimpa aura, teks DOM utuh, sheet 240 px tanpa overflow",
+  ], async () => [await checkVoiceLongInterim("onScan")]);
 
   // ---------- K3-K4: mode onPick tanpa ikon kamera, dengan mikrofon (T-017, T-026, T-030 Putaran 1, D-042, D-052) ----------
   // Uji sinkron { onScan, onPick } lebih dulu untuk memastikan onPick tetap menghilangkan
@@ -2090,6 +2159,10 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group("V10_onPick", [
     "V10_onPick ({ onPick }): dialog rekam beraura bulat di tengah sheet 240 px, judul & Batal tetap posisi baseline, tanpa tumpang tindih atau scroll",
   ], async () => [await checkVoiceAuraDialog("onPick", false)]);
+
+  await group("V11_onPick", [
+    "V11_onPick ({ onPick }) teks sementara 90+ karakter pada 390 px dan 360 px tetap satu baris (tinggi <= 24 px), tidak menimpa aura, teks DOM utuh, sheet 240 px tanpa overflow",
+  ], async () => [await checkVoiceLongInterim("onPick")]);
 
   await scanInput.fill("", { timeout: ACT_MS });
   await page.waitForFunction(browseRestored, null, { timeout });
