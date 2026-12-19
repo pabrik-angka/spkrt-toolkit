@@ -58,6 +58,42 @@ export async function run({ page, context, baseUrl }) {
   };
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const instances = [];
+    class FakeSpeechRecognition {
+      constructor() {
+        this.lang = "";
+        this.interimResults = false;
+        this.continuous = true;
+        this.started = false;
+        this.stopped = false;
+        this.aborted = false;
+        this.onresult = null;
+        this.onerror = null;
+        this.onend = null;
+        instances.push(this);
+      }
+      start() {
+        this.started = true;
+      }
+      stop() {
+        this.stopped = true;
+      }
+      abort() {
+        this.aborted = true;
+      }
+    }
+    window.SpeechRecognition = FakeSpeechRecognition;
+    window.__voiceMock = {
+      instances,
+      emitResult(index, transcript, isFinal) {
+        const rec = instances[index];
+        const item = [{ transcript }];
+        item.isFinal = isFinal;
+        rec?.onresult?.({ results: [item] });
+      },
+    };
+  });
   await page.goto(`${baseUrl}/index.html`);
   const photo = Buffer.from(
     await page.evaluate(() => {
@@ -395,6 +431,7 @@ export async function run({ page, context, baseUrl }) {
     await openManual();
     await inPicker("search-input").waitFor({ state: "visible", timeout: ACT });
     const pickerScanCount = await inPicker("scan-button").count();
+    const pickerMicCount = await inPicker("mic-button").count();
     const pickerHintCount = await inPicker("scan-hint").count();
     const pickerInputPr = await inPicker("search-input").evaluate((n) => parseFloat(getComputedStyle(n).paddingRight) || 0);
     await inPicker("search-input").fill("kelapa muda", { timeout: ACT });
@@ -417,13 +454,15 @@ export async function run({ page, context, baseUrl }) {
     const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
     return [
       pickerScanCount === 0 &&
+        pickerMicCount === 1 &&
         pickerHintCount === 0 &&
-        pickerInputPr < 44 &&
+        pickerInputPr >= 44 &&
+        pickerInputPr < 88 &&
         picked === kom + kual &&
         closed === picked &&
         escaped === picked &&
         scanOpen,
-      `pickerScan=${pickerScanCount} pickerHint=${pickerHintCount} pickerInputPr=${pickerInputPr} pilih=${picked} harapan=${kom + kual} close=${closed} esc=${escaped} scan=${scanOpen}`,
+      `pickerScan=${pickerScanCount} pickerMic=${pickerMicCount} pickerHint=${pickerHintCount} pickerInputPr=${pickerInputPr} pilih=${picked} harapan=${kom + kual} close=${closed} esc=${escaped} scan=${scanOpen}`,
     ];
   });
 
@@ -462,6 +501,132 @@ export async function run({ page, context, baseUrl }) {
         picked === "0117171028" &&
         scanOpen,
       `pickerScan=${pickerScanCount} teks=${JSON.stringify(pickMeta.text)} tinggi=${pickMeta.height.toFixed(1)}px diDalamUtama=${pickMeta.insideMainBtn} noHScroll=${pickMeta.noHScroll} kode=${picked} scan=${scanOpen}`,
+    ];
+  });
+
+  await check("S5c", async () => {
+    const openManual = async () => {
+      await openSheet(3);
+      await tap("cand-manual");
+      await see("picker-dialog");
+    };
+    const gone = () => at("picker-dialog").waitFor({ state: "detached", timeout: ACT });
+    const inPicker = (value) => at("picker-dialog").locator(role(value));
+    await openManual();
+    await page.evaluate(() => localStorage.setItem("spkrt-voice-info", "1"));
+    const baseIdx = await page.evaluate(() => window.__voiceMock.instances.length);
+    await inPicker("mic-button").click({ timeout: ACT });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT },
+    );
+    // Sheet bawah masih naik saat `open` baru true: ukur sesudah animasinya selesai.
+    await page.waitForFunction(
+      () => {
+        const box = document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"] .modal-box');
+        return Boolean(box) && box.getAnimations().length === 0 && box.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
+      },
+      null,
+      { timeout: ACT },
+    );
+    const dialogMeta = await page.evaluate(() => {
+      const dlg = document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]');
+      const box = dlg?.querySelector(".modal-box");
+      const rect = box?.getBoundingClientRect();
+      const midX = rect ? rect.left + rect.width / 2 : -1;
+      const midY = rect ? rect.top + rect.height / 2 : -1;
+      const hit = rect && rect.height > 0 ? document.elementFromPoint(midX, midY) : null;
+      return {
+        open: Boolean(dlg?.open),
+        height: rect?.height ?? 0,
+        hitInside: Boolean(dlg && hit && dlg.contains(hit)),
+        auraCount: dlg?.querySelectorAll('[data-role="voice-aura"]').length ?? 0,
+      };
+    });
+    await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "tempe murni", true), baseIdx);
+    const qualBtn = at("picker-dialog").locator('[data-role="hasil-kualitas"][data-kode="0117171028"]');
+    await qualBtn.waitFor({ state: "visible", timeout: 15000 });
+    const afterFinal = await page.evaluate(() => ({
+      voiceOpen: Boolean(document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open),
+      pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.open),
+      inputVal: document.querySelector('[data-role="picker-dialog"] [data-role="search-input"]')?.value ?? null,
+    }));
+    const pickBtn = qualBtn.locator("..").locator(role("pick-hasil"));
+    await pickBtn.click({ timeout: ACT });
+    await gone();
+    const picked = await code(3);
+    const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
+    return [
+      dialogMeta.open &&
+        dialogMeta.height > 0 &&
+        dialogMeta.hitInside &&
+        dialogMeta.auraCount === 1 &&
+        !afterFinal.voiceOpen &&
+        afterFinal.pickerOpen &&
+        afterFinal.inputVal === "tempe murni" &&
+        picked === "0117171028" &&
+        scanOpen,
+      `${JSON.stringify({ dialogMeta, afterFinal, picked, scanOpen })}`,
+    ];
+  });
+
+  await check("S5d", async () => {
+    const openManual = async () => {
+      await openSheet(3);
+      await tap("cand-manual");
+      await see("picker-dialog");
+    };
+    const gone = () => at("picker-dialog").waitFor({ state: "detached", timeout: ACT });
+    const inPicker = (value) => at("picker-dialog").locator(role(value));
+    await openManual();
+    await page.evaluate(() => localStorage.setItem("spkrt-voice-info", "1"));
+    const idx1 = await page.evaluate(() => window.__voiceMock.instances.length);
+    await inPicker("mic-button").click({ timeout: ACT });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT },
+    );
+    await page.keyboard.press("Escape");
+    await page
+      .waitForFunction(
+        () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === false,
+        null,
+        { timeout: ACT },
+      )
+      .catch(() => {});
+    const afterEsc = await page.evaluate((i) => ({
+      voiceOpen: Boolean(document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open),
+      pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.open),
+      aborted: window.__voiceMock.instances[i]?.aborted ?? false,
+    }), idx1);
+
+    let afterClose = { pickerExists: true, aborted: false };
+    if (afterEsc.pickerOpen) {
+      const idx2 = await page.evaluate(() => window.__voiceMock.instances.length);
+      await inPicker("mic-button").click({ timeout: ACT });
+      await page.waitForFunction(
+        () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === true,
+        null,
+        { timeout: ACT },
+      );
+      // Backdrop modal `voice-dialog` menutup seluruh layar sehingga klik nyata pada `picker-close`
+      // mustahil (pengguna pun tidak bisa); klik programatik tetap menjalankan jalur destroy().
+      await page.evaluate(() => document.querySelector('[data-role="picker-close"]').click());
+      await gone();
+      afterClose = await page.evaluate((i) => ({
+        pickerExists: Boolean(document.querySelector('[data-role="picker-dialog"]')),
+        aborted: window.__voiceMock.instances[i]?.aborted ?? false,
+      }), idx2);
+    }
+    return [
+      !afterEsc.voiceOpen &&
+        afterEsc.pickerOpen &&
+        afterEsc.aborted &&
+        !afterClose.pickerExists &&
+        afterClose.aborted,
+      `${JSON.stringify({ afterEsc, afterClose })}`,
     ];
   });
 

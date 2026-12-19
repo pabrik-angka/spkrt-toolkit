@@ -15,7 +15,7 @@
 // T-033 (D-051, docs/superpowers/plans/2026-12-18-hasil-cari-kualitas-komoditas.md Task 1): grup L1-L8
 // (dbClient.searchCandidates pada DB nyata, tanpa UI; L8 mengukur median waktu) sebelum F1-F4.
 // T-034 (D-051 Task 2): grup M1-M10 (kandidat kualitas & komoditas di UI, label tipe, kontras, mode jelajah).
-// T-030 (D-046): grup V1-V7 (pencarian suara: tombol mikrofon, dialog info sekali, dialog rekam, batal/abort, pasang ulang) & K3 cek tanpa mic-button.
+// T-030 (D-046, D-052): grup V1-V7 (kotak cari utama), V8-V9 (mode onPick), V10 (dialog rekam beraura di kedua mode), dan K3 cek mic-button aktif di onPick.
 export const name = "search_scenario";
 
 const HARNESS = "tests/browser/search_check.html";
@@ -1582,10 +1582,232 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  // ---------- K3-K4: mode onPick tanpa ikon kamera (T-017, T-026, D-042) ----------
+  // Helper uji dialog rekam beraura (D-052): dipakai di V10 ({ onScan }) dan V10_onPick ({ onPick }).
+  // Baseline dari dialog rekam SEBELUM search.js diubah (diukur pada viewport 390x844, run MERAH):
+  const VOICE_DIALOG_BASELINE = {
+    titleLeft: 24,
+    cancel: { left: 285.203125, top: 776, width: 65.796875, height: 44 },
+  };
+  async function checkVoiceAuraDialog(modeLabel, includeCssProof) {
+    await page.evaluate(() => localStorage.setItem("spkrt-voice-info", "1"));
+    const beforeCount = await page.evaluate(() => window.__voiceMock.instances.length);
+    await page.locator('[data-role="mic-button"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    await page
+      .waitForFunction(
+        () => {
+          const img = document.querySelector('[data-role="voice-dialog"] [data-role="voice-icon"]');
+          return !img || img.complete;
+        },
+        null,
+        { timeout: ACT_MS },
+      )
+      .catch(() => {});
+
+    const beforeInterim = await page.evaluate(async (withProof) => {
+      const dlg = document.querySelector('[data-role="voice-dialog"]');
+      const box = dlg?.querySelector(".modal-box");
+      await Promise.all(
+        [dlg, box]
+          .flatMap((el) => el?.getAnimations() ?? [])
+          .map((anim) => anim.finished.catch(() => {})),
+      );
+      const title = dlg?.querySelector("h2");
+      const transcript = dlg?.querySelector('[data-role="voice-transcript"]');
+      const cancel = dlg?.querySelector('[data-role="voice-cancel"]');
+      const auras = [...(dlg?.querySelectorAll('[data-role="voice-aura"]') ?? [])];
+      const aura = auras[0] ?? null;
+      const auraChildren = aura ? [...aura.children] : [];
+      const icons = [...(auraChildren[0]?.querySelectorAll('[data-role="voice-icon"]') ?? [])];
+      const icon = icons[0] ?? null;
+      const boxRect = box?.getBoundingClientRect();
+      const titleRect = title?.getBoundingClientRect();
+      const cancelRect = cancel?.getBoundingClientRect();
+      const auraRect = aura?.getBoundingClientRect();
+      const iconRect = icon?.getBoundingClientRect();
+      const auraStyle = aura ? getComputedStyle(aura) : null;
+      let cssProof = null;
+      if (withProof && aura && box) {
+        const ctrl = document.createElement("div");
+        ctrl.className = "rounded-full text-primary bg-base-200";
+        box.append(ctrl);
+        const sA = getComputedStyle(aura);
+        const sC = getComputedStyle(ctrl);
+        const bA = getComputedStyle(aura, "::before");
+        const bC = getComputedStyle(ctrl, "::before");
+        const diffs = [];
+        for (const prop of ["animationName", "boxShadow", "backgroundImage", "filter", "position", "isolation"]) {
+          if (sA[prop] !== sC[prop]) diffs.push(`${prop}:${sA[prop]}!=${sC[prop]}`);
+        }
+        for (const prop of ["content", "animationName", "boxShadow", "backgroundImage", "filter", "opacity"]) {
+          if (bA[prop] !== bC[prop]) diffs.push(`::before.${prop}:${bA[prop]}!=${bC[prop]}`);
+        }
+        ctrl.remove();
+        cssProof = diffs;
+      }
+      const infoHasAura =
+        document.querySelectorAll('[data-role="voice-info"] .aura, [data-role="voice-info"] [data-role="voice-aura"]')
+          .length > 0;
+      return {
+        open: Boolean(dlg?.open),
+        titleText: title?.textContent?.trim() ?? "",
+        cancelText: cancel?.textContent?.trim() ?? "",
+        auraCount: auras.length,
+        hasAuraClass: Boolean(aura?.classList.contains("aura")),
+        auraChildCount: auraChildren.length,
+        iconCount: icons.length,
+        iconTag: icon?.tagName ?? null,
+        iconSrc: icon?.getAttribute("src") ?? null,
+        iconAlt: icon?.getAttribute("alt") ?? null,
+        iconLoaded: Boolean(icon?.complete) && (icon?.naturalWidth ?? 0) > 0 && (icon?.naturalHeight ?? 0) > 0,
+        boxRect: boxRect ? { left: boxRect.left, top: boxRect.top, width: boxRect.width, height: boxRect.height } : null,
+        titleRect: titleRect
+          ? { left: titleRect.left, top: titleRect.top, bottom: titleRect.bottom, width: titleRect.width }
+          : null,
+        cancelRect: cancelRect
+          ? {
+              left: cancelRect.left,
+              top: cancelRect.top,
+              right: cancelRect.right,
+              bottom: cancelRect.bottom,
+              width: cancelRect.width,
+              height: cancelRect.height,
+            }
+          : null,
+        auraRect: auraRect
+          ? { left: auraRect.left, top: auraRect.top, right: auraRect.right, bottom: auraRect.bottom, width: auraRect.width, height: auraRect.height }
+          : null,
+        iconRect: iconRect
+          ? { left: iconRect.left, top: iconRect.top, width: iconRect.width, height: iconRect.height }
+          : null,
+        borderRadii: auraStyle
+          ? [
+              auraStyle.borderTopLeftRadius,
+              auraStyle.borderTopRightRadius,
+              auraStyle.borderBottomLeftRadius,
+              auraStyle.borderBottomRightRadius,
+            ]
+          : [],
+        noHScroll: Boolean(box) && box.scrollWidth <= box.clientWidth,
+        transcriptLive: transcript?.getAttribute("aria-live") ?? null,
+        cssProof,
+        infoHasAura,
+      };
+    }, includeCssProof);
+
+    await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "contoh teks sementara", false), beforeCount);
+    const withInterim = await page.evaluate(() => {
+      const dlg = document.querySelector('[data-role="voice-dialog"]');
+      const title = dlg?.querySelector("h2");
+      const transcript = dlg?.querySelector('[data-role="voice-transcript"]');
+      const aura = dlg?.querySelector('[data-role="voice-aura"]');
+      const tRect = transcript?.getBoundingClientRect();
+      const hRect = title?.getBoundingClientRect();
+      const aRect = aura?.getBoundingClientRect();
+      return {
+        text: transcript?.textContent?.trim() ?? "",
+        tRect: tRect ? { left: tRect.left, top: tRect.top, bottom: tRect.bottom, height: tRect.height } : null,
+        hRect: hRect ? { left: hRect.left, bottom: hRect.bottom } : null,
+        aRect: aRect ? { top: aRect.top } : null,
+      };
+    });
+
+    await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+      null,
+      { timeout: ACT_MS },
+    );
+
+    const b = beforeInterim;
+    const isRound =
+      Boolean(b.auraRect) &&
+      Math.abs(b.auraRect.width - b.auraRect.height) <= 1 &&
+      b.auraRect.width > 0 &&
+      b.borderRadii.length === 4 &&
+      b.borderRadii.every((r) => r === "50%" || parseFloat(r) >= b.auraRect.width / 2 - 0.5);
+    const centeredInBox =
+      Boolean(b.auraRect && b.boxRect) &&
+      Math.abs(b.auraRect.left + b.auraRect.width / 2 - (b.boxRect.left + b.boxRect.width / 2)) <= 2 &&
+      Math.abs(b.auraRect.top + b.auraRect.height / 2 - (b.boxRect.top + b.boxRect.height / 2)) <= 2;
+    const iconCentered =
+      Boolean(b.iconRect && b.auraRect) &&
+      Math.abs(b.iconRect.left + b.iconRect.width / 2 - (b.auraRect.left + b.auraRect.width / 2)) <= 2 &&
+      Math.abs(b.iconRect.top + b.iconRect.height / 2 - (b.auraRect.top + b.auraRect.height / 2)) <= 2;
+    const baselineOk =
+      Boolean(VOICE_DIALOG_BASELINE && b.titleRect && b.cancelRect) &&
+      Math.abs(b.titleRect.left - VOICE_DIALOG_BASELINE.titleLeft) <= 1 &&
+      Math.abs(b.cancelRect.left - VOICE_DIALOG_BASELINE.cancel.left) <= 1 &&
+      Math.abs(b.cancelRect.top - VOICE_DIALOG_BASELINE.cancel.top) <= 1 &&
+      Math.abs(b.cancelRect.width - VOICE_DIALOG_BASELINE.cancel.width) <= 1 &&
+      Math.abs(b.cancelRect.height - VOICE_DIALOG_BASELINE.cancel.height) <= 1;
+    const orderOk =
+      Boolean(b.titleRect && b.auraRect && b.cancelRect) &&
+      b.titleRect.bottom <= b.auraRect.top + 0.5 &&
+      b.auraRect.bottom <= b.cancelRect.top + 0.5;
+    const interimOk =
+      withInterim.text === "contoh teks sementara" &&
+      Boolean(withInterim.tRect && withInterim.hRect && withInterim.aRect) &&
+      withInterim.tRect.height > 0 &&
+      Math.abs(withInterim.tRect.left - withInterim.hRect.left) <= 1 &&
+      withInterim.tRect.top >= withInterim.hRect.bottom - 1 &&
+      withInterim.tRect.bottom <= withInterim.aRect.top + 0.5;
+    const heightOk = Boolean(b.boxRect) && Math.abs(b.boxRect.height - 240) <= 1;
+    const ok =
+      b.open &&
+      b.titleText === "Mendengarkan…" &&
+      b.cancelText === "Batal" &&
+      b.auraCount === 1 &&
+      b.hasAuraClass &&
+      b.auraChildCount === 1 &&
+      b.iconCount === 1 &&
+      b.iconTag === "IMG" &&
+      Boolean(b.iconSrc?.endsWith("assets/icons/mic.png")) &&
+      b.iconAlt === "" &&
+      b.iconLoaded &&
+      isRound &&
+      centeredInBox &&
+      iconCentered &&
+      heightOk &&
+      baselineOk &&
+      orderOk &&
+      interimOk &&
+      b.noHScroll &&
+      b.transcriptLive === "polite" &&
+      (!includeCssProof || (Array.isArray(b.cssProof) && b.cssProof.length > 0)) &&
+      !b.infoHasAura;
+
+    return [
+      ok,
+      `${modeLabel}: ${JSON.stringify({
+        auraCount: b.auraCount,
+        isRound,
+        centeredInBox,
+        iconCentered,
+        boxH: b.boxRect?.height,
+        titleRect: b.titleRect,
+        cancelRect: b.cancelRect,
+        auraRect: b.auraRect,
+        interimOk,
+        noHScroll: b.noHScroll,
+        cssProof: b.cssProof,
+        infoHasAura: b.infoHasAura,
+      })}`,
+    ];
+  }
+
+  await group("V10", [
+    "V10 ({ onScan }) dialog rekam beraura DaisyUI bulat di tengah sheet 240 px, judul & Batal tetap posisi baseline, tanpa tumpang tindih atau scroll",
+  ], async () => [await checkVoiceAuraDialog("onScan", true)]);
+
+  // ---------- K3-K4: mode onPick tanpa ikon kamera, dengan mikrofon (T-017, T-026, T-030 Putaran 1, D-042, D-052) ----------
   // Uji sinkron { onScan, onPick } lebih dulu untuk memastikan onPick tetap menghilangkan
-  // scan-button dan scan-hint, lalu sesi P4 { onPick } untuk K3-K4; satu baris variasi rusak
-  // disisipkan lewat pembungkus getKualitas karena data nyata hanya memuat kode angka (D-024).
+  // scan-button dan scan-hint sambil tetap memasang mic-button, lalu sesi P4 { onPick } untuk K3-K4, V8-V9, V10_onPick;
+  // satu baris variasi rusak disisipkan lewat pembungkus getKualitas karena data nyata hanya memuat kode angka (D-024).
   log.push("--- sesi P4 ---");
   await page.evaluate(() => window.__search.stop());
   await page.waitForTimeout(RELEASE_MS);
@@ -1635,7 +1857,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   let pickedFirst = null; // rekaman onPick pertama dari K3, dipakai K4
   await group("K3", [
-    "K3 onPick: scan-button dan scan-hint hilang (termasuk saat onScan+onPick), paddingRight input < 44 px, tanpa scroll horizontal, Salin kode tidak ada, tiap variasi bukan-rusak punya tombol Pilih >= 44 px (baris rusak tanpa tombol), klik Pilih merekam kode 10 digit = kode komoditas + kode kualitas",
+    "K3 onPick: scan-button dan scan-hint hilang, mic-button = 1 (termasuk saat onScan+onPick), paddingRight input 44..<88 px, tanpa scroll horizontal, Salin kode tidak ada, tiap variasi bukan-rusak punya tombol Pilih >= 44 px (baris rusak tanpa tombol), klik Pilih merekam kode 10 digit = kode komoditas + kode kualitas",
   ], async () => {
     const before = await page.evaluate(() => {
       const copy = document.querySelector('[data-role="copy-code"]');
@@ -1673,12 +1895,13 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [
       [
         bothCounts.scanButtons === 0 &&
-          bothCounts.micButtons === 0 &&
+          bothCounts.micButtons === 1 &&
           bothCounts.scanHints === 0 &&
           before.scanButtons === 0 &&
-          before.micButtons === 0 &&
+          before.micButtons === 1 &&
           before.scanHints === 0 &&
-          before.inputPr < 44 &&
+          before.inputPr >= 44 &&
+          before.inputPr < 88 &&
           before.noHScroll &&
           !before.copyShown &&
           before.rows >= 2 &&
@@ -1692,7 +1915,7 @@ export async function run({ page, context, baseUrl, timeout }) {
           Math.round(before.pickMinHeight) >= 44 &&
           picked.length === 1 &&
           kodeOk,
-        `bothScan=${bothCounts.scanButtons} bothHint=${bothCounts.scanHints} scan=${before.scanButtons} hint=${before.scanHints} inputPr=${before.inputPr}px noHScroll=${before.noHScroll} salinKodeTerlihat=${before.copyShown} baris=${before.rows} tombolPilih=${before.picks} barisRusakTanpaTombol=${before.badRowFound && !before.badRowHasPick} teks=${JSON.stringify(before.pickTexts)} tinggiMin=${before.pickMinHeight}px firstRowHasPick=${before.firstRowHasPick} rekaman=${picked.length} kode=${first?.kode} harapan=${before.expectKodeKom}${before.expectKual}`,
+        `bothScan=${bothCounts.scanButtons} bothMic=${bothCounts.micButtons} bothHint=${bothCounts.scanHints} scan=${before.scanButtons} mic=${before.micButtons} hint=${before.scanHints} inputPr=${before.inputPr}px noHScroll=${before.noHScroll} salinKodeTerlihat=${before.copyShown} baris=${before.rows} tombolPilih=${before.picks} barisRusakTanpaTombol=${before.badRowFound && !before.badRowHasPick} teks=${JSON.stringify(before.pickTexts)} tinggiMin=${before.pickMinHeight}px firstRowHasPick=${before.firstRowHasPick} rekaman=${picked.length} kode=${first?.kode} harapan=${before.expectKodeKom}${before.expectKual}`,
       ],
     ];
   });
@@ -1723,6 +1946,153 @@ export async function run({ page, context, baseUrl, timeout }) {
       timeout: ACT_MS,
     })
     .catch(() => {});
+
+  // ---------- V8-V9 & V10_onPick: pencarian suara pada mode onPick (T-030 Putaran 1, D-052) ----------
+  await scanInput.fill("", { timeout: ACT_MS });
+  await page.waitForFunction(browseRestored, null, { timeout });
+  await page
+    .waitForFunction(
+      () => {
+        const img = document.querySelector('[data-role="mic-button"] img');
+        return !img || img.complete;
+      },
+      null,
+      { timeout: ACT_MS },
+    )
+    .catch(() => {});
+
+  await group("V8", [
+    "V8 ({ onPick } 390 px): tepat 1 mic-button >= 44 px di end-0, paddingRight >= 44 px, tanpa scroll horizontal, ikon mic.png naturalWidth/Height > 0",
+  ], async () => {
+    const r = await page.evaluate(() => {
+      const mics = [...document.querySelectorAll('[data-role="mic-button"]')];
+      const mic = mics[0] ?? null;
+      const input = document.querySelector('[data-role="search-input"]');
+      const img = mic?.querySelector("img") ?? null;
+      const micRect = mic?.getBoundingClientRect();
+      const inputRect = input?.getBoundingClientRect();
+      const pr = input ? parseFloat(getComputedStyle(input).paddingRight) || 0 : 0;
+      const root = document.documentElement;
+      return {
+        count: mics.length,
+        label: mic?.getAttribute("aria-label") ?? null,
+        w: micRect?.width ?? 0,
+        h: micRect?.height ?? 0,
+        rightDiff: micRect && inputRect ? Math.abs(micRect.right - inputRect.right) : Infinity,
+        noOverlapText: Boolean(micRect && inputRect) && micRect.left >= inputRect.right - pr - 1,
+        inputPr: pr,
+        noHScroll: root.scrollWidth <= root.clientWidth,
+        src: img?.getAttribute("src") ?? null,
+        natW: img?.naturalWidth ?? 0,
+        natH: img?.naturalHeight ?? 0,
+      };
+    });
+    const ok =
+      r.count === 1 &&
+      r.label === "Cari dengan suara" &&
+      Math.round(r.w) >= 44 &&
+      Math.round(r.h) >= 44 &&
+      r.rightDiff <= 1 &&
+      r.inputPr >= 44 &&
+      r.noOverlapText &&
+      r.noHScroll &&
+      Boolean(r.src?.endsWith("assets/icons/mic.png")) &&
+      r.natW > 0 &&
+      r.natH > 0;
+    return [[ok, JSON.stringify(r)]];
+  });
+
+  await group("V9", [
+    "V9 ({ onPick }): info sekali -> Mulai bicara -> interim -> final 'beras.' cari 'beras' -> ketuk kedua langsung rekam & Batal abort -> klik Pilih memanggil onPick 10 digit",
+  ], async () => {
+    await page.evaluate(() => {
+      localStorage.removeItem("spkrt-voice-info");
+      window.__k.picks = [];
+    });
+    const micBtn = page.locator('[data-role="mic-button"]');
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-info"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const step1 = await page.evaluate(() => ({
+      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
+      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.open),
+    }));
+
+    const baseIdx = await page.evaluate(() => window.__voiceMock.instances.length);
+    await page.locator('[data-role="voice-info-start"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="voice-info"]')?.open === false &&
+        document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const storedAfterStart = await page.evaluate(() => localStorage.getItem("spkrt-voice-info"));
+
+    await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "ber", false), baseIdx);
+    const interimText = await page.evaluate(
+      () => document.querySelector('[data-role="voice-transcript"]')?.textContent ?? "",
+    );
+
+    await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "beras.", true), baseIdx);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        document.querySelector('[data-role="search-input"]')?.value === "beras" &&
+        document.querySelectorAll('[data-role="hasil-kualitas"]').length >= 1,
+      null,
+      { timeout },
+    );
+
+    await micBtn.click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      null,
+      { timeout: ACT_MS },
+    );
+    const secondOpen = await page.evaluate(() => ({
+      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
+      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.open),
+    }));
+    await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+      null,
+      { timeout: ACT_MS },
+    );
+    const afterCancel = await page.evaluate((idx) => ({
+      aborted: window.__voiceMock.instances[idx]?.aborted ?? false,
+      query: document.querySelector('[data-role="search-input"]')?.value ?? null,
+      pickCount: document.querySelectorAll('[data-role="pick-hasil"]').length,
+    }), baseIdx + 1);
+
+    await page.locator('[data-role="pick-hasil"]').first().click({ timeout: ACT_MS });
+    const picks = await page.evaluate(() => window.__k.picks.map((p) => JSON.parse(JSON.stringify(p))));
+    const ok =
+      step1.infoOpen &&
+      !step1.voiceOpen &&
+      storedAfterStart === "1" &&
+      interimText === "ber" &&
+      !secondOpen.infoOpen &&
+      secondOpen.voiceOpen &&
+      afterCancel.aborted &&
+      afterCancel.query === "beras" &&
+      afterCancel.pickCount >= 1 &&
+      picks.length === 1 &&
+      /^\d{10}$/.test(picks[0]?.kode ?? "");
+
+    return [[ok, JSON.stringify({ step1, storedAfterStart, interimText, secondOpen, afterCancel, picks })]];
+  });
+
+  await group("V10_onPick", [
+    "V10_onPick ({ onPick }): dialog rekam beraura bulat di tengah sheet 240 px, judul & Batal tetap posisi baseline, tanpa tumpang tindih atau scroll",
+  ], async () => [await checkVoiceAuraDialog("onPick", false)]);
+
+  await scanInput.fill("", { timeout: ACT_MS });
+  await page.waitForFunction(browseRestored, null, { timeout });
 
   // ---------- L1-L8: lapisan data kandidat hasil cari, DB nyata tanpa UI (T-033, D-051) ----------
   // Memanggil dbClient.searchCandidates pada DB di OPFS sesi P4. Tampilan belum berubah (T-034).

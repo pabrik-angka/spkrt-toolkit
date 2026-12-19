@@ -165,11 +165,12 @@ function buildSyncBanner(sync, dbReady) {
 
 /**
  * Memasang UI Cari Kode ke `container` dan menyalakan bootstrap controller.
- * Pengait opsional (T-017, T-026, D-033 butir 3f, D-042); tanpa keduanya perilaku tidak berubah:
+ * Pengait opsional (T-017, T-026, T-030, D-033 butir 3f, D-042, D-052); tanpa keduanya perilaku tidak berubah:
  * - `onScan()`: ikon kamera aktif (label "Scan Dokumen", tanpa keterangan "segera hadir").
  * - `onPick({ kode, nama, namaKual, lk, s })`: tiap variasi kualitas mendapat tombol "Pilih"
  *   dan "Salin kode" disembunyikan; baris yang kodenya tidak bisa dibentuk 10 digit tanpa tombol;
- *   ikon kamera (`scan-button`), mikrofon (`mic-button`), `scan-hint`, dan `pe-24` tidak dipasang (meskipun `onScan` diteruskan).
+ *   ikon kamera (`scan-button`), `scan-hint`, dan `pe-24` tidak dipasang (meskipun `onScan` diteruskan);
+ *   tombol mikrofon (`mic-button`) tetap dipasang di ujung kanan (`end-0`) dan input memakai `pe-11`.
  * @param {HTMLElement} container
  * @param {{ syncManager: object, dbClient: object, onScan?: () => void, onPick?: (choice: object) => void }} deps
  * @returns {{ destroy(): void }}
@@ -197,7 +198,7 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
   // Bilah cari menempel (sticky) sehingga menjadi acuan posisi absolut keterangan Scan Kamera.
   const searchBar = el("div", "sticky top-0 z-10 bg-base-100 py-2 border-b border-base-300");
   const searchField = el("div", "relative min-w-0");
-  const searchInput = el("input", `input font-mono w-full h-11${showScan ? " pe-24" : ""}`, {
+  const searchInput = el("input", `input font-mono w-full h-11 ${showScan ? "pe-24" : "pe-11"}`, {
     role: "search-input",
     type: "search",
     autocomplete: "off",
@@ -292,22 +293,23 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
     voiceSession = session;
   }
 
-  if (showScan) {
-    const micButton = el("button", "btn btn-ghost btn-square absolute end-11 top-0 size-11 p-0", {
-      role: "mic-button",
-      type: "button",
-      title: MIC_LABEL,
-      "aria-label": MIC_LABEL,
-    });
-    micButton.append(
-      el("img", "size-6 pointer-events-none", {
-        src: MIC_ICON_URL,
-        alt: "",
-        width: 24,
-        height: 24,
-      }),
-    );
+  // D-046 & D-052: mikrofon selalu dipasang (end-11 di kiri kamera saat showScan, end-0 saat onPick).
+  const micButton = el("button", `btn btn-ghost btn-square absolute ${showScan ? "end-11" : "end-0"} top-0 size-11 p-0`, {
+    role: "mic-button",
+    type: "button",
+    title: MIC_LABEL,
+    "aria-label": MIC_LABEL,
+  });
+  micButton.append(
+    el("img", "size-6 pointer-events-none", {
+      src: MIC_ICON_URL,
+      alt: "",
+      width: 24,
+      height: 24,
+    }),
+  );
 
+  if (showScan) {
     // D-022: ikon kamera di dalam kotak cari (kanan). aria-disabled (bukan disabled) agar tetap
     // terbaca, bisa difokus, dan bisa disentuh untuk memunculkan keterangan; tanpa teks terlihat.
     // DaisyUI memberi pointer-events: none pada tombol aria-disabled, sehingga sentuhan jatuh ke
@@ -337,108 +339,128 @@ export function mountSearchPage(container, { syncManager, dbClient, onScan, onPi
     searchBar.append(searchField, scanHint);
     // Dengan onScan ikon aktif dan tidak ada keterangan "segera hadir"; tanpa onScan perilaku lama.
     scanButton.addEventListener("click", scanEnabled ? () => onScan() : showScanHint);
-
-    // Dialog info pemakaian pertama (D-046): alert-info digelapkan pada corporate agar kontras >= 4,5:1.
-    voiceInfoDialog = el("dialog", "modal modal-bottom sm:modal-middle", { role: "voice-info" });
-    const infoBox = el("div", "modal-box flex flex-col gap-3");
-    const infoAlert = el(
-      "div",
-      "alert alert-info [[data-theme=corporate]_&]:![--alert-color:color-mix(in_oklab,var(--color-info)_80%,black)] text-sm",
-    );
-    infoAlert.setAttribute("role", "alert");
-    infoAlert.append(el("span", "", { text: VOICE_INFO_TEXT }));
-    const infoActions = el("div", "modal-action mt-1");
-    const infoStartBtn = el(
-      "button",
-      "btn btn-primary [[data-theme=corporate]_&]:[--btn-color:color-mix(in_oklab,var(--color-primary)_90%,black)] min-h-11",
-      {
-        role: "voice-info-start",
-        type: "button",
-        text: "Mulai bicara",
-      },
-    );
-    const infoCancelBtn = el("button", "btn min-h-11", {
-      role: "voice-info-cancel",
-      type: "button",
-      text: "Batal",
-    });
-    infoActions.append(infoStartBtn, infoCancelBtn);
-    infoBox.append(infoAlert, infoActions);
-    const infoBackdrop = el("form", "modal-backdrop", { method: "dialog" });
-    infoBackdrop.append(el("button", "", { type: "submit", text: "tutup" }));
-    voiceInfoDialog.append(infoBox, infoBackdrop);
-
-    // Dialog rekam suara (D-046).
-    voiceDialog = el("dialog", "modal modal-bottom sm:modal-middle", { role: "voice-dialog" });
-    const voiceBox = el("div", "modal-box flex flex-col gap-3");
-    const voiceTitle = el("h2", "text-base font-semibold text-base-content", { text: "Mendengarkan…" });
-    voiceTranscript = el("p", "min-h-6 text-sm font-mono text-base-content/80 break-words", {
-      role: "voice-transcript",
-      text: "",
-    });
-    voiceTranscript.setAttribute("aria-live", "polite");
-    const voiceActions = el("div", "modal-action mt-1");
-    const voiceCancelBtn = el("button", "btn min-h-11", {
-      role: "voice-cancel",
-      type: "button",
-      text: "Batal",
-    });
-    voiceActions.append(voiceCancelBtn);
-    voiceBox.append(voiceTitle, voiceTranscript, voiceActions);
-    const voiceBackdrop = el("form", "modal-backdrop", { method: "dialog" });
-    voiceBackdrop.append(el("button", "", { type: "submit", text: "tutup" }));
-    voiceDialog.append(voiceBox, voiceBackdrop);
-
-    const checkVoiceReady = () => {
-      if (navigator.onLine === false) {
-        showAppToast(document, { text: VOICE_OFFLINE_TEXT, variant: "alert-warning" });
-        return null;
-      }
-      const Recognition = getRecognition(window);
-      if (!Recognition) {
-        showAppToast(document, { text: VOICE_UNSUPPORTED_TEXT, variant: "alert-warning" });
-        return null;
-      }
-      return Recognition;
-    };
-
-    micButton.addEventListener("click", () => {
-      hideScanHint();
-      const Recognition = checkVoiceReady();
-      if (!Recognition) return;
-      if (!readVoiceInfoSeen()) {
-        if (!voiceInfoDialog.open && typeof voiceInfoDialog.showModal === "function") {
-          voiceInfoDialog.showModal();
-        }
-        return;
-      }
-      beginVoiceRecording(Recognition);
-    });
-
-    infoStartBtn.addEventListener("click", () => {
-      saveVoiceInfoSeen();
-      if (voiceInfoDialog.open) voiceInfoDialog.close();
-      const Recognition = checkVoiceReady();
-      if (Recognition) beginVoiceRecording(Recognition);
-    });
-
-    infoCancelBtn.addEventListener("click", () => {
-      if (voiceInfoDialog.open) voiceInfoDialog.close();
-    });
-
-    voiceCancelBtn.addEventListener("click", () => {
-      abortVoiceSession();
-      if (voiceDialog.open) voiceDialog.close();
-    });
-
-    voiceDialog.addEventListener("close", () => {
-      abortVoiceSession();
-      voiceTranscript.textContent = "";
-    });
   } else {
-    searchField.append(searchInput);
+    // D-042 & D-052: mode onPick tanpa scan-button dan scan-hint, tetapi mikrofon tetap di ujung kanan.
+    searchField.append(searchInput, micButton);
     searchBar.append(searchField);
   }
+
+  // Dialog info pemakaian pertama (D-046): alert-info digelapkan pada corporate agar kontras >= 4,5:1.
+  voiceInfoDialog = el("dialog", "modal modal-bottom sm:modal-middle", { role: "voice-info" });
+  const infoBox = el("div", "modal-box flex flex-col gap-3");
+  const infoAlert = el(
+    "div",
+    "alert alert-info [[data-theme=corporate]_&]:![--alert-color:color-mix(in_oklab,var(--color-info)_80%,black)] text-sm",
+  );
+  infoAlert.setAttribute("role", "alert");
+  infoAlert.append(el("span", "", { text: VOICE_INFO_TEXT }));
+  const infoActions = el("div", "modal-action mt-1");
+  const infoStartBtn = el(
+    "button",
+    "btn btn-primary [[data-theme=corporate]_&]:[--btn-color:color-mix(in_oklab,var(--color-primary)_90%,black)] min-h-11",
+    {
+      role: "voice-info-start",
+      type: "button",
+      text: "Mulai bicara",
+    },
+  );
+  const infoCancelBtn = el("button", "btn min-h-11", {
+    role: "voice-info-cancel",
+    type: "button",
+    text: "Batal",
+  });
+  infoActions.append(infoStartBtn, infoCancelBtn);
+  infoBox.append(infoAlert, infoActions);
+  const infoBackdrop = el("form", "modal-backdrop", { method: "dialog" });
+  infoBackdrop.append(el("button", "", { type: "submit", text: "tutup" }));
+  voiceInfoDialog.append(infoBox, infoBackdrop);
+
+  // Dialog rekam suara (D-046, D-052): tinggi 240 px, judul di atas rata kiri, ikon beraura DaisyUI di tengah, Batal di bawah rata kanan.
+  voiceDialog = el("dialog", "modal modal-bottom sm:modal-middle", { role: "voice-dialog" });
+  const voiceBox = el("div", "modal-box relative flex flex-col justify-between h-60");
+  const voiceHeader = el("div", "flex flex-col gap-1");
+  const voiceTitle = el("h2", "text-base font-semibold text-base-content", { text: "Mendengarkan…" });
+  voiceTranscript = el("p", "min-h-6 text-sm font-mono text-base-content/80 break-words", {
+    role: "voice-transcript",
+    text: "",
+  });
+  voiceTranscript.setAttribute("aria-live", "polite");
+  voiceHeader.append(voiceTitle, voiceTranscript);
+  const voiceAura = el(
+    "div",
+    "aura aura-glow aura-md rounded-full text-primary bg-base-200 absolute inset-0 m-auto size-fit",
+    { role: "voice-aura" },
+  );
+  const voiceAuraInner = el("div", "rounded-full bg-base-100 size-20 grid place-items-center");
+  voiceAuraInner.append(
+    el("img", "size-12 pointer-events-none", {
+      role: "voice-icon",
+      src: MIC_ICON_URL,
+      alt: "",
+      "aria-hidden": "true",
+      width: 48,
+      height: 48,
+    }),
+  );
+  voiceAura.append(voiceAuraInner);
+  const voiceActions = el("div", "modal-action mt-1");
+  const voiceCancelBtn = el("button", "btn min-h-11", {
+    role: "voice-cancel",
+    type: "button",
+    text: "Batal",
+  });
+  voiceActions.append(voiceCancelBtn);
+  voiceBox.append(voiceHeader, voiceAura, voiceActions);
+  const voiceBackdrop = el("form", "modal-backdrop", { method: "dialog" });
+  voiceBackdrop.append(el("button", "", { type: "submit", text: "tutup" }));
+  voiceDialog.append(voiceBox, voiceBackdrop);
+
+  const checkVoiceReady = () => {
+    if (navigator.onLine === false) {
+      showAppToast(document, { text: VOICE_OFFLINE_TEXT, variant: "alert-warning" });
+      return null;
+    }
+    const Recognition = getRecognition(window);
+    if (!Recognition) {
+      showAppToast(document, { text: VOICE_UNSUPPORTED_TEXT, variant: "alert-warning" });
+      return null;
+    }
+    return Recognition;
+  };
+
+  micButton.addEventListener("click", () => {
+    hideScanHint();
+    const Recognition = checkVoiceReady();
+    if (!Recognition) return;
+    if (!readVoiceInfoSeen()) {
+      if (!voiceInfoDialog.open && typeof voiceInfoDialog.showModal === "function") {
+        voiceInfoDialog.showModal();
+      }
+      return;
+    }
+    beginVoiceRecording(Recognition);
+  });
+
+  infoStartBtn.addEventListener("click", () => {
+    saveVoiceInfoSeen();
+    if (voiceInfoDialog.open) voiceInfoDialog.close();
+    const Recognition = checkVoiceReady();
+    if (Recognition) beginVoiceRecording(Recognition);
+  });
+
+  infoCancelBtn.addEventListener("click", () => {
+    if (voiceInfoDialog.open) voiceInfoDialog.close();
+  });
+
+  voiceCancelBtn.addEventListener("click", () => {
+    abortVoiceSession();
+    if (voiceDialog.open) voiceDialog.close();
+  });
+
+  voiceDialog.addEventListener("close", () => {
+    abortVoiceSession();
+    voiceTranscript.textContent = "";
+  });
 
   const bannerSlot = el("div");
   const mainSlot = el("div", "flex flex-col gap-2");
