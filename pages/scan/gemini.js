@@ -23,6 +23,10 @@ const SCHEMA = {
   required: ["rows"],
 };
 
+// Spesifikasi tabel yang dibaca: daftar kolom, prompt, dan skema jawaban. Bawaan = tabel komoditas (D-032);
+// spesifikasi lain (mis. ART Blok IV.1, D-054) diberikan lewat parameter `spec` tanpa mengubah jalur komoditas.
+export const KOMODITAS_SPEC = Object.freeze({ fields: FIELDS, prompt: PROMPT, schema: SCHEMA });
+
 export class ScanError extends Error {
   /** @param {"key"|"offline"|"busy"|"bad-response"|"http"} kind */
   constructor(kind, message) {
@@ -32,17 +36,17 @@ export class ScanError extends Error {
   }
 }
 
-export function buildRequest(imageBase64) {
+export function buildRequest(imageBase64, spec = KOMODITAS_SPEC) {
   return {
-    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: imageBase64 } }, { text: PROMPT }] }],
+    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: imageBase64 } }, { text: spec.prompt }] }],
     generationConfig: {
       thinkingConfig: { thinkingLevel: "MEDIUM" },
-      responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } },
+      responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: spec.schema } },
     },
   };
 }
 
-export function parseResponse(body) {
+export function parseResponse(body, spec = KOMODITAS_SPEC) {
   const parts = body?.candidates?.[0]?.content?.parts ?? [];
   const text = parts.filter((p) => typeof p?.text === "string" && !p.thought).map((p) => p.text).join("");
   let rows;
@@ -54,15 +58,22 @@ export function parseResponse(body) {
   if (!Array.isArray(rows) || rows.length === 0) {
     throw new ScanError("bad-response", "Tidak ada baris tabel yang terbaca.");
   }
-  return rows.map((row) => Object.fromEntries(FIELDS.map((f) => [f, String(row?.[f] ?? "").trim()])));
+  return rows.map((row) => Object.fromEntries(spec.fields.map((f) => [f, String(row?.[f] ?? "").trim()])));
 }
 
 const isTimeout = (error) => error?.name === "TimeoutError" || error?.name === "AbortError";
 const timeoutError = (timeoutMs) =>
   new ScanError("offline", `Gemini tidak membalas dalam batas waktu ${Math.round(timeoutMs / 1000)} detik. Coba lagi.`);
 
-export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models = MODELS, timeoutMs = 120000 }) {
-  const body = JSON.stringify(buildRequest(imageBase64));
+export async function readTable({
+  imageBase64,
+  apiKey,
+  fetchImpl = fetch,
+  models = MODELS,
+  timeoutMs = 120000,
+  spec = KOMODITAS_SPEC,
+}) {
+  const body = JSON.stringify(buildRequest(imageBase64, spec));
   const deadline = Date.now() + timeoutMs;
   let notFound = 0;
   let timedOut = false;
@@ -96,7 +107,7 @@ export async function readTable({ imageBase64, apiKey, fetchImpl = fetch, models
           continue;
         }
       }
-      return parseResponse(data);
+      return parseResponse(data, spec);
     }
     if (res.status === 404) {
       notFound += 1;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { FIELDS, MODELS, ScanError, buildRequest, parseResponse, readTable } from "../pages/scan/gemini.js";
+import * as geminiModule from "../pages/scan/gemini.js";
 
 const ROW = { no: "1", jenis: "BERAS", kualitas: "LAHAP", jumlah: "0.5 KG", nilai: "8.000", cara: "1", pasar: "2" };
 const reply = (rows) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ rows }) }] } }] });
@@ -206,4 +207,79 @@ test("anggaran waktu model pertama menyisakan waktu untuk model kedua", async ()
   } finally {
     clearTimeout(keepAlive);
   }
+});
+
+// --- T-037: generalisasi dengan `spec` (D-054). Jalur komoditas tidak boleh berubah sedikit pun. ---
+
+// Diambil dari JSON.stringify(buildRequest("AAA")) pada kode SEBELUM refaktor (931 karakter,
+// SHA-256 16383feee7a29f84ab05324017bf9c905c264305811566655478ffdd38ff209f).
+const KOMODITAS_SNAPSHOT =
+  `{"contents":[{"parts":[{"inline_data":{"mime_type":"image/jpeg","data":"AAA"}},{"text":"Gambar ini tabel daftar komoditas tulisan tangan. Salin setiap baris yang terisi, apa adanya, tanpa memperbaiki ejaan atau menebak. Kolom: no (Nomor Urut), jenis (Jenis Barang), kualitas (Kualitas/Merek), jumlah (Jumlah dan Satuan), nilai (Nilai Rp), cara (kode Cara Perolehan), pasar (kode Jenis Pasar). Sel kosong diisi string kosong."}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"MEDIUM"},"responseFormat":{"text":{"mimeType":"APPLICATION_JSON","schema":{"type":"object","properties":{"rows":{"type":"array","items":{"type":"object","properties":{"no":{"type":"string"},"jenis":{"type":"string"},"kualitas":{"type":"string"},"jumlah":{"type":"string"},"nilai":{"type":"string"},"cara":{"type":"string"},"pasar":{"type":"string"}},"required":["no","jenis","kualitas","jumlah","nilai","cara","pasar"]}}},"required":["rows"]}}}}}`;
+
+const MINI_SPEC = {
+  fields: ["a", "b"],
+  prompt: "PROMPT MINI",
+  schema: {
+    type: "object",
+    properties: {
+      rows: {
+        type: "array",
+        items: { type: "object", properties: { a: { type: "string" }, b: { type: "string" } }, required: ["a", "b"] },
+      },
+    },
+    required: ["rows"],
+  },
+};
+
+test("buildRequest tanpa spec sama persis dengan hasil sebelum refaktor (snapshot, urutan kunci ikut)", () => {
+  assert.equal(JSON.stringify(buildRequest("AAA")), KOMODITAS_SNAPSHOT);
+});
+
+test("KOMODITAS_SPEC diekspor, beku, berisi fields, prompt, schema, dan sama dengan bawaan", () => {
+  const spec = geminiModule.KOMODITAS_SPEC;
+  assert.ok(spec, "KOMODITAS_SPEC harus diekspor");
+  assert.ok(Object.isFrozen(spec));
+  assert.deepEqual(Object.keys(spec).sort(), ["fields", "prompt", "schema"]);
+  assert.deepEqual(spec.fields, [...FIELDS]);
+  assert.equal(JSON.stringify(buildRequest("AAA", spec)), KOMODITAS_SNAPSHOT);
+});
+
+test("buildRequest dengan spec memakai prompt dan skema spec, bukan milik komoditas", () => {
+  const body = buildRequest("AAA", MINI_SPEC);
+  assert.deepEqual(body.contents[0].parts, [
+    { inline_data: { mime_type: "image/jpeg", data: "AAA" } },
+    { text: "PROMPT MINI" },
+  ]);
+  assert.deepEqual(body.generationConfig.responseFormat.text.schema, MINI_SPEC.schema);
+  assert.equal(body.generationConfig.responseFormat.text.mimeType, "APPLICATION_JSON");
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: "MEDIUM" });
+});
+
+test("parseResponse dengan spec hanya memetakan fields milik spec dan merapikan teksnya", () => {
+  const body = reply([{ a: " 1 ", b: 2, jenis: "BERAS", no: "9" }, { a: "" }]);
+  assert.deepEqual(parseResponse(body, MINI_SPEC), [{ a: "1", b: "2" }, { a: "", b: "" }]);
+  assert.throws(() => parseResponse(reply([]), MINI_SPEC), { kind: "bad-response" });
+});
+
+test("readTable meneruskan spec ke permintaan dan ke parseResponse", async () => {
+  let sent;
+  const rows = await readTable({
+    imageBase64: "QUJD",
+    apiKey: "k",
+    spec: MINI_SPEC,
+    fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return res(200, reply([{ a: "1", b: "2", no: "x" }])); },
+  });
+  assert.equal(sent.contents[0].parts[1].text, "PROMPT MINI");
+  assert.deepEqual(sent.generationConfig.responseFormat.text.schema, MINI_SPEC.schema);
+  assert.deepEqual(rows, [{ a: "1", b: "2" }]);
+});
+
+test("readTable tanpa spec tetap mengirim permintaan komoditas yang sama persis", async () => {
+  let body;
+  await readTable({
+    imageBase64: "AAA",
+    apiKey: "k",
+    fetchImpl: async (_url, init) => { body = init.body; return res(200, reply([ROW])); },
+  });
+  assert.equal(body, KOMODITAS_SNAPSHOT);
 });
