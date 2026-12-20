@@ -289,6 +289,46 @@ test("evaluate menormalkan baris: nilai asing dianggap kosong, kunci asing diaba
   assert.ok(ids(evaluate(rules, rt(dirty))).includes("S4-WAJIB-3-6"));
 });
 
+// --- batas ambang umur dan daftar jenjang (T-048, D-057 butir 1) ---
+// Angka batas ditulis apa adanya dari rules/blok-iv1.json dan tabel spec dan SENGAJA tidak dibaca dari JSON:
+// bila angka di JSON bergeser, tes ini harus merah. Tiap asersi memeriksa kehadiran atau ketiadaan ruleId
+// TERTENTU pada baris TERTENTU lewat kunci `<ruleId>#<baris>`, bukan "RT bersih", agar aturan lain tidak
+// menutupi mutan yang menggeser ambang.
+const BARIS_UJI = 1; // baris 0 = kepala rumah tangga lengkap R(); baris 1 = ART yang diuji
+const ORANG = (over = {}) => ({ ...createArtRow(), k3: 3, k4: 1, k6: 1, ...over });
+const memicu = (ruleId, art) => evaluate(real(), rt(R(), art)).some((f) => f.key === `${ruleId}#${BARIS_UJI}`);
+
+// memicuPadaBatas: true bila `when` berbentuk `k5 >= batas` (memicu pada umur = batas, tidak di bawahnya);
+// false bila `when` berbentuk `k5 < batas` atau `expect` berbentuk `k5 >= batas` (memicu di bawah batas, tidak pada batas).
+const AMBANG_UMUR = [
+  { id: "S4-SEKOLAH-ISI", batas: 3, memicuPadaBatas: true, art: (umur) => ORANG({ k5: umur }) },
+  { id: "S4-SEKOLAH-BALITA", batas: 3, memicuPadaBatas: false, art: (umur) => ORANG({ k5: umur, k7: 1 }) },
+  { id: "S4-KERJA-ISI", batas: 10, memicuPadaBatas: true, art: (umur) => ORANG({ k5: umur }) },
+  { id: "S4-KERJA-ANAK", batas: 10, memicuPadaBatas: false, art: (umur) => ORANG({ k5: umur, k12: 1 }) },
+  { id: "S4-KAWIN-UMUR", batas: 10, memicuPadaBatas: false, art: (umur) => ORANG({ k5: umur, k6: 2 }) },
+  { id: "S4-JENJANG-UMUR", batas: 14, memicuPadaBatas: false, art: (umur) => ORANG({ k5: umur, k7: 3, k8: 4, k9: 4 }) },
+];
+
+test("ambang umur: tabel mencakup tepat enam ambang (3 pada dua aturan, 10 pada tiga aturan, 14 pada satu aturan)", () => {
+  assert.deepEqual(
+    AMBANG_UMUR.map((c) => `${c.id}@${c.batas}`),
+    ["S4-SEKOLAH-ISI@3", "S4-SEKOLAH-BALITA@3", "S4-KERJA-ISI@10", "S4-KERJA-ANAK@10", "S4-KAWIN-UMUR@10", "S4-JENJANG-UMUR@14"],
+  );
+});
+
+for (const { id, batas, memicuPadaBatas, art } of AMBANG_UMUR) {
+  test(`ambang umur ${id}: umur ${batas - 1} dan ${batas} memicu sesuai operator di JSON`, () => {
+    assert.equal(memicu(id, art(batas - 1)), !memicuPadaBatas, `${id} pada umur ${batas - 1}`);
+    assert.equal(memicu(id, art(batas)), memicuPadaBatas, `${id} pada umur ${batas}`);
+  });
+}
+
+test("S4-JENJANG-UMUR: hanya k8 = 4 sampai 7 memicu (umur 10); k8 = 1 sampai 3 dan 8 tidak", () => {
+  const dengan = (k8) => memicu("S4-JENJANG-UMUR", ORANG({ k5: 10, k7: 3, k8, k9: 1 }));
+  for (const k8 of [3, 2, 1, 8]) assert.equal(dengan(k8), false, `k8 = ${k8} tidak boleh memicu`);
+  for (const k8 of [4, 5, 6, 7]) assert.equal(dengan(k8), true, `k8 = ${k8} harus memicu`);
+});
+
 // --- logika tiga nilai ---
 const ROW_TFU = { ...createArtRow(), k3: 1, k4: 1, k5: "?" };
 const T = { k: "k3", op: "eq", value: 1 };

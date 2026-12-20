@@ -29,6 +29,19 @@ test("parseCell: umur dua kotak '2 5' atau '25' menjadi 25", () => {
   assert.equal(parseCell("0  5"), 5);
 });
 
+test("parseCell: tiga kotak satu digit '1 1 0' menjadi 110 (batas atas umur)", () => {
+  assert.equal(parseCell("1 1 0"), 110);
+});
+
+test("parseCell: satu kotak hanya satu digit dan paling banyak tiga kotak, selebihnya '?'", () => {
+  // '12 3': kotak pertama berisi dua digit, bukan hasil baca yang sah; jangan jadi 123.
+  assert.equal(parseCell("12 3"), "?");
+  // '1 23': kotak sesudah yang pertama berisi dua digit; sama, jangan jadi 123.
+  assert.equal(parseCell("1 23"), "?");
+  // '1 2 3 4': empat kotak melebihi lebar kolom umur; jangan jadi 1234.
+  assert.equal(parseCell("1 2 3 4"), "?");
+});
+
 test("parseCell: tak terbaca atau tak sah menjadi '?'", () => {
   for (const text of ["?", "abc", "1.5", "-3", "1,5", "12 ab", "99999999999999999999"]) {
     assert.equal(parseCell(text), "?", `masukan ${JSON.stringify(text)}`);
