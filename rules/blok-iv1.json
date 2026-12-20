@@ -1,0 +1,217 @@
+{
+  "versi": 1,
+  "domain": {
+    "k3": [1, 7],
+    "k4": [1, 2],
+    "k5": [0, 110],
+    "k6": [1, 4],
+    "k7": [1, 3],
+    "k8": [1, 7],
+    "k9": [1, 8],
+    "k10": [1, 7],
+    "k11": [1, 3],
+    "k12": [1, 2],
+    "k13": [1, 2],
+    "k14": [1, 7],
+    "k15": [1, 3]
+  },
+  "rules": [
+    {
+      "id": "S4-KRT-BARIS-1",
+      "per": "rt",
+      "level": "error",
+      "expect": { "first": { "k": "k3", "op": "eq", "value": 1 } },
+      "pesan": "Baris pertama harus kepala rumah tangga (kolom (3) = 1)."
+    },
+    {
+      "id": "S4-KRT-TEPAT-1",
+      "per": "rt",
+      "level": "error",
+      "expect": { "count": { "k": "k3", "op": "eq", "value": 1 }, "op": "eq", "value": 1 },
+      "pesan": "Harus ada tepat satu kepala rumah tangga (kolom (3) = 1)."
+    },
+    {
+      "id": "S4-WAJIB-3-6",
+      "per": "art",
+      "level": "error",
+      "expect": {
+        "all": [
+          { "k": "k3", "op": "filled" },
+          { "k": "k4", "op": "filled" },
+          { "k": "k5", "op": "filled" },
+          { "k": "k6", "op": "filled" }
+        ]
+      },
+      "pesan": "Baris {no}: kolom (3), (4), (5), dan (6) wajib terisi."
+    },
+    {
+      "id": "S4-SEKOLAH-ISI",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k5", "op": "gte", "value": 3 },
+      "expect": { "k": "k7", "op": "filled" },
+      "pesan": "Baris {no}: umur 3 tahun ke atas, kolom (7) wajib terisi."
+    },
+    {
+      "id": "S4-SEKOLAH-BALITA",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k5", "op": "lt", "value": 3 },
+      "expect": {
+        "all": [
+          { "k": "k7", "op": "empty" },
+          { "k": "k8", "op": "empty" },
+          { "k": "k9", "op": "empty" }
+        ]
+      },
+      "pesan": "Baris {no}: umur di bawah 3 tahun, kolom (7), (8), dan (9) harus kosong."
+    },
+    {
+      "id": "S4-JENJANG-IJAZAH-ISI",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k7", "op": "in", "value": [2, 3] },
+      "expect": {
+        "all": [
+          { "k": "k8", "op": "filled" },
+          { "k": "k9", "op": "filled" }
+        ]
+      },
+      "pesan": "Baris {no}: kolom (7) = 2 atau 3, kolom (8) dan (9) wajib terisi."
+    },
+    {
+      "id": "S4-SEKOLAH-SARANA",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k7", "op": "eq", "value": 2 },
+      "expect": {
+        "all": [
+          { "k": "k10", "op": "filled" },
+          { "k": "k11", "op": "filled" }
+        ]
+      },
+      "pesan": "Baris {no}: masih sekolah (kolom (7) = 2), kolom (10) dan (11) wajib terisi."
+    },
+    {
+      "id": "S4-SEKOLAH-SARANA-KOSONG",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k7", "op": "in", "value": [1, 3] },
+      "expect": {
+        "all": [
+          { "k": "k10", "op": "empty" },
+          { "k": "k11", "op": "empty" }
+        ]
+      },
+      "pesan": "Baris {no}: kolom (7) = 1 atau 3, kolom (10) dan (11) harus kosong."
+    },
+    {
+      "id": "S4-IJAZAH-JENJANG",
+      "per": "art",
+      "level": "error",
+      "when": {
+        "all": [
+          { "k": "k9", "op": "in", "value": [1, 2, 3, 4, 5, 6, 7] },
+          { "k": "k8", "op": "filled" }
+        ]
+      },
+      "expect": { "k": "k9", "op": "lte", "ref": "k8" },
+      "pesan": "Baris {no}: kolom (9) tidak boleh lebih besar dari kolom (8)."
+    },
+    {
+      "id": "S4-KERJA-ISI",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k5", "op": "gte", "value": 10 },
+      "expect": { "k": "k12", "op": "filled" },
+      "pesan": "Baris {no}: umur 10 tahun ke atas, kolom (12) wajib terisi."
+    },
+    {
+      "id": "S4-KERJA-ANAK",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k5", "op": "lt", "value": 10 },
+      "expect": {
+        "all": [
+          { "k": "k12", "op": "empty" },
+          { "k": "k13", "op": "empty" },
+          { "k": "k14", "op": "empty" },
+          { "k": "k15", "op": "empty" }
+        ]
+      },
+      "pesan": "Baris {no}: umur di bawah 10 tahun, kolom (12) sampai (15) harus kosong."
+    },
+    {
+      "id": "S4-KERJA-2",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k12", "op": "eq", "value": 2 },
+      "expect": {
+        "all": [
+          { "k": "k13", "op": "empty" },
+          { "k": "k14", "op": "empty" },
+          { "k": "k15", "op": "empty" }
+        ]
+      },
+      "pesan": "Baris {no}: kolom (12) = 2, kolom (13), (14), dan (15) harus kosong."
+    },
+    {
+      "id": "S4-KERJA-1",
+      "per": "art",
+      "level": "error",
+      "when": { "k": "k12", "op": "eq", "value": 1 },
+      "expect": {
+        "all": [
+          { "k": "k13", "op": "filled" },
+          { "k": "k14", "op": "filled" },
+          { "k": "k15", "op": "filled" }
+        ]
+      },
+      "pesan": "Baris {no}: kolom (12) = 1, kolom (13), (14), dan (15) wajib terisi."
+    },
+    {
+      "id": "S4-JENJANG-UMUR",
+      "per": "art",
+      "level": "warning",
+      "when": { "k": "k8", "op": "in", "value": [4, 5, 6, 7] },
+      "expect": { "k": "k5", "op": "gte", "value": 14 },
+      "pesan": "Baris {no}: kolom (8) = 4 sampai 7 tetapi umur (kolom (5)) di bawah 14 tahun, periksa kembali."
+    },
+    {
+      "id": "S4-KAWIN-UMUR",
+      "per": "art",
+      "level": "warning",
+      "when": { "k": "k5", "op": "lt", "value": 10 },
+      "expect": { "k": "k6", "op": "eq", "value": 1 },
+      "pesan": "Baris {no}: umur di bawah 10 tahun, kolom (6) seharusnya 1, periksa kembali."
+    }
+  ],
+  "rekap": [
+    { "id": "ART-TOTAL", "label": "Jumlah anggota rumah tangga" },
+    { "id": "ART-LAKI", "label": "Jumlah ART laki-laki", "where": { "k": "k4", "op": "eq", "value": 1 } },
+    { "id": "ART-PEREMPUAN", "label": "Jumlah ART perempuan", "where": { "k": "k4", "op": "eq", "value": 2 } },
+    {
+      "id": "ART-SEKOLAH",
+      "label": "Jumlah ART masih sekolah",
+      "untuk": "kebutuhan sekolah",
+      "where": { "k": "k7", "op": "eq", "value": 2 }
+    },
+    {
+      "id": "ART-WANITA-DEWASA",
+      "label": "Jumlah ART perempuan umur > 12 tahun",
+      "untuk": "wanita dewasa",
+      "where": {
+        "all": [
+          { "k": "k4", "op": "eq", "value": 2 },
+          { "k": "k5", "op": "gt", "value": 12 }
+        ]
+      }
+    },
+    {
+      "id": "ART-BALITA",
+      "label": "Jumlah ART umur < 5 tahun",
+      "untuk": "balita",
+      "where": { "k": "k5", "op": "lt", "value": 5 }
+    }
+  ]
+}
