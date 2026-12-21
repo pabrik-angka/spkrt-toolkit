@@ -23,10 +23,52 @@ function failureSwitches() {
     });
   }
   if (params.get("ls") === "fail") {
+    const originalSetItem = Storage.prototype.setItem;
+    // Dipakai U8b untuk "mencabut kegagalan" sebelum simpan ulang.
+    window.__restoreLs = () => {
+      Storage.prototype.setItem = originalSetItem;
+    };
     Storage.prototype.setItem = function setItem() {
       throw new DOMException("simulasi: kuota localStorage penuh", "QuotaExceededError");
     };
   }
+}
+
+// Dijalankan di halaman index.html (T-038, U1-U10): menghapus data Lembar Bantu agar tiap sesi mulai bersih.
+async function resetLembarStorage() {
+  try {
+    localStorage.clear();
+  } catch {
+    // diabaikan
+  }
+  await new Promise((resolve, reject) => {
+    let request;
+    try {
+      request = indexedDB.deleteDatabase("spkrt-lembar");
+    } catch {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => reject(new Error("deleteDatabase tidak selesai (diblokir?)")), 8000);
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    request.onerror = () => {
+      clearTimeout(timer);
+      reject(request.error);
+    };
+  });
+}
+
+// Menanam satu RT lewat penyimpanan bertingkat yang sama dengan layar (untuk U7/U9/U10 yang butuh data banyak).
+async function seedRt({ tahun, triwulan, nomorRt, art }) {
+  const L = await import("/pages/lembar/rt-store.js");
+  const primary = await L.openIdbBackend();
+  const store = L.createRtStore(L.createFallbackBackend(primary, L.createLocalStorageBackend(localStorage)));
+  const rt = L.createRt({ tahun, triwulan, nomorRt });
+  rt.art = art.map((row) => L.normalizeRt({ tahun, triwulan, nomorRt, art: [row] }).art[0]);
+  await store.save(rt);
 }
 
 // Dipasang di halaman sesudah harness siap: pembantu untuk membuka penyimpanan bertingkat seperti layar kelak.
@@ -116,8 +158,14 @@ export async function run({ page, baseUrl, timeout }) {
   // disimulasikan harus ditangani kode (StoreUnavailableError), bukan bocor sebagai galat konsol atau halaman.
   const unexpected = [];
   const requests = [];
+  // Fase aplikasi (U1-U10) memuat index.html utuh: CDN, SQLite, dan cek versi GitHub ikut berjalan. Di fase itu
+  // hanya pageerror dan console.error yang dihitung; requestfailed dan HTTP >= 400 pihak lain tidak (dicatat di Bukti).
+  let appPhase = false;
   page.on("request", (r) => requests.push({ url: r.url(), type: r.resourceType() }));
-  page.on("requestfailed", (r) => unexpected.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ""}`.trim()));
+  page.on("requestfailed", (r) => {
+    if (appPhase) return;
+    unexpected.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ""}`.trim());
+  });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     if (/favicon\.ico/.test(msg.location()?.url ?? "")) return;
@@ -125,6 +173,7 @@ export async function run({ page, baseUrl, timeout }) {
   });
   page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
   page.on("response", (res) => {
+    if (appPhase) return;
     if (res.status() < 400) return;
     if (new URL(res.url()).pathname === "/favicon.ico") return;
     unexpected.push(`http: ${res.status()} ${res.url()}`);
@@ -372,6 +421,427 @@ export async function run({ page, baseUrl, timeout }) {
           violations.length === 0 && uniquePaths.length === allowedPaths.size,
           violations.length ? `pelanggaran=${violations.map((r) => `${r.type} ${r.url}`).join(" ; ")}` : `jalur=${uniquePaths.join(",")} total=${relevant.length}`,
         ],
+      ];
+    },
+  );
+
+  // ---------- U1-U10 (T-038): layar Dokumen S pada index.html asli ----------
+  // Ditaruh SESUDAH I4 agar I4 tetap hanya melihat request harness. Tiap sesi dimulai dari penyimpanan bersih.
+  appPhase = true;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ACT = 8000;
+  const role = (value) => `[data-role="${value}"]`;
+  const at = (value) => page.locator(role(value));
+  const findings = (level) => page.locator(`${role("s-finding")}[data-level="${level}"]`);
+  const cell = (row, col) => at("s-art-row").nth(row).locator(role(`s-cell-${col}`));
+  const until = async (fn, ms = ACT) => {
+    const end = Date.now() + ms;
+    let last;
+    while (Date.now() < end) {
+      last = await fn();
+      if (last) return last;
+      await page.waitForTimeout(50);
+    }
+    return last;
+  };
+  const summaryText = () =>
+    until(async () => {
+      const text = ((await at("s-summary").first().innerText().catch(() => "")) ?? "").trim();
+      return /^\d+ error, \d+ peringatan$/.test(text) ? text : "";
+    });
+  const openPanelS = async () => {
+    await at("nav-s").evaluate((node) => node.click());
+    await at("s-triwulan").waitFor({ state: "visible", timeout: ACT });
+  };
+  const openApp = async (label, { query = "", open = true } = {}) => {
+    await page.goto(`${baseUrl}/index.html?s=${label}${query}`, { waitUntil: "load", timeout });
+    await page.evaluate(resetLembarStorage);
+    if (open) await openPanelS();
+  };
+  const pick = async (tahun, triwulan) => {
+    await at("s-tahun").fill(String(tahun));
+    await at("s-triwulan").selectOption(String(triwulan));
+  };
+  const addRt = async (nomor) => {
+    await at("s-rt-nomor").fill(nomor);
+    await at("s-rt-add").click({ timeout: ACT });
+  };
+  const openRtFromList = async (nomor) => {
+    await at("s-rt-open").filter({ hasText: `RT ${nomor}` }).first().click({ timeout: ACT });
+    await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+  };
+  const fillRow = async (row, values) => {
+    for (const [col, value] of Object.entries(values)) await cell(row, col).fill(value, { timeout: ACT });
+  };
+  const reloadApp = async () => {
+    await page.reload({ waitUntil: "load", timeout });
+    await openPanelS();
+    await pick(2027, 1);
+  };
+  const beforeUnloadPrevented = () =>
+    page.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  const lsKeys = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("spkrt-lembar-rt:")));
+  // Kontras WCAG: kanvas menerjemahkan oklab/oklch ke sRGB (pola scan_scenario).
+  const ratioOf = (locator) =>
+    locator.evaluate((node) => {
+      const style = getComputedStyle(node);
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const [a, b] = [style.color, style.backgroundColor].map((value) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = value;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, bl, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+        if (alpha !== 255) throw new Error(`warna tidak opak: ${value}`);
+        const lin = [r, g, bl].map((c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+      });
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+  const box = async (locator) => {
+    const b = await locator.boundingBox();
+    return b ? { w: Math.round(b.width), h: Math.round(b.height) } : null;
+  };
+
+  // ----- U1: panel terpasang saat dibuka, status penyimpanan tampil, bawaan tahun dan triwulan -----
+  await group(
+    "U1",
+    [
+      "sebelum panel dibuka belum ada s-triwulan; sesudahnya panel Dokumen S memuat s-triwulan, tanpa 'Masih dalam pengembangan.', dan panel LK tidak berubah",
+      "tahun dan triwulan bawaan mengikuti tanggal sekarang",
+      "s-store-status tampil dengan data-state 'utama' (IndexedDB sehat)",
+    ],
+    async () => {
+      await openApp("U1", { open: false });
+      const mountedBefore = await at("s-triwulan").count();
+      await openPanelS();
+      const panelS = await page.locator(role("panel-s")).innerText();
+      const panelLk = await page.locator(role("panel-lk")).textContent();
+      const expected = await page.evaluate(() => {
+        const d = new Date();
+        return { tahun: String(d.getFullYear()), triwulan: String(Math.floor(d.getMonth() / 3) + 1) };
+      });
+      const got = { tahun: await at("s-tahun").inputValue(), triwulan: await at("s-triwulan").inputValue() };
+      const status = at("s-store-status");
+      const state = await until(() => status.getAttribute("data-state").catch(() => null));
+      return [
+        [
+          mountedBefore === 0 && !panelS.includes("Masih dalam pengembangan.") && panelLk.includes("Masih dalam pengembangan."),
+          `sebelum=${mountedBefore} panelS="${panelS.slice(0, 40).replace(/\s+/g, " ")}" panelLk=${panelLk.includes("Masih dalam pengembangan.")}`,
+        ],
+        [got.tahun === expected.tahun && got.triwulan === expected.triwulan, `dapat=${JSON.stringify(got)} harap=${JSON.stringify(expected)}`],
+        [state === "utama" && (await status.isVisible()), `state=${state}`],
+      ];
+    },
+  );
+
+  // ----- U2 dan U3: tambah RT, tetap ada setelah muat ulang, nomor ganda ditolak -----
+  await group(
+    "U2",
+    ["tambah RT 03 triwulan 1: muncul di s-rt-list dengan jumlah error dan peringatan", "RT 03 tetap ada setelah muat ulang halaman"],
+    async () => {
+      await pick(2027, 1);
+      await addRt("03");
+      const item = at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 03" });
+      await item.first().waitFor({ state: "visible", timeout: ACT });
+      const text = await until(async () => {
+        const t = ((await item.first().innerText()) ?? "").replace(/\s+/g, " ");
+        return /\d+ error, \d+ peringatan/.test(t) ? t : "";
+      });
+      await reloadApp();
+      const again = await until(async () => (await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 03" }).count()) === 1);
+      return [
+        [Boolean(text), `teks="${text}"`],
+        [again === true, `sesudahMuatUlang=${again}`],
+      ];
+    },
+  );
+  await group("U3", ["nomor ganda ditolak dengan pesan", "tidak ada RT kedua di s-rt-list"], async () => {
+    await addRt("03");
+    const message = await until(async () => {
+      const t = ((await at("s-rt-msg").first().innerText().catch(() => "")) ?? "").trim();
+      return /sudah ada/i.test(t) ? t : "";
+    });
+    const count = await at("s-rt-list").locator(role("s-rt-open")).count();
+    return [
+      [Boolean(message), `pesan="${message}"`],
+      [count === 1, `jumlahRt=${count}`],
+    ];
+  });
+
+  // ----- U4: isi baris, temuan error -----
+  // Plan menyebut k3=1,k4=1,k5=30,k6=2 saja untuk "0 error", tetapi umur 30 mewajibkan k7 (S4-SEKOLAH-ISI) dan
+  // k12 (S4-KERJA-ISI) di rules/blok-iv1.json; baris sah memakai k7=1 dan k12=2 (ruling dicatat di Bukti).
+  await group(
+    "U4",
+    ["baris sah (k3=1,k4=1,k5=30,k6=2,k7=1,k12=2): s-summary '0 error'", "k5=2 dengan k7=2: muncul s-finding level error bertuliskan 'Error'"],
+    async () => {
+      await openRtFromList("03");
+      await at("s-art-add").click({ timeout: ACT });
+      await fillRow(0, { k3: "1", k4: "1", k5: "30", k6: "2", k7: "1", k12: "2" });
+      const valid = await summaryText();
+      await fillRow(0, { k5: "2", k7: "2" });
+      const errorText = await until(async () => (await findings("error").count()) > 0 && (await findings("error").first().innerText()));
+      const after = await summaryText();
+      return [
+        [valid === "0 error, 0 peringatan", `summary="${valid}"`],
+        [typeof errorText === "string" && /Error/.test(errorText) && !/^0 error/.test(after), `finding="${String(errorText).replace(/\s+/g, " ").slice(0, 80)}" summary="${after}"`],
+      ];
+    },
+  );
+
+  // ----- U5: sel "?" hanya menghasilkan warning TAK-TERBACA -----
+  await group("U5", ["sel diisi huruf (jadi '?'): satu warning TAK-TERBACA dan nol error baru"], async () => {
+    await fillRow(0, { k5: "30", k7: "1" });
+    const clean = await summaryText();
+    await fillRow(0, { k6: "x" });
+    const summary = await until(async () => ((await summaryText()) === "0 error, 1 peringatan" ? "0 error, 1 peringatan" : ""));
+    const tak = page.locator(`${role("s-finding")}[data-key^="TAK-TERBACA"]`);
+    const errors = await findings("error").count();
+    return [[clean === "0 error, 0 peringatan" && summary === "0 error, 1 peringatan" && (await tak.count()) === 1 && (await tak.first().getAttribute("data-level")) === "warning" && errors === 0, `awal="${clean}" sesudah="${summary}" tak=${await tak.count()} error=${errors}`]];
+  });
+
+  // ----- U6: "Sudah dicek" hanya untuk warning, bertahan setelah muat ulang -----
+  await group(
+    "U6",
+    ["warning punya tombol 'Sudah dicek'; setelah ditekan hilang dari hitungan dan s-finding", "tanda tetap ada setelah muat ulang halaman", "temuan error tidak punya tombol 'Sudah dicek'"],
+    async () => {
+      const tak = page.locator(`${role("s-finding")}[data-key^="TAK-TERBACA"]`);
+      await tak.first().locator(role("s-finding-dismiss")).click({ timeout: ACT });
+      const afterDismiss = await until(async () => ((await summaryText()) === "0 error, 0 peringatan" ? "ok" : ""));
+      const gone = (await tak.count()) === 0;
+      await reloadApp();
+      await openRtFromList("03");
+      const persisted = await summaryText();
+      const goneAgain = (await tak.count()) === 0;
+      await fillRow(0, { k5: "2", k7: "2" });
+      await until(async () => (await findings("error").count()) > 0);
+      const errorCount = await findings("error").count();
+      const dismissOnError = await page.locator(`${role("s-finding")}[data-level="error"] ${role("s-finding-dismiss")}`).count();
+      return [
+        [afterDismiss === "ok" && gone, `sesudahDicek=${afterDismiss} hilang=${gone}`],
+        [persisted === "0 error, 0 peringatan" && goneAgain, `sesudahMuatUlang="${persisted}" hilang=${goneAgain}`],
+        [errorCount > 0 && dismissOnError === 0, `error=${errorCount} tombolPadaError=${dismissOnError}`],
+      ];
+    },
+  );
+
+  // ----- U7: menghapus baris tidak memindahkan tanda "sudah dicek" ke ART lain -----
+  await group("U7", ["hapus baris 1 dari dua baris yang berwarning: tanda dicek baris 1 tidak pindah ke baris yang tersisa"], async () => {
+    await addRt("04");
+    await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+    await at("s-art-add").click({ timeout: ACT });
+    await at("s-art-add").click({ timeout: ACT });
+    await fillRow(0, { k5: "10", k8: "4" });
+    await fillRow(1, { k5: "10", k8: "4" });
+    const w0 = page.locator(`${role("s-finding")}[data-key="S4-JENJANG-UMUR#0"]`);
+    const w1 = page.locator(`${role("s-finding")}[data-key="S4-JENJANG-UMUR#1"]`);
+    const both = (await w0.count()) === 1 && (await w1.count()) === 1;
+    await w0.locator(role("s-finding-dismiss")).click({ timeout: ACT });
+    const onlyOneLeft = (await w0.count()) === 0 && (await w1.count()) === 1;
+    // Hapus butuh dua ketukan (penjaga salah ketuk): ketukan pertama menandai, kedua menghapus.
+    await at("s-art-row").nth(0).locator(role("s-art-remove")).click({ timeout: ACT });
+    await at("s-art-row").nth(0).locator(role("s-art-remove")).click({ timeout: ACT });
+    await until(async () => (await at("s-art-row").count()) === 1);
+    const rows = await at("s-art-row").count();
+    const remaining = await until(async () => (await w0.count()) === 1);
+    const visibleDismiss = (await w0.locator(role("s-finding-dismiss")).count()) === 1;
+    const checked = await page.locator(role("s-finding-checked")).count();
+    return [[both && onlyOneLeft && rows === 1 && remaining === true && visibleDismiss && checked === 0, `awal=${both} satuTersisa=${onlyOneLeft} baris=${rows} peringatanBaris1Muncul=${remaining} tombol=${visibleDismiss} sudahDicek=${checked}`]];
+  });
+
+  // ----- U8: IndexedDB gagal -> penyimpanan cadangan -----
+  await group(
+    "U8",
+    ["indexedDB.open dipaksa gagal: s-store-status data-state 'cadangan' dengan teks penyimpanan cadangan", "RT tetap bisa ditambah, tersimpan di localStorage, dan bertahan setelah muat ulang"],
+    async () => {
+      await openApp("U8", { query: "&idb=fail" });
+      await pick(2027, 1);
+      const status = at("s-store-status");
+      const state = await until(() => status.getAttribute("data-state").catch(() => null));
+      const text = ((await status.innerText()) ?? "").replace(/\s+/g, " ");
+      await addRt("05");
+      await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 05" }).first().waitFor({ state: "visible", timeout: ACT });
+      const stateAfter = await status.getAttribute("data-state");
+      const keys = await lsKeys();
+      await reloadApp();
+      const back = await until(async () => (await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 05" }).count()) === 1);
+      return [
+        [state === "cadangan" && /cadangan/i.test(text), `state=${state} teks="${text.slice(0, 90)}"`],
+        [stateAfter === "cadangan" && keys.includes("spkrt-lembar-rt:2027-T1-05") && back === true, `sesudahTambah=${stateAfter} kunci=${JSON.stringify(keys)} setelahMuatUlang=${back}`],
+      ];
+    },
+  );
+
+  // ----- U8b: IndexedDB dan localStorage sama-sama gagal -----
+  await group(
+    "U8b",
+    [
+      "simpan gagal di kedua tingkat: s-store-status data-state 'gagal' terlihat dan RT tetap di layar",
+      "isian tetap bisa diedit di layar (k5=33 bertahan)",
+      "s-fail-download menghasilkan berkas JSON berisi RT yang ada di layar",
+      "s-fail-copy menyalin RT yang sama",
+      "peringatan beforeunload hanya selama belum tersimpan; s-fail-retry setelah kegagalan dicabut menyimpan (status 'cadangan') dan melepas peringatan",
+    ],
+    async () => {
+      await openApp("U8b", { query: "&idb=fail&ls=fail" });
+      await pick(2027, 1);
+      const status = at("s-store-status");
+      const preventedBefore = await beforeUnloadPrevented();
+      await addRt("06");
+      const failed = await until(async () => ((await status.getAttribute("data-state")) === "gagal" ? "gagal" : ""));
+      await at("s-art-add").click({ timeout: ACT });
+      await fillRow(0, { k5: "33" });
+      const value = await cell(0, "k5").inputValue();
+      const stillFailed = (await status.getAttribute("data-state")) === "gagal";
+      const rtOnScreen = await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 06" }).count();
+      const preventedDuring = await beforeUnloadPrevented();
+
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: ACT }), at("s-fail-download").click({ timeout: ACT })]);
+      const { readFile } = await import("node:fs/promises");
+      const fileText = await readFile(await download.path(), "utf8");
+      const file = JSON.parse(fileText);
+      const fileOk =
+        file.app === "spkrt-toolkit" &&
+        file.format === "lembar-bantu" &&
+        Array.isArray(file.rts) &&
+        file.rts.length === 1 &&
+        file.rts[0].id === "2027-T1-06" &&
+        file.rts[0].art?.[0]?.k5 === 33 &&
+        /\.json$/.test(download.suggestedFilename());
+
+      await page.evaluate(() => {
+        window.__copied = null;
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (text) => {
+              window.__copied = text;
+            },
+          },
+        });
+      });
+      await at("s-fail-copy").click({ timeout: ACT });
+      const copied = await until(() => page.evaluate(() => window.__copied));
+      const copiedRts = copied ? JSON.parse(copied).rts : null;
+      const copyOk = Boolean(copied) && JSON.stringify(copiedRts) === JSON.stringify(file.rts);
+
+      await page.evaluate(() => window.__restoreLs());
+      await at("s-fail-retry").click({ timeout: ACT });
+      const recovered = await until(async () => ((await status.getAttribute("data-state")) === "cadangan" ? "cadangan" : ""));
+      const preventedAfter = await beforeUnloadPrevented();
+      const keys = await lsKeys();
+      return [
+        [failed === "gagal" && stillFailed && rtOnScreen === 1 && (await status.isVisible()), `state=${failed} rt=${rtOnScreen}`],
+        [value === "33", `k5="${value}"`],
+        [fileOk, `berkas=${fileText.slice(0, 60).replace(/\s+/g, " ")} nama=${download.suggestedFilename()}`],
+        [copyOk, `disalin=${Boolean(copied)} samaDenganBerkas=${copyOk}`],
+        [
+          preventedBefore === false && preventedDuring === true && recovered === "cadangan" && preventedAfter === false && keys.includes("spkrt-lembar-rt:2027-T1-06"),
+          `sebelum=${preventedBefore} saatGagal=${preventedDuring} setelahRetry=${preventedAfter} status=${recovered} kunci=${JSON.stringify(keys)}`,
+        ],
+      ];
+    },
+  );
+
+  // ----- U10 dan U9: rekap dan tampilan (data contoh sama dengan tes computeRekap T-035) -----
+  const SAMPLE_ART = [
+    { k3: 1, k4: 1, k5: 40, k6: 2, k7: 1, k12: 2 },
+    { k3: 2, k4: 2, k5: 38, k6: 2, k7: 1, k12: 2 },
+    { k3: 3, k4: 2, k5: 14, k6: 1, k7: 2, k8: 3, k9: 3, k10: 1, k11: 1, k12: 2 },
+    { k3: 3, k4: 1, k5: 4, k6: 1, k7: 1 },
+    { k3: 3, k4: 2, k5: 4, k6: 1, k7: 1 },
+  ];
+  let u10SetupError = null;
+  try {
+    await openApp("U10", { open: false });
+    await page.evaluate(seedRt, { tahun: 2027, triwulan: 1, nomorRt: "07", art: SAMPLE_ART });
+    await openPanelS();
+    await pick(2027, 1);
+    await openRtFromList("07");
+  } catch (error) {
+    u10SetupError = String(error?.message ?? error).split("\n")[0];
+  }
+  const rekapMap = async () =>
+    page.evaluate(() =>
+      Object.fromEntries([...document.querySelectorAll('[data-role="s-rekap-item"]')].map((n) => [n.getAttribute("data-id"), n.textContent.replace(/\s+/g, " ").trim()])),
+    );
+  await group(
+    "U10",
+    ["s-rekap memuat enam s-rekap-item dengan angka data contoh: 5, 2, 3, 1, 2, 2", "sel '?' pada kolom rekap dilaporkan 'belum pasti', tidak dihitung diam-diam"],
+    async () => {
+      if (u10SetupError) throw new Error(`persiapan gagal: ${u10SetupError}`);
+      await at("s-rekap").waitFor({ state: "visible", timeout: ACT });
+      await until(async () => (await at("s-rekap-item").count()) === 6);
+      const base = await rekapMap();
+      const num = (id, map) => (map[id] ?? "").match(/(\d+)\s*(\(\+(\d+) belum pasti\))?\s*$/);
+      const wanted = { "ART-TOTAL": 5, "ART-LAKI": 2, "ART-PEREMPUAN": 3, "ART-SEKOLAH": 1, "ART-WANITA-DEWASA": 2, "ART-BALITA": 2 };
+      const baseOk = Object.entries(wanted).every(([id, n]) => {
+        const m = num(id, base);
+        return m && Number(m[1]) === n && !m[2];
+      });
+      await fillRow(4, { k4: "x" });
+      await until(async () => /belum pasti/.test((await rekapMap())["ART-LAKI"] ?? ""));
+      const after = await rekapMap();
+      const laki = num("ART-LAKI", after);
+      const perempuan = num("ART-PEREMPUAN", after);
+      const dewasa = num("ART-WANITA-DEWASA", after);
+      const total = num("ART-TOTAL", after);
+      const uncertainOk =
+        laki && Number(laki[1]) === 2 && Number(laki[3]) === 1 && perempuan && Number(perempuan[1]) === 2 && Number(perempuan[3]) === 1 && dewasa && Number(dewasa[1]) === 2 && !dewasa[2] && total && Number(total[1]) === 5 && !total[2];
+      return [
+        [baseOk && Object.keys(base).length === 6, `rekap=${JSON.stringify(base)}`],
+        [Boolean(uncertainOk), `laki="${after["ART-LAKI"]}" perempuan="${after["ART-PEREMPUAN"]}" dewasa="${after["ART-WANITA-DEWASA"]}"`],
+      ];
+    },
+  );
+  await group(
+    "U9",
+    ["kontras teks temuan (error dan warning) >= 4,5:1 di corporate dan sunset", "target sentuh s-art-add, s-rt-add, s-finding-dismiss, dan semua s-cell-* >= 44 px", "tanpa scroll horizontal di 390 px"],
+    async () => {
+      await fillRow(0, { k5: "2", k7: "2" }); // memastikan ada error dan warning sekaligus
+      await until(async () => (await findings("error").count()) > 0 && (await findings("warning").count()) > 0);
+      const ratios = {};
+      const previous = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
+      try {
+        for (const theme of ["corporate", "sunset"]) {
+          await page.evaluate((value) => {
+            document.documentElement.dataset.theme = value;
+          }, theme);
+          await page.waitForTimeout(400);
+          ratios[theme] = {
+            error: await ratioOf(findings("error").first()),
+            warning: await ratioOf(findings("warning").first()),
+            tombol: await ratioOf(at("s-finding-dismiss").first()),
+          };
+        }
+      } finally {
+        await page.evaluate((value) => {
+          document.documentElement.dataset.theme = value;
+        }, previous);
+      }
+      const contrastOk = Object.values(ratios).every((r) => Object.values(r).every((v) => v >= 4.5));
+      const targets = {
+        artAdd: await box(at("s-art-add")),
+        rtAdd: await box(at("s-rt-add")),
+        dismiss: await box(at("s-finding-dismiss").first()),
+      };
+      const cellSizes = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-role^="s-cell-"]')].map((n) => {
+          const r = n.getBoundingClientRect();
+          return [Math.round(r.width), Math.round(r.height)];
+        }),
+      );
+      const targetsOk =
+        Object.values(targets).every((b) => b && b.w >= 44 && b.h >= 44) && cellSizes.length === 13 * SAMPLE_ART.length && cellSizes.every(([w, h]) => w >= 44 && h >= 44);
+      const noScroll = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+      return [
+        [contrastOk, JSON.stringify(ratios)],
+        [targetsOk, `${JSON.stringify(targets)} sel=${cellSizes.length} terkecil=${JSON.stringify(cellSizes.reduce((m, s) => (s[0] * s[1] < m[0] * m[1] ? s : m), [1e9, 1e9]))}`],
+        [noScroll.scroll <= noScroll.inner, `scrollWidth=${noScroll.scroll} innerWidth=${noScroll.inner}`],
       ];
     },
   );

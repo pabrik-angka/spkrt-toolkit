@@ -44,6 +44,12 @@ const LOCAL_ASSETS = [
   "pages/scan/crop-math.js",
   "pages/scan/crop.js",
   "pages/scan/scan.js",
+  "rules/blok-iv1.json",
+  "pages/lembar/art-model.js",
+  "pages/lembar/rules.js",
+  "pages/lembar/rt-store.js",
+  "pages/lembar/transfer.js",
+  "pages/lembar/dokumen-s.js",
   "assets/icons/camera.png",
   "assets/icons/search.png",
   "assets/icons/mic.png",
@@ -502,7 +508,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         cariAttached &&
         navLkActive &&
         sVisible &&
-        sText === "Masih dalam pengembangan." &&
+        sText.includes("Dokumen S: Keterangan ART") &&
         opened &&
         closedEsc &&
         sStillVisible &&

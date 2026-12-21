@@ -281,6 +281,7 @@ test("3 precache mencakup closure impor shell dan ikon yang dirujuk new URL", as
     "assets/icons/icon-maskable-512.png",
     "assets/icons/apple-touch-icon.png",
     "assets/icons/favicon.ico",
+    "rules/blok-iv1.json",
   ]) {
     files.add(extra);
   }
@@ -302,6 +303,12 @@ test("3 precache mencakup closure impor shell dan ikon yang dirujuk new URL", as
     "pages/search/rank.js",
     "assets/icons/camera.png",
     "assets/icons/search.png",
+    "pages/lembar/art-model.js",
+    "pages/lembar/rules.js",
+    "pages/lembar/rt-store.js",
+    "pages/lembar/transfer.js",
+    "pages/lembar/dokumen-s.js",
+    "rules/blok-iv1.json",
   ]) {
     assert.ok(files.has(guard), `penelusur melewatkan ${guard}`);
   }
@@ -497,7 +504,7 @@ test("14 refresh-shell sukses mengganti semua berkas lokal dengan cache reload d
   const sw = loadServiceWorker();
   await sw.install();
   const { local, urls: urlsBefore } = await shellState(sw);
-  assert.ok(local.length >= 31, `berkas lokal ter-precache terlalu sedikit: ${local.length}`);
+  assert.ok(local.length >= 37, `berkas lokal ter-precache terlalu sedikit: ${local.length}`);
   sw.setFetch(versioned("v2"));
   const before = sw.calls.length;
   const { replies } = await sw.dispatchMessage({ type: "refresh-shell" });

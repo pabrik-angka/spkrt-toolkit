@@ -8,6 +8,7 @@ import { applyUpdate, checkVersion, markInstalled } from "./app-update.js";
 import { mountSearchPage } from "../pages/search/search.js";
 import { mountScanPage } from "../pages/scan/scan.js";
 import { createStore } from "../pages/scan/store.js";
+import { mountDokumenS } from "../pages/lembar/dokumen-s.js";
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -95,6 +96,7 @@ const navItems = [
   { nav: byRole("nav-lk"), panel: byRole("panel-lk") },
   { nav: byRole("nav-s"), panel: byRole("panel-s") },
 ];
+let dokumenSView = null;
 for (const { nav } of navItems) {
   nav.addEventListener("click", () => {
     for (const item of navItems) {
@@ -105,6 +107,8 @@ for (const { nav } of navItems) {
       item.panel.hidden = !active;
     }
     drawerToggle.checked = false;
+    // Dokumen S dipasang saat panel itu pertama dibuka (bukan saat aplikasi mulai) dan tidak dibongkar lagi.
+    if (nav === byRole("nav-s") && !dokumenSView) dokumenSView = mountDokumenS(document.getElementById("app-dokumen-s"));
   });
 }
 menuButton.addEventListener("keydown", (event) => {

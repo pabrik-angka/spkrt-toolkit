@@ -9,7 +9,7 @@
 // - Tanpa skipWaiting otomatis agar tab terbuka tidak mencampur modul lama dan baru.
 // Naikkan SHELL_VERSION hanya bila daftar precache atau kontrak ekspor antar-modul berubah.
 
-const SHELL_VERSION = "v13";
+const SHELL_VERSION = "v14";
 const SHELL_PREFIX = "spkrt-shell-";
 const SHELL_CACHE = SHELL_PREFIX + SHELL_VERSION;
 
@@ -40,6 +40,12 @@ const LOCAL_ASSETS = [
   "./pages/scan/crop-math.js",
   "./pages/scan/crop.js",
   "./pages/scan/scan.js",
+  "./rules/blok-iv1.json",
+  "./pages/lembar/art-model.js",
+  "./pages/lembar/rules.js",
+  "./pages/lembar/rt-store.js",
+  "./pages/lembar/transfer.js",
+  "./pages/lembar/dokumen-s.js",
   "./assets/icons/camera.png",
   "./assets/icons/search.png",
   "./assets/icons/mic.png",
