@@ -4,61 +4,75 @@
 
 ## Gambaran Umum
 
-SPKRT R&D adalah aplikasi web PWA static (Zero Build) yang di-deploy di GitHub Pages. Aplikasi terdiri dari dua fitur utama: (1) **pencarian & drill-down kode komoditas** dari master data yang diimpor dari Excel ke SQLite, dengan input berupa kata kunci teks atau hasil scan kamera; (2) **validasi konsistensi kuesioner** berdasarkan rule .json yang dapat diperbarui. Data master disajikan dalam dua format: `hierarchy.json` (hierarki KELOMPOK/SUBKELOMPOK/KELAS, dimuat instan) dan `master-komoditas.sqlite` (data penuh + FTS5, dimuat lazy). Semua data diambil dari GitHub Pages saat pertama kali diakses, lalu disimpan di storage lokal perangkat (IndexedDB / Cache API / OPFS) agar bisa dipakai offline.
+SPKRT R&D adalah aplikasi web PWA static yang dibangun dengan TypeScript, Vite, dan React, lalu di-deploy ke GitHub Pages lewat GitHub Actions (D-059; `main` masih Zero Build sampai T-058). Aplikasi terdiri dari dua fitur utama: (1) **pencarian & drill-down kode komoditas** dari master data yang diimpor dari Excel ke SQLite, dengan input berupa kata kunci teks atau hasil scan kamera; (2) **validasi konsistensi kuesioner** berdasarkan rule .json yang dapat diperbarui. Data master disajikan dalam dua format: `hierarchy.json` (hierarki KELOMPOK/SUBKELOMPOK/KELAS, dimuat instan) dan `master-komoditas.sqlite` (data penuh + FTS5, dimuat lazy). Semua data diambil dari GitHub Pages saat pertama kali diakses, lalu disimpan di storage lokal perangkat (IndexedDB / Cache API / OPFS) agar bisa dipakai offline.
 
 ## Komponen
 
-| Komponen                   | Lokasi                                                     | Tanggung jawab                                                                                                                              |
-| -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shell UI                   | `index.html`, `css/app.css`, `js/app.js`                   | Layout utama, navigasi tab, bootstrap aplikasi, wrapper PWA                                                                                 |
-| Halaman Pencarian          | `pages/search/` (`search.js`, `format.js`, `drilldown.js`) | Layar Search-first (Opsi A): input kata kunci + drill-down kategori, hasil tergabung komoditas/kualitas, modal variasi kualitas, salin kode |
-| Scanner Kamera             | `js/scanner.js`                                            | Akses kamera via `getUserMedia`, decode teks/barcode (fase berikut; placeholder non-aktif di Jalur A)                                       |
-| Halaman Validasi           | `pages/validate/`                                          | Muat rule .json, terima input data kuesioner, tampilkan rekomendasi pengecekan (Jalur B)                                                    |
-| DB Engine                  | `js/db.js`, `js/db-worker.js`, `js/db-queries.js`          | Query builder + Web Worker `@sqlite.org/sqlite-wasm` (`opfs-sahpool` tanpa COOP/COEP + fallback `sqlite3_deserialize`)                      |
-| Rule Engine                | `js/rules.js`                                              | Load, parse, dan evaluasi rule .json konsistensi antar-isian kuesioner (Jalur B)                                                            |
-| Sync Manager               | `js/sync.js`                                               | Unduh `hierarchy.json` & DB master dari GitHub Pages, cek `excel_sha256`, fallback offline via Cache API                                    |
-| Service Worker             | `sw.js`                                                    | Cache app shell, aset CDN ter-pin (`sqlite3.mjs`/`sqlite3.wasm`/DaisyUI), offline fallback                                                  |
-| Data Master                | `data/master-komoditas.sqlite`                             | Database komoditas SQLite (hasil ekstraksi PDF + konversi Excel, di-host di GitHub Pages)                                                   |
-| Hierarki Cache             | `data/hierarchy.json`                                      | Snapshot level KELOMPOK/SUBKELOMPOK/KELAS saja (~76,6 KB); dimuat instan saat app buka untuk drill-down awal sebelum SQLite siap            |
-| Pipeline Ekstraksi & Build | `tools/`                                                   | Script offline (Python) untuk parse PDF kuesioner, generate SQLite, dan audit data master                                                   |
-| Rule JSON                  | `data/rules/`                                              | File .json per jenis kuesioner berisi aturan konsistensi; dapat diperbarui mandiri tanpa rebuild (Jalur B)                                  |
-| Manifest PWA & Aset        | `manifest.json`, `assets/icon.svg`                         | Metadata installable app (`start_url: "./"`, `display: "standalone"`)                                                                       |
+Susunan setelah migrasi (D-059).
+
+| Komponen | Lokasi | Tanggung jawab |
+| --- | --- | --- |
+| Shell UI | `index.html`, `src/main.tsx`, `src/app/` | Bootstrap React, header, drawer, pemilihan panel, tema, provider layanan, registrasi SW, sambungan antar-fitur |
+| Cari Kode | `src/features/search/` | Kata kunci dan suara, drill-down hierarki, ranking hasil, variasi kualitas, salin kode, mode Pilih manual |
+| Scan Dokumen | `src/features/scan/` | Foto dan crop, baca tabel lewat Gemini, cocokkan kode, periksa hasil, draf |
+| Dokumen S (Lembar Bantu) | `src/features/lembar/` | Data RT dan ART, aturan Blok IV.1, rekap, penyimpanan bertingkat, ekspor |
+| Komponen UI | `src/components/` | `ui/` (ReUI, shadcn/ui), `common/` (buatan sendiri, mis. Cropper), `kokonutui/` (nanti) |
+| DB Engine | `src/services/db/` | Query builder dan Web Worker `@sqlite.org/sqlite-wasm` (`opfs-sahpool`, fallback `sqlite3_deserialize`) |
+| Sync Manager | `src/services/sync/` | Unduh `hierarchy.json` dan DB master, cek `excel_sha256`, fallback offline lewat Cache API |
+| Klien Gemini | `src/services/gemini/` | Permintaan baca tabel dari gambar, dipakai scan dan lembar |
+| Versi dan Update | `src/services/app-update/` | Cek rilis GitHub dan terapkan update lewat service worker |
+| Fungsi Bersama | `src/lib/` | Format kode, badge halaman, tema |
+| Service Worker | `src/pwa/sw.ts` | Precache shell hasil build dan aset CDN ter-pin, offline; `./data/**` tidak dicegat |
+| Data Master | `public/data/` | `master-komoditas.sqlite` dan `hierarchy.json` (level KELOMPOK/SUBKELOMPOK/KELAS) |
+| Aturan JSON | `public/rules/` | Aturan konsistensi per blok (`blok-iv1.json`) |
+| Manifest PWA dan Aset | `public/manifest.json`, `public/assets/` | Metadata aplikasi terpasang dan ikon |
+| Pipeline Data | `tools/` | Script Python untuk parse PDF, bangun SQLite, audit data master; `webcheck` untuk uji web |
+| Deploy | `.github/workflows/deploy.yml` | Typecheck, tes, build, terbit ke GitHub Pages |
 
 ## Struktur Folder
 
+Struktur setelah migrasi (D-059). `main` masih memakai susunan lama (`js/`, `pages/`, `css/`) sampai T-058.
+
 ```text
 spkrt-toolkit/
-├── index.html              # Shell UI PWA (DaisyUI 5 + Tailwind 4 CDN)
-├── manifest.json           # Manifest PWA (path relatif ./)
-├── sw.js                   # Service Worker (cache shell + CDN ter-pin + data)
-├── assets/
-│   └── icon.svg            # Ikon PWA
-├── css/
-│   └── app.css             # Styling tambahan di atas DaisyUI
-├── js/
-│   ├── app.js              # Bootstrap aplikasi, tab, registrasi SW
-│   ├── db-queries.js       # Pure SQL builder & FTS5 escaping
-│   ├── db-worker.js        # Web Worker @sqlite.org/sqlite-wasm (opfs-sahpool / fallback memory)
-│   ├── db.js               # Promise RPC client ke db-worker
-│   ├── sync.js             # Sync Manager (cek excel_sha256, progress, Cache API)
-│   ├── scanner.js          # [fase lanjut] Scanner kamera OCR/barcode
-│   └── rules.js            # [Jalur B] Rule engine validasi
-├── pages/
-│   ├── search/
-│   │   ├── format.js       # Formatter badge halaman (exact/fallback_kelas/derived/none)
-│   │   ├── drilldown.js    # Navigator tree hierarchy.json
-│   │   └── search.js       # Controller & UI Search-first + modal kualitas
-│   └── validate/           # [Jalur B] UI validasi konsistensi
-├── data/
-│   ├── hierarchy.json
-│   ├── mapping_halaman.json
-│   ├── master-komoditas.sqlite
-│   └── rules/              # [Jalur B]
-├── tools/                  # Script Python pipeline & audit master
-├── tests/                  # Unit test Python (test_*.py) & JS native node --test (test_*.test.js)
-├── docs/superpowers/plans/ # Rencana implementasi
-└── doc/                    # Sumber PDF/Excel & laporan audit (read-only bagi app)
+  index.html                 # shell, wajib di akar
+  package.json  package-lock.json
+  vite.config.ts  tsconfig.json  components.json
+  public/                    # disalin apa adanya ke dist/
+    assets/icons/
+    data/                    # master-komoditas.sqlite, hierarchy.json
+    rules/                   # blok-iv1.json
+    manifest.json
+  src/
+    main.tsx
+    vite-env.d.ts
+    app/                     # App, header, drawer, tema, provider; menyambung antar-fitur
+    styles/index.css         # Tailwind + token tema corporate/sunset
+    pwa/sw.ts                # service worker (hasil: dist/sw.js)
+    features/
+      search/  domain/  ui/         index.ts
+      scan/    domain/  data/  ui/  index.ts
+      lembar/  domain/  data/  ui/  index.ts
+    components/
+      ui/                    # ReUI dan shadcn/ui
+      common/                # buatan sendiri, dipakai lintas fitur
+      kokonutui/             # nanti, saat dashboard
+    services/  db/  sync/  gemini/  app-update/
+    lib/                     # fungsi murni lintas fitur: kode, format, badge, tema
+  tests/                     # node --test (.ts), Python, tests/browser/*.mjs
+  tools/                     # pipeline data dan webcheck
+  data/mapping_halaman.json  # masukan pipeline, tidak ikut terbit
+  .github/workflows/deploy.yml
+  .memory/  .agents/  .rules/  docs/  doc/
+  dist/  node_modules/       # tidak di-commit
 ```
+
+Aturan:
+
+- Arah impor: `app` -> `features` -> `components` / `services` -> `lib`. Tidak boleh naik.
+- Fitur tidak mengimpor fitur lain; kebutuhan silang disambung di `app/`.
+- `domain/`, `data/`, `services/`, `lib/` tanpa React, impor relatif berakhiran `.ts`.
+- Tipe inti tiap fitur di `domain/types.ts`.
 
 ## Skema Database (SQLite)
 
@@ -159,18 +173,26 @@ flowchart TD
 
 ## Dependensi Eksternal
 
-| Dependensi                 | Sumber                                                     | Keterangan                                                                                         |
-| -------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| DaisyUI 5 + Tailwind CSS 4 | CDN (`daisyui@5` + `@tailwindcss/browser@4`)               | Komponen UI sesuai `.agents/skills/daisyui/`; Zero Build                                           |
-| `@sqlite.org/sqlite-wasm`  | CDN ESM (`@3.46.1-build4`, `sqlite3.mjs` + `sqlite3.wasm`) | Query SQLite di browser; memakai `opfs-sahpool` (tanpa COOP/COEP) + fallback `sqlite3_deserialize` |
-| Tesseract.js atau ZXing-js | CDN / ES module                                            | OCR atau barcode scan dari kamera                                                                  |
-| GitHub Pages               | `github.io`                                                | Hosting static; sumber DB master dan rule .json                                                    |
+Susunan setelah migrasi (D-059). Versi paket npm dipin exact di `package.json`.
+
+| Dependensi | Sumber | Keterangan |
+| --- | --- | --- |
+| Vite, TypeScript | npm (dev) | Build ke `dist/`; `tsc --noEmit` untuk cek tipe |
+| React | npm | Lapisan UI |
+| Tailwind CSS 4 | npm | Styling dan token tema |
+| shadcn/ui, ReUI (Base UI) | registry, kode disalin ke `src/components/ui/` | ReUI dulu, shadcn bila tidak ada |
+| Kokonut UI | registry (nanti) | Hanya animasi dashboard |
+| vite-plugin-pwa | npm (dev) | Menyuntik daftar precache ke `src/pwa/sw.ts` |
+| `@sqlite.org/sqlite-wasm` | CDN ESM (`@3.46.1-build4`) | Query SQLite; `opfs-sahpool` dengan fallback `sqlite3_deserialize` |
+| Gemini API | Google | Baca tabel dari foto; hanya saat online, key disimpan di perangkat |
+| GitHub API dan Pages | GitHub | Cek rilis terbaru dan hosting static |
 
 ## Batasan Teknis
 
-1. **Zero Build** — tidak boleh ada bundler (Webpack, Vite, Rollup, dll.) atau compile step dalam workflow normal. Semua JS adalah ES module native.
-2. **Static only** — tidak ada backend server, tidak ada API endpoint buatan sendiri. Semua logika berjalan di browser.
-3. **Offline-first** — fitur pencarian dan validasi harus tetap berjalan setelah DB dan rule berhasil diunduh sekali.
-4. **Tidak ada secret di repo** — tidak ada API key, token, atau kredensial yang di-commit.
-5. **Data master hanya diperbarui oleh Planner** melalui proses konversi Excel → DB yang terdokumentasi di `decisions.md`; tidak diubah langsung di browser.
-6. **Rule .json harus backward-compatible** — perubahan rule tidak boleh membreak rule lama tanpa versi eksplisit.
+1. **Build wajib lulus** - `tsc --noEmit`, tes, dan `vite build` harus lulus sebelum terbit. Hasil build (`dist/`) tidak di-commit. Sampai T-058, `main` tetap Zero Build.
+2. **Static only** - tidak ada backend server, tidak ada API endpoint buatan sendiri. Semua logika berjalan di browser.
+3. **Offline-first** - fitur pencarian dan Lembar Bantu harus tetap berjalan setelah shell, DB, dan aturan terunduh sekali.
+4. **Tidak ada secret di repo** - tidak ada API key, token, atau kredensial yang di-commit.
+5. **Data master hanya diperbarui oleh Planner** melalui proses konversi Excel ke DB yang terdokumentasi di `decisions.md`; tidak diubah langsung di browser.
+6. **Rule .json harus backward-compatible** - perubahan rule tidak boleh merusak rule lama tanpa versi eksplisit.
+7. **Data petugas tetap** - nama IndexedDB, Cache, OPFS, kunci `spkrt-*`, dan URL `sw.js` tidak berubah.

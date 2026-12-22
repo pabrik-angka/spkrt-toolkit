@@ -17,6 +17,7 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 ## Boleh menulis
 
 - `src/`, `tests/`, `scripts/`
+- Khusus branch `migrasi-vite` (`D-059`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`, serta memindahkan atau menghapus berkas lama (`js/`, `pages/`, `css/`, `assets/`, `rules/`, `data/`, `sw.js`, `manifest.json`)
 - `.agents/inbox/reviewer.md` (handoff ke Reviewer)
 - `.agents/inbox/planner.md` (jika spesifikasi ambigu atau task terblokir)
 - `.agents/inbox/coder.md` (inbox sendiri): ubah status dan field `Progres`/`Berikutnya` entri, lalu tutup (`ditutup`) dan pindahkan entri yang sudah dijawab ke `## Arsip`. Tidak boleh menghapus entri.

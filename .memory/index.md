@@ -8,9 +8,9 @@ Cara pakai: baca tabel ini, lalu buka HANYA file yang kolom "Baca saat"-nya coco
 
 | File | Isi | Baca saat |
 | --- | --- | --- |
-| `.memory/project.md` | nama, tujuan, stack, batasan project | butuh detail tujuan atau stack |
-| `.memory/architecture.md` | struktur sistem dan komponen | task menyentuh struktur sistem |
+| `.memory/project.md` | nama, tujuan, stack (D-059), batasan project | butuh detail tujuan atau stack |
+| `.memory/architecture.md` | struktur sistem dan komponen, termasuk target migrasi | task menyentuh struktur sistem |
 | `.memory/decisions.md` | keputusan desain final beserta alasan | sebelum mengusulkan perubahan desain |
 | `.memory/PRODUCT.md` | pengguna, tujuan, kendala, dan prinsip produk SPKRT Toolkit | task UI atau perubahan fitur yang menyentuh kebutuhan petugas |
-| `.memory/DESIGN.md` | arah visual (seed): tema `corporate` terang, aturan token, layout, dan larangan | task UI, PWA, atau tampilan |
+| `.memory/DESIGN.md` | arah visual (seed) dan catatan migrasi: tema `corporate` terang, aturan token, layout, dan larangan | task UI, PWA, atau tampilan |
 <!-- INDEX_INSERT -->

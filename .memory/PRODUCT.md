@@ -10,6 +10,8 @@ web
 
 HTML + JS + CSS + DaisyUI 5 + Tailwind 4 (CDN, pin versi), PWA, tanpa bundler atau build step (D-001, D-004, D-010, D-016). Mendukung dua tema DaisyUI: `corporate` (terang) dan `sunset` (gelap) yang mengikuti perangkat secara bawaan dan dapat dialihkan petugas (D-041). Deploy ke GitHub Pages.
 
+Migrasi berjalan (D-059): TypeScript, Vite, React, dan ReUI/shadcn menggantikan DaisyUI. Paragraf di atas berlaku untuk `main` sampai T-058; perilaku produk tidak berubah.
+
 ## Users
 
 Petugas lapangan survei yang memegang kuesioner VPKRT27-LK dan VPKRT27-S dan perlu menemukan kode komoditas beserta letak halamannya dengan cepat. Antarmuka menyesuaikan preferensi terang/gelap perangkat secara bawaan dan menyediakan pengalih tema (`corporate` terang / `sunset` gelap) sesuai kenyamanan petugas di lapangan maupun dalam ruangan.

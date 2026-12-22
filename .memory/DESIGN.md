@@ -5,6 +5,10 @@ description: Alat cari dan scan kode komoditas untuk petugas lapangan; mendukung
 
 <!-- SEED: established with the user before implementation; re-run /impeccable document once there's code to capture the actual tokens and components. -->
 
+## Migrasi (D-059)
+
+Di branch `migrasi-vite`, komponen dan kelas DaisyUI diganti padanan ReUI/shadcn. Yang tetap berlaku: dua tema (nilai `corporate`/`sunset`), The Token Rule, The Label Rule, The Code-First Rule, layout, teks, target sentuh 44 px, dan kontras 4,5:1. Ownership Rule kini memihak ReUI/shadcn untuk komponen dan warna.
+
 ## Overview
 
 **Creative North Star: "Daftar rujukan yang rapi di tangan petugas."** Aplikasi ini alat kerja (mode Operate), bukan etalase. Arah visual diambil dari Sibaku: daftar polos tanpa kartu, kode tampil menonjol dan berfont monospace, dan kata yang cocok ditebalkan di hasil cari. Perbedaannya: warna dan komponen mengikuti DaisyUI 5 (`corporate` untuk mode terang dan `sunset` untuk mode gelap, dapat dialihkan lewat Theme Controller), dan ada pembeda status halaman yang tidak dimiliki Sibaku.

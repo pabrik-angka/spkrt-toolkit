@@ -4,6 +4,11 @@ Baca file ini HANYA saat task menyentuh UI, halaman web, PWA, atau URL `http`/`h
 
 Pada setup **VS Code + LocalBridge**, tool `browser_*` dari MCP `playwright` (`.vscode/mcp.json`) umumnya tidak tersedia di chat AI. Karena itu, **seluruh uji web mandiri berjalan lewat `run_command` memakai runner `node tools/webcheck.mjs`** dengan tiga mode (`spike`, `check`, `run`). Ketiadaan `browser_*` BUKAN alasan `blocked` atau meminta user membuka URL manual.
 
+## Branch `migrasi-vite` (`D-059`)
+
+- Uji hasil build, bukan sumber: `npm run build`, lalu jalankan runner dengan variabel lingkungan `WEBCHECK_ROOT` bernilai `dist`. Dukungan `WEBCHECK_ROOT` ditambahkan di T-053.
+- Target lama `js/db*.js` menjadi `src/services/db/`; `pages/...` menjadi `src/features/*/ui/`. Task menyentuh UI bila mengubah `index.html`, `src/**/*.tsx`, `src/**/*.css`, `src/services/db/`, atau `src/pwa/`.
+
 ## Jalur utama: tiga mode `node tools/webcheck.mjs`
 
 Runner menyalakan server statis `127.0.0.1` port acak (`0`) untuk path lokal (atau membuka URL `http://`/`https://` langsung pada mode `check`), menjalankan Chromium headless (Playwright di `WEBCHECK_PW_DIR`, default `<folder home>\spike-runner`), lalu mematikan server dan browser di akhir. Jangan memakai `start_process`/`stop_process` atau port 8765 untuk jalur runner ini.

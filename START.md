@@ -8,12 +8,14 @@
 
 - **Nama:** SPKRT Toolkit
 - **Tujuan:** Aplikasi web PWA untuk pencarian kode komoditas (kata kunci / scan kamera) dan validasi konsistensi data kuesioner SPKRT 2027 berbasis rule .json, deploy di GitHub Pages dengan database & rule tersimpan lokal.
-- **Stack:** HTML + JS + CSS + DaisyUI + PWA + Zero Build (file aturan stack: tidak ada)
+- **Stack:** TypeScript + Vite + React + Tailwind 4 + ReUI/shadcn + PWA (`D-059`, branch `migrasi-vite`; `main` masih HTML + JS + DaisyUI Zero Build) (file aturan stack: tidak ada)
 - **Status saat ini (satu-satunya sumber status, maks 5 baris, hanya Planner yang mengubah):**
   - T-001 s/d T-015 done (mapping, SQLite + hierarchy.json, audit, Jalur A pencarian PWA, ikon aplikasi PNG).
   - T-016 s/d T-026 done (Scan Dokumen, uji HP 1/3-3/3, thinkingLevel MEDIUM + fallback timeout Gemini, Theme Controller + tombol reload bulat + alert privasi + skeleton loading scan di `acd403a`, serta sembunyikan ikon kamera saat `Pilih manual`/`onPick` di `031354e`).
-  - T-027, T-031 (`023a2eb`), T-028 (`482c508`), dan T-029 (versi dan update aplikasi, `ae268b4`) done; belum teruji penuh di HP: T-028 (kecepatan dan gulir kata generik "IKAN") dan T-029 (versi di HP cocok dengan Release v2, tetapi jalur update dengan Release baru belum, `D-049`).
-  - Sisa (todo): T-030 pencarian suara (D-046).
+  - T-027, T-031 (`023a2eb`), T-028 (`482c508`), T-029 (versi dan update aplikasi, `ae268b4`), T-032 (`594795c`), T-033 (`8957c22`), dan T-034 (`bc26120`) done; belum teruji penuh di HP: T-028, T-033, dan T-034 (kecepatan dan gulir kata generik "IKAN") dan T-029 (versi di HP cocok dengan Release v2, tetapi jalur update dengan Release baru belum, `D-049`).
+  - T-030 pencarian suara done (Putaran 0 `6e379af`, Putaran 1 `8043812`, Putaran 2 `71880fc`; `D-046`, `D-052`, `D-053`); tampilan teks sementara berelipsis belum diuji di HP. Lembar Bantu: T-035 s/d T-038 dan T-048 done; T-049 (`D-058`) dan T-039 s/d T-047 ditahan sampai migrasi selesai; temuan sel `?` menunggu uji HP user.
+
+  - Migrasi stack (`D-059`): T-050 s/d T-059 `todo`, Cari Kode lebih dulu; izin aturan sudah diberikan, handoff T-050 di inbox Coder. T-039 s/d T-047 dan T-049 `blocked` sampai migrasi selesai.
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
