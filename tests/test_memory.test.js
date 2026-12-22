@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), "..", "tools", "memory.mjs");
 const TASKS = ".memory/tasks.json";
-const ARCHIVE = ".memory/tasks-archive.json";
 const DECISIONS = ".memory/decisions.json";
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "memory-"));
@@ -67,16 +66,17 @@ test("ID ganda ditolak", () => {
   assert.equal(raw(root, TASKS), before);
 });
 
-test("task done terarsip, dan bisa kembali", () => {
+test("task done hanya mengubah status di tempat, dan bisa kembali", () => {
   const root = newRoot();
   ok(root, "add", "task", input(task("T-1")));
   ok(root, "add", "task", input(task("T-2")));
   ok(root, "task", "status", "T-1", "done");
-  assert.deepEqual(records(root, TASKS).map((t) => t.id), ["T-2"]);
-  assert.deepEqual(records(root, ARCHIVE).map((t) => [t.id, t.status]), [["T-1", "done"]]);
+  assert.deepEqual(records(root, TASKS).map((t) => [t.id, t.status]), [["T-1", "done"], ["T-2", "todo"]]);
   assert.deepEqual(lines(ok(root, "list", "task")).map((t) => t.id), ["T-2"]);
+  assert.equal(lines(ok(root, "get", "T-1"))[0].status, "done");
+  assert.equal(lines(ok(root, "find", "tugas T-1"))[0].id, "T-1");
   ok(root, "task", "status", "T-1", "todo");
-  assert.deepEqual(records(root, ARCHIVE), []);
+  assert.deepEqual(lines(ok(root, "list", "task")).map((t) => t.id), ["T-1", "T-2"]);
   refused(root, ["task", "status", "T-1", "selesai"], /status/);
 });
 
@@ -121,7 +121,6 @@ test("rename EPERM: gagal tanpa merusak berkas mana pun", { skip: process.platfo
     refused(root, ["task", "status", "T-1", "done"], /tasks\.json/);
     assert.ok(Date.now() - started >= 900, "harus mencoba ulang 5 kali berjarak 200 ms");
     assert.equal(raw(root, TASKS), before);
-    assert.ok(!existsSync(join(root, ARCHIVE)), "arsip harus digulung balik");
     assert.ok(!existsSync(join(root, `${TASKS}.tmp`)));
   } finally {
     chmodSync(join(root, TASKS), 0o666);
@@ -131,7 +130,6 @@ test("rename EPERM: gagal tanpa merusak berkas mana pun", { skip: process.platfo
 // ---------- Task 2 ----------
 
 const inboxPath = (role) => `.agents/inbox/${role}.json`;
-const archivePath = (role) => `.agents/inbox/${role}-archive.json`;
 const BUKTI = () => input("tes lulus 8/8");
 
 // Entri di inbox role; langkah ditambahkan lewat step add.
@@ -182,9 +180,24 @@ test("close ditolak bila ada step belum selesai; diizinkan bila blocked", () => 
   refused(root, ["inbox", "close", "coder", "T-1", input("hasil")], /belum selesai/);
   ok(root, "inbox", "status", "coder", "T-1", "blocked");
   ok(root, "inbox", "close", "coder", "T-1", input("diblokir"));
-  assert.deepEqual(records(root, inboxPath("coder")), []);
-  const [entry] = records(root, archivePath("coder"));
+  assert.deepEqual(lines(ok(root, "list", "inbox", "coder")), []);
+  const [entry] = records(root, inboxPath("coder"));
   assert.deepEqual([entry.status, entry.hasil], ["ditutup", "diblokir"]);
+  assert.equal(lines(ok(root, "find", "diblokir"))[0].id, "T-1");
+  assert.match(ok(root, "resume", "coder"), /TIDAK ADA/);
+  refused(root, ["inbox", "status", "coder", "T-1", "todo"], /tidak ada entri aktif/);
+});
+
+test("entri ditutup dengan step sedang tidak memblokir step start dan tidak muncul di resume", () => {
+  const root = newRoot();
+  work(root, "coder", "T-1");
+  ok(root, "step", "start", "coder", "T-1", "1");
+  ok(root, "inbox", "status", "coder", "T-1", "blocked");
+  ok(root, "inbox", "close", "coder", "T-1", input("diblokir"));
+  work(root, "coder", "T-2");
+  assert.match(ok(root, "resume", "coder"), /ENTRI T-2 \(todo/);
+  ok(root, "step", "start", "coder", "T-2", "1");
+  ok(root, "check");
 });
 
 test("send ditolak bila masih ada step todo", () => {
@@ -205,7 +218,7 @@ test("send diizinkan bila hanya step terakhir sedang; close menyelesaikannya", (
   ok(root, "step", "start", "coder", "T-1", "3");
   ok(root, ...sendBack());
   ok(root, "inbox", "close", "coder", "T-1", input("terkirim"));
-  const last = records(root, archivePath("coder"))[0].langkah[2];
+  const last = records(root, inboxPath("coder"))[0].langkah[2];
   assert.deepEqual([last.status, last.bukti], ["selesai", "terkirim"]);
 });
 
@@ -273,14 +286,14 @@ for (const status of ["todo", "in-progress", "blocked"]) {
   });
 }
 
-test("send menerima ID yang entri lamanya sudah diarsipkan", () => {
+test("send menerima ID yang entri lamanya sudah ditutup", () => {
   const root = newRoot();
   work(root, "coder", "T-1");
   ok(root, "inbox", "status", "coder", "T-1", "blocked");
   ok(root, "inbox", "close", "coder", "T-1", input("diganti"));
   ok(root, "inbox", "send", "coder", input({ id: "T-1", dari: "planner" }));
-  assert.equal(records(root, inboxPath("coder")).length, 1);
-  assert.equal(records(root, archivePath("coder")).length, 1);
+  assert.deepEqual(records(root, inboxPath("coder")).map((e) => e.status), ["todo", "ditutup"]);
+  assert.equal(lines(ok(root, "list", "inbox", "coder")).length, 1);
 });
 
 // send menolak duplikat, jadi keadaan ini (mis. hasil merge) dibuat langsung di berkas.
@@ -323,135 +336,36 @@ test("check: entri blocked yang sudah digantikan tidak dihitung", () => {
   ok(root, "check");
 });
 
+test("check: tanpa entri aktif, entri ditutup terbaru dipakai", () => {
+  const root = newRoot();
+  ok(root, "add", "task", input(task("T-1", "done")));
+  work(root, "coder", "T-1", ["lama"]);
+  finish(root, "coder", "T-1", 1);
+  ok(root, "inbox", "close", "coder", "T-1", input("selesai"));
+  ok(root, "check");
+  work(root, "coder", "T-1", ["ulang"]);
+  ok(root, "inbox", "status", "coder", "T-1", "blocked");
+  ok(root, "inbox", "close", "coder", "T-1", input("diblokir"));
+  refused(root, ["check"], /T-1.*belum selesai/);
+});
+
 test("check menolak berkas yang diedit tangan", () => {
   const root = newRoot();
   put(root, TASKS, JSON.stringify([task("T-1", "selesai")], null, 2));
   refused(root, ["check"], /tasks\.json/);
 });
 
-// ---------- Task 3 ----------
-
-const ODD_DECISION = "| D-002 | pakai a | b | alasan | - |";
-
-const SOURCES = {
-  ".memory/tasks.md": [
-    "# Tasks", "", "Pembuka.", "", "## Aktif", "",
-    "| ID    | Task | Owner | Status | Handoff |",
-    "| ----- | ---- | ----- | ------ | ------- |",
-    "| T-002 | dua `a\\|b` | Coder | todo | plan |",
-    "<!-- TASKS_INSERT -->", "", "## Arsip", "",
-    "| ID | Task | Owner | Status | Handoff |",
-    "| --- | --- | --- | --- | --- |",
-    "| T-001 | satu | Coder | done | - |",
-    "<!-- ARSIP_INSERT -->", "",
-  ],
-  ".memory/decisions.md": [
-    "# Decisions", "", "Format: `D-nnn | Keputusan`", "",
-    "| ID | Keputusan | Alasan | Menggantikan |",
-    "| --- | --- | --- | --- |",
-    "| D-001 | pakai x | murah |  |",
-    ODD_DECISION,
-    "<!-- DECISIONS_INSERT -->", "",
-  ],
-  ".agents/inbox/planner.md": [
-    "# Inbox: Planner", "", "<!-- INBOX_INSERT -->", "", "## Arsip", "",
-    "## Handoff webcheck dari Coder (sesi panjang) ke Planner (Putaran 0)", "", "- Status: ditutup", "- Tujuan: x", "",
-  ],
-  ".agents/inbox/coder.md": [
-    "# Inbox: Coder", "", "Pesan masuk.", "",
-    "<!-- INBOX_INSERT -->", "", "## Arsip", "",
-    "## Handoff T-002 dari Planner ke Coder (Putaran 1)", "",
-    "- Status: todo",
-    "- Kriteria selesai:",
-    "  - [x] sudah",
-    "  - [ ] belum \"kutip\" \\ |",
-    "- Langkah:",
-    "  - [ ] 1. bukan kriteria",
-    "",
-  ],
-  ".agents/inbox/reviewer.md": [
-    "# Inbox: Reviewer", "", "<!-- INBOX_INSERT -->", "", "## Arsip", "",
-    "## Handoff T-001 dari Coder ke Reviewer (Putaran 0)", "", "- Status: ditutup", "",
-    "<!-- INBOX_INSERT -->", "", "## Arsip", "",
-    "## Handoff T-001 dari Coder ke Reviewer (Putaran 0)", "", "- Status: ditutup", "",
-  ],
-};
-const TARGETS = [
-  DECISIONS, TASKS, ARCHIVE,
-  ...["planner", "coder", "reviewer"].flatMap((r) => [inboxPath(r), archivePath(r)]),
-];
-
-function sample(change = {}, { eol = "\n", bom = "" } = {}) {
+test("berkas *-archive.json tidak dibaca atau ditulis; migrate tidak dikenal", () => {
   const root = newRoot();
-  for (const [path, content] of Object.entries(SOURCES)) {
-    const edit = change[path] || ((l) => l);
-    put(root, path, bom + edit([...content]).join(eol));
-  }
-  return root;
-}
-const noTargets = (root) => TARGETS.forEach((path) => assert.ok(!existsSync(join(root, path)), path));
-
-for (const [name, options] of [["LF", {}], ["CRLF dan BOM", { eol: "\r\n", bom: "\uFEFF" }]]) {
-  test(`migrate menyimpan semua record (${name})`, () => {
-    const root = sample({}, options);
-    const out = ok(root, "migrate");
-    assert.match(out, /tasks-archive\.json: 1/);
-    assert.match(out, /reviewer-archive\.json: 2/);
-    assert.deepEqual(records(root, TASKS), [
-      { id: "T-002", task: "dua `a\\|b`", owner: "Coder", status: "todo", handoff: "plan" },
-    ]);
-    assert.equal(records(root, ARCHIVE)[0].id, "T-001");
-    assert.deepEqual(records(root, DECISIONS), [
-      { id: "D-001", keputusan: "pakai x", alasan: "murah", menggantikan: "" },
-      { id: "D-002", teks: ODD_DECISION },
-    ]);
-    const [active] = records(root, inboxPath("coder"));
-    assert.deepEqual([active.id, active.dari, active.ke, active.putaran, active.status], ["T-002", "planner", "coder", 1, "todo"]);
-    assert.equal(active.teks, SOURCES[".agents/inbox/coder.md"].slice(8, -1).join("\n"));
-    assert.deepEqual(active.kriteria, [
-      { n: 1, teks: "sudah", selesai: true },
-      { n: 2, teks: 'belum "kutip" \\ |', selesai: false },
-    ]);
-    assert.deepEqual(records(root, archivePath("planner")).map((e) => [e.id, e.dari]), [["webcheck", "coder"]]);
-    assert.equal(records(root, archivePath("reviewer")).length, 2);
-    for (const path of Object.keys(SOURCES)) assert.ok(existsSync(join(root, path)), `${path} tidak boleh dihapus`);
-    ok(root, "check");
-  });
-}
-
-const after = (marker, line) => (l) => {
-  l.splice(l.indexOf(marker) + 1, 0, "", line);
-  return l;
-};
-for (const [name, change] of [
-  ["teks liar sesudah marker", { ".agents/inbox/coder.md": after("## Arsip", "catatan tercecer") }],
-  ["heading tidak dikenal", { ".agents/inbox/coder.md": (l) => [...l, "## Catatan", "isi"] }],
-  ["heading handoff tidak baku", { ".agents/inbox/coder.md": (l) => [...l, "## Handoff tanpa arah"] }],
-  ["entri di pembuka", { ".agents/inbox/coder.md": after("Pesan masuk.", "- Status: todo") }],
-  ["baris liar di tasks", { ".memory/tasks.md": after("<!-- TASKS_INSERT -->", "T-003 tanpa tabel") }],
-  ["baris tabel di pembuka", { ".memory/decisions.md": after("# Decisions", "| D-000 | a | b | c |") }],
-  ["status task asing", { ".memory/tasks.md": (l) => l.map((x) => x.replace("| todo |", "| nanti |")) }],
-]) {
-  test(`migrate menolak tanpa menulis: ${name}`, () => {
-    const root = sample(change);
-    refused(root, ["migrate"], /\.md/);
-    noTargets(root);
-  });
-}
-
-test("migrate menerima catatan pembuka bagian Arsip", () => {
-  const note = "(Entri `done` dipindahkan ke sini. Jangan dihapus.)";
-  const root = sample({ ".agents/inbox/planner.md": after("## Arsip", note) });
-  ok(root, "migrate");
-  assert.equal(records(root, archivePath("planner")).length, 1);
-});
-
-test("migrate menolak bila .json sudah ada", () => {
-  const root = sample();
-  put(root, DECISIONS, "[\n]\n");
-  refused(root, ["migrate"], /decisions\.json/);
-  assert.equal(raw(root, DECISIONS), "[\n]\n");
-  assert.ok(!existsSync(join(root, TASKS)));
+  const paths = [".memory/tasks-archive.json", ".agents/inbox/coder-archive.json"];
+  for (const path of paths) put(root, path, "[,");
+  ok(root, "add", "task", input(task("T-1", "done")));
+  work(root, "coder", "T-1", ["satu"]);
+  finish(root, "coder", "T-1", 1);
+  ok(root, "inbox", "close", "coder", "T-1", input("h"));
+  ok(root, "check");
+  for (const path of paths) assert.equal(raw(root, path), "[,");
+  refused(root, ["migrate"], /perintah:/);
 });
 
 // ---------- daftar ID ----------
@@ -464,7 +378,7 @@ test("list decision hanya mencetak ID, urut nomor", () => {
   assert.equal(ok(root, "list", "decision"), "D-001\nD-002\nD-010\n");
 });
 
-test("next memberi ID bebas berikutnya, termasuk dari arsip task dan inbox", () => {
+test("next memberi ID bebas berikutnya, termasuk dari task done dan inbox", () => {
   const root = newRoot();
   assert.equal(ok(root, "next", "D"), "D-001\n");
   ok(root, "add", "decision", decision("D-061"));

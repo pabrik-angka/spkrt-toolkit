@@ -13,14 +13,13 @@
   - T-001 s/d T-015 done (mapping, SQLite + hierarchy.json, audit, Jalur A pencarian PWA, ikon aplikasi PNG).
   - T-016 s/d T-026 done (Scan Dokumen, uji HP 1/3-3/3, thinkingLevel MEDIUM + fallback timeout Gemini, Theme Controller + tombol reload bulat + alert privasi + skeleton loading scan di `acd403a`, serta sembunyikan ikon kamera saat `Pilih manual`/`onPick` di `031354e`).
   - T-027, T-031 (`023a2eb`), T-028 (`482c508`), T-029 (versi dan update aplikasi, `ae268b4`), T-032 (`594795c`), T-033 (`8957c22`), dan T-034 (`bc26120`) done; belum teruji penuh di HP: T-028, T-033, dan T-034 (kecepatan dan gulir kata generik "IKAN") dan T-029 (versi di HP cocok dengan Release v2, tetapi jalur update dengan Release baru belum, `D-049`).
-  - T-030 pencarian suara done (Putaran 0 `6e379af`, Putaran 1 `8043812`, Putaran 2 `71880fc`; `D-046`, `D-052`, `D-053`); tampilan teks sementara berelipsis belum diuji di HP. Lembar Bantu: T-035 s/d T-038 dan T-048 done; T-049 (`D-058`) dan T-039 s/d T-047 ditahan sampai migrasi selesai; temuan sel `?` menunggu uji HP user.
-
-  - Migrasi stack (`D-059`): T-050 s/d T-059 `todo`; T-060 (memory JSON, `D-061`) dikerjakan dulu, handoff di inbox Coder. T-039 s/d T-047 dan T-049 `blocked` sampai migrasi selesai.
+  - T-030 pencarian suara done (Putaran 0 `6e379af`, Putaran 1 `8043812`, Putaran 2 `71880fc`; `D-046`, `D-052`, `D-053`); tampilan teks sementara berelipsis belum diuji di HP. Lembar Bantu: T-035 s/d T-038 dan T-048 done; temuan sel `?` diterima tanpa task (`D-063`).
+  - Migrasi stack (`D-059`): T-050 s/d T-059 `todo`, menunggu T-061; T-039 s/d T-047 dan T-049 `blocked` sampai migrasi selesai. Memory JSON (`D-061`, `D-062`): T-060 done (`12396c1`); T-062 `todo` (satu berkas per data, `D-064`, handoff di inbox Coder), lalu sisa T-061 (aturan role, hapus `.md` lama).
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
 1. Tentukan role dari instruksi user (Planner / Coder / Reviewer).
-2. Baca semua file bertanda **Setiap sesi** di Peta File di bawah dalam SATU balasan (panggilan `read_file` yang saling bebas digabung, bukan satu per satu), ditambah file aturan stack dari baris Stack di atas (jika ada). Khusus task dan inbox, jangan `read_file`: jalankan `node tools/memory.mjs resume <role>` lalu `list task` (lihat `.rules/core.md`, bagian Protokol Memory JSON).
+2. Baca semua file bertanda **Setiap sesi** di Peta File di bawah dalam SATU balasan (panggilan `read_file` yang saling bebas digabung, bukan satu per satu), ditambah file aturan stack dari baris Stack di atas (jika ada). Task, inbox, dan keputusan tersimpan sebagai JSON; jangan `read_file`: jalankan `node tools/memory.mjs resume <role>` (perintah pertama tiap sesi) lalu `list task`; keputusan diambil dengan `get` atau `find` (lihat `.rules/core.md`, bagian Protokol Memory JSON).
 3. Kerjakan hanya task milik role-mu, mengikuti langkah di `.agents/roles/<role>.md` secara berurutan tanpa melewati satu pun. Hak tulis, bukti selesai, laporan, dan keamanan perintah diatur di `.rules/core.md`.
 4. Jangan membaca seluruh repo. Buka file lain di Peta File atau file kode hanya jika task membutuhkannya.
 5. Tunggu hasil sebuah aksi sebelum aksi lain yang bergantung padanya (detail di `.rules/core.md`, bagian Keamanan Perintah).

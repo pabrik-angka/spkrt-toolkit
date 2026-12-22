@@ -17,7 +17,7 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 ## Boleh menulis
 
 - `src/`, `tests/`, `scripts/`
-- Khusus T-060 (`D-061`): `tools/memory.mjs` (berlaku di `main`)
+- Khusus T-060 (`D-061`) dan T-062 (`D-064`): `tools/memory.mjs` (berlaku di `main`)
 - Khusus branch `migrasi-vite` (`D-059`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`, serta memindahkan atau menghapus berkas lama (`js/`, `pages/`, `css/`, `assets/`, `rules/`, `data/`, `sw.js`, `manifest.json`)
 - `.agents/inbox/reviewer.md` (handoff ke Reviewer)
 - `.agents/inbox/planner.md` (jika spesifikasi ambigu atau task terblokir)
