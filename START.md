@@ -20,7 +20,7 @@
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
 1. Tentukan role dari instruksi user (Planner / Coder / Reviewer).
-2. Baca semua file bertanda **Setiap sesi** di Peta File di bawah dalam SATU balasan (panggilan `read_file` yang saling bebas digabung, bukan satu per satu), ditambah file aturan stack dari baris Stack di atas (jika ada). Khusus file inbox, baca hanya bagian di atas `## Arsip` (caranya di `.rules/core.md`, bagian Handoff dan Inbox).
+2. Baca semua file bertanda **Setiap sesi** di Peta File di bawah dalam SATU balasan (panggilan `read_file` yang saling bebas digabung, bukan satu per satu), ditambah file aturan stack dari baris Stack di atas (jika ada). Khusus task dan inbox, jangan `read_file`: jalankan `node tools/memory.mjs resume <role>` lalu `list task` (lihat `.rules/core.md`, bagian Protokol Memory JSON).
 3. Kerjakan hanya task milik role-mu, mengikuti langkah di `.agents/roles/<role>.md` secara berurutan tanpa melewati satu pun. Hak tulis, bukti selesai, laporan, dan keamanan perintah diatur di `.rules/core.md`.
 4. Jangan membaca seluruh repo. Buka file lain di Peta File atau file kode hanya jika task membutuhkannya.
 5. Tunggu hasil sebuah aksi sebelum aksi lain yang bergantung padanya (detail di `.rules/core.md`, bagian Keamanan Perintah).
@@ -37,6 +37,8 @@ Jika semua role dijalankan di satu chat:
 
 | File | Kapan dibaca |
 | --- | --- |
-| `.agents/roles/<role>.md`, `.agents/inbox/<role>.md`, `.memory/tasks.md`, `.memory/index.md`, `.rules/core.md` | **Setiap sesi** |
+| `.agents/roles/<role>.md`, `.memory/index.md`, `.rules/core.md` | **Setiap sesi** |
+| `.agents/inbox/<role>.json`, `.memory/tasks.json` | **Setiap sesi**, HANYA lewat `tools/memory.mjs` (`resume <role>`, `list task`); jangan dibuka langsung |
+| `.memory/decisions.json`, `.memory/tasks-archive.json`, `.agents/inbox/<role>-archive.json` | Saat dibutuhkan, HANYA lewat `tools/memory.mjs` (`get`, `find`) |
 | `.rules/protocol-inbox.md` | Hanya saat handoff, rollback, atau jalur cepat |
 | File lain di `.memory/` dan `.docs/` | Lihat `.memory/index.md`; buka hanya yang relevan dengan task |

@@ -35,7 +35,7 @@ Isi panjang dikirim lewat berkas input karena `run_command` memecah argumen bers
 
 | Kelompok | Perintah |
 |---|---|
-| Baca | `resume <role>`, `get <ID>`, `find <kata>`, `list task\|inbox <role>` |
+| Baca | `resume <role>`, `get <ID>`, `find <kata>`, `list task\|inbox <role>`, `list decision` (ID saja), `next <awalan>` (ID bebas berikutnya, termasuk arsip) |
 | Tulis | `add decision\|task <berkas>`, `task status <ID> <status>`, `inbox send <role> <berkas>`, `inbox status <role> <ID> <status>` |
 | Checkpoint | `step add <role> <ID> <berkas>`, `step start <role> <ID> <n>`, `step done <role> <ID> <n> <berkas-bukti>`, `criteria done <role> <ID> <n>` |
 | Arsip | `inbox close <role> <ID> <berkas-hasil>` (task `done` terarsip otomatis) |
