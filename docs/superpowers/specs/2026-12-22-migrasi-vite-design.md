@@ -45,6 +45,10 @@ tests/   tools/   data/mapping_halaman.json   doc/ docs/ .memory/ .agents/ .rule
 ## Aturan lapisan
 - Arah impor: `app` -> `features` -> `components`/`services` -> `lib`. Tidak boleh naik.
 - Fitur tidak mengimpor fitur lain; kebutuhan silang disambung di `app/` (contoh: Pilih manual).
+- `app/` hanya mengimpor fitur lewat `features/<nama>/index.ts`.
+- `.tsx` hanya untuk berkas berisi JSX (`main.tsx`, `app/`, `components/`, `features/*/ui/`). Logika dan tes
+  tetap `.ts`: Node 22.20 tidak bisa menjalankan `.tsx`, jadi `node --test` akan gagal.
+- Aturan lapisan ditegakkan `tests/test_architecture.test.ts` (tanpa ESLint) dan CI, bukan hanya dokumen (D-060).
 - `domain/`, `lib/`, `services/` tanpa React dan memakai impor relatif berakhiran `.ts`, supaya tetap bisa
   diuji dengan `node --test` tanpa bundler.
 - ReUI dan shadcn masuk `components/ui/`; `components/common/` untuk komponen buatan sendiri lintas fitur.

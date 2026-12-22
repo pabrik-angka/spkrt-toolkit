@@ -29,6 +29,10 @@ Susunan setelah migrasi (D-059).
 | Pipeline Data | `tools/` | Script Python untuk parse PDF, bangun SQLite, audit data master; `webcheck` untuk uji web |
 | Deploy | `.github/workflows/deploy.yml` | Typecheck, tes, build, terbit ke GitHub Pages |
 
+## Aturan struktur (D-060)
+
+Ditegakkan `tests/test_architecture.test.ts` dan CI: arah `app` -> `features` -> `components`/`services` -> `lib`; fitur tidak saling impor; `app` hanya lewat `index.ts` fitur; `lib`, `services`, `domain`, `data` tanpa React dan berimpor relatif `.ts`; `.tsx` hanya untuk berkas ber-JSX; tanpa `any`, `@ts-ignore`, `innerHTML`.
+
 ## Struktur Folder
 
 Struktur setelah migrasi (D-059). `main` masih memakai susunan lama (`js/`, `pages/`, `css/`) sampai T-058.

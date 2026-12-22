@@ -18,6 +18,8 @@ Hanya UI yang ditulis ulang. Service worker tetap buatan sendiri; Vite hanya men
 - Versi paket dipin exact (tanpa `^`), rilis berumur minimal 14 hari; `package-lock.json` di-commit.
 - `base: './'`. TypeScript `.ts`/`.tsx`, `"tsx": true`, style `base-nova`.
 - `lib/`, `services/`, `features/*/domain`, `features/*/data`: tanpa React, impor relatif berakhiran `.ts`.
+- `.tsx` hanya untuk berkas berisi JSX; logika dan tes `.ts` (D-060).
+- `app` mengimpor fitur hanya lewat `features/<nama>/index.ts`.
 - Arah impor: `app` -> `features` -> `components`/`services` -> `lib`; fitur tidak saling impor.
 - Nama data tidak berubah: `spkrt-lembar`, `spkrt-data-v1`, `/spkrt-sahpool`, semua kunci `spkrt-*`, `sw.js`.
 - `data-role` lama dipertahankan. Teks UI disalin persis. Target sentuh >= 44 px. Tanpa `innerHTML`.
@@ -76,7 +78,7 @@ Hanya UI yang ditulis ulang. Service worker tetap buatan sendiri; Vite hanya men
 | `pages/lembar/{rt-store,transfer}.js` | `src/features/lembar/data/` |
 
 - Create: `src/lib/kode.ts`, `src/lib/badge.ts`, `src/lib/toast-spec.ts`, `src/lib/theme.ts`,
-  `tests/test_architecture.test.ts`
+  `tests/test_architecture.test.js` (menjadi `.ts` di Task 2b)
 - Modify: impor di `tests/*.test.js`, `js/app.js`, `pages/**`
 
 **Interfaces:** Produces: `buildKode(kodeKom, kodeKual)` (`lib/kode.ts`), `badgeView(pageBadge)`
@@ -88,32 +90,54 @@ Hanya UI yang ditulis ulang. Service worker tetap buatan sendiri; Vite hanya men
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
 
-const files = (dir) => readdirSync(dir, { recursive: true }).filter((f) => /\.[jt]sx?$/.test(f))
-  .map((f) => `${dir}/${f.replaceAll("\\", "/")}`);
-const imports = (f) => [...readFileSync(f, "utf8").matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
+const files = readdirSync("src", { recursive: true }).map((f) => `src/${f.replaceAll("\\", "/")}`)
+  .filter((f) => /\.[jt]sx?$/.test(f));
+// Menangkap `from "x"`, `import "x"`, dan `import("x")`.
+const imports = (f) => [...readFileSync(f, "utf8").matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g)]
+  .map((m) => m[1]);
+const resolve = (file, spec) => spec.startsWith("@/") ? `src/${spec.slice(2)}`
+  : spec.startsWith(".") ? posix.join(posix.dirname(file), spec) : null;
+const internal = files.flatMap((file) => imports(file).map((spec) => ({ file, spec, target: resolve(file, spec) })))
+  .filter((i) => i.target);
 const featureOf = (path) => path.match(/features\/([^/]+)\//)?.[1];
+const RANK = { app: 4, features: 3, components: 2, services: 2, lib: 1 };
+const rankOf = (path) => RANK[path.split("/")[1]];
+const isPure = (f) => /^src\/(lib|services)\/|^src\/features\/[^/]+\/(domain|data)\//.test(f);
 
 test("fitur tidak mengimpor fitur lain", () => {
-  for (const file of files("src/features")) {
-    for (const spec of imports(file).filter((s) => s.startsWith(".") || s.startsWith("@/"))) {
-      const target = spec.startsWith("@/") ? `src/${spec.slice(2)}` : new URL(spec, `file:///${file}`).pathname.slice(1);
-      const other = featureOf(target);
-      assert.ok(!other || other === featureOf(file), `${file} -> ${spec}`);
+  assert.ok(files.some((f) => f.startsWith("src/features/")), "src/features kosong");
+  for (const { file, spec, target } of internal.filter((i) => featureOf(i.file))) {
+    const other = featureOf(`${target}/`);
+    assert.ok(!other || other === featureOf(file), `${file} -> ${spec}`);
+  }
+});
+
+test("impor tidak naik lapisan", () => {
+  for (const { file, spec, target } of internal) {
+    assert.ok(!(rankOf(target) > rankOf(file)), `${file} -> ${spec}`);
+  }
+});
+
+test("app mengimpor fitur hanya lewat index", () => {
+  for (const { file, spec, target } of internal.filter((i) => i.file.startsWith("src/app/"))) {
+    if (target.startsWith("src/features/")) {
+      assert.match(target, /^src\/features\/[^/]+(\/index(\.ts)?)?$/, `${file} -> ${spec}`);
     }
   }
 });
 
-test("lib dan services tidak mengimpor lapisan atas atau React", () => {
-  for (const file of [...files("src/lib"), ...files("src/services")]) {
-    for (const spec of imports(file)) assert.doesNotMatch(spec, /features|app\/|^react/, `${file} -> ${spec}`);
+test("lapisan logika tanpa React", () => {
+  for (const file of files.filter(isPure)) {
+    for (const spec of imports(file)) assert.doesNotMatch(spec, /^react($|[-/])|^@base-ui\//, `${file} -> ${spec}`);
   }
 });
 ```
 - [ ] Jalankan. Expected: FAIL (`src/features` belum ada).
 - [ ] Pindahkan sesuai tabel; pecah `buildKode`, `badgeView`, `toastSpec`, `resolveTheme` ke `lib/`.
   `src/lib/utils.ts` (`cn`) tidak diimpor berkas yang diuji Node.
-- [ ] `node --test "tests/*.test.js"` semua lulus; jumlah tes = sebelum pindah + 2.
+- [ ] `node --test "tests/*.test.js"` semua lulus; jumlah tes = sebelum pindah + 4.
 
 ### Task 2b (T-059): Konversi ke TypeScript
 **Files:** `git mv` semua `.js` di `src/lib`, `src/services`, `src/features/*/{domain,data}` menjadi `.ts` dan `tests/*.test.js` menjadi `.test.ts`; Create: `src/vite-env.d.ts`, `src/features/{search,scan,lembar}/domain/types.ts`; Modify: `tsconfig.json`, `package.json`.
@@ -121,8 +145,34 @@ test("lib dan services tidak mengimpor lapisan atas atau React", () => {
 **Interfaces:** Produces: skrip `typecheck` = `tsc --noEmit`; `test` = `node --test "tests/*.test.ts"`; tipe inti di `types.ts`, diturunkan dari bentuk data yang dipakai kode sekarang.
 
 - [ ] `tsconfig.json`: `include` `src` dan `tests`, opsi persis seperti bagian TypeScript di spec; deklarasi modul untuk URL CDN sqlite-wasm di `vite-env.d.ts`.
+- [ ] Pasang `@types/node` (versi exact) agar tes lolos typecheck.
+- [ ] Tambah tiga tes di `tests/test_architecture.test.ts` (memakai `files`, `imports`, `isPure` yang sama):
+```ts
+test("lapisan logika memakai impor relatif berakhiran .ts", () => {
+  for (const file of files.filter(isPure)) {
+    for (const spec of imports(file).filter((s) => s.startsWith(".") || s.startsWith("@/"))) {
+      assert.match(spec, /^\..*\.(ts|json)$/, `${file} -> ${spec}`);
+    }
+  }
+});
+
+test(".tsx hanya di tempat UI", () => {
+  for (const file of files.filter((f) => f.endsWith(".tsx"))) {
+    assert.match(file, /^src\/(main\.tsx$|app\/|components\/|features\/[^/]+\/ui\/)/, file);
+  }
+});
+
+test("tanpa any, ts-ignore, dan innerHTML", () => {
+  for (const file of files) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /:\s*any\b|\bas any\b|<any[>,]|@ts-(ignore|nocheck)|innerHTML/i, file);
+  }
+});
+```
+- [ ] Create `.github/workflows/check.yml`: pemicu `push` ke `migrasi-vite`, `pull_request`, dan `workflow_call`;
+  langkah `npm ci`, `npm run typecheck`, `npm test`, `python -B -m unittest discover -s tests -p "test_*.py"`.
+  Bila tes Python butuh paket yang belum tercatat atau gagal di `ubuntu-latest`, STOP dan lapor Planner.
 - [ ] Catat jumlah tes. Konversi per folder, `lib` dulu, tanpa mengubah perilaku.
-- [ ] `npm run typecheck` exit 0; `npm test` lulus dengan jumlah tes yang sama. Tanpa `any` baru atau `@ts-ignore`.
+- [ ] `npm run typecheck` exit 0; `npm test` lulus dengan jumlah tes sebelum konversi + 3. Tanpa `any` baru atau `@ts-ignore`.
 ### Task 3 (T-052): Aset publik dan pipeline data
 **Files:** `git mv assets public/assets`, `rules public/rules`, `manifest.json public/`,
 `data/{master-komoditas.sqlite,hierarchy.json} public/data/`; Modify: `tools/build_sqlite.py`,
@@ -210,7 +260,11 @@ worker baru, jadi tanpa worker baru tidak ada yang diperbarui).
 
 ### Task 9 (T-058): Deploy dan pindah
 **Files:** Create: `.github/workflows/deploy.yml`; Modify: `.memory/{architecture,PRODUCT,DESIGN}.md`,
-`.rules/web-testing.md` (USER atau Planner sesuai hak tulis).
+`.github/workflows/check.yml`, `.rules/web-testing.md` (USER atau Planner sesuai hak tulis).
+
+- [ ] `check.yml`: tambah `npm run build` dan semua skenario `tests/browser/*_scenario.mjs` terhadap `dist/`
+  (`WEBCHECK_ROOT=dist`). `deploy.yml` memanggil `check.yml` dan hanya menerbitkan bila lulus. Bila
+  `tools/webcheck.mjs` tidak jalan di `ubuntu-latest`, STOP dan lapor Planner.
 
 - [ ] Workflow mengisi `APP_VERSION` dengan tag Release, lalu: `npm ci`, `npm run typecheck`, `node --test "tests/*.test.ts"`, `npm run build`, `upload-pages-artifact`
   (`dist`), `deploy-pages`. Checkout `fetch-depth: 0`; `APP_VERSION` = `git describe --tags --abbrev=0`. Pemicu: `push` ke `main`, `release: published`, `workflow_dispatch`; environment `github-pages` harus mengizinkan tag).
