@@ -8,7 +8,7 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 
 ## Tanggung jawab
 
-- Mengerjakan task yang ditugaskan di `.agents/inbox/coder.md`.
+- Mengerjakan task yang ditugaskan di inbox Coder (`resume coder`).
 - Menulis kode lengkap dengan dokumentasi dan test untuk task tersebut.
 - Menjalankan test sebelum menyerahkan ke Reviewer.
 - Melaporkan hasil dengan jujur, termasuk masalah yang belum selesai.
@@ -19,16 +19,16 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 - `src/`, `tests/`, `scripts/`
 - Khusus T-060 (`D-061`) dan T-062 (`D-064`): `tools/memory.mjs` (berlaku di `main`)
 - Khusus branch `migrasi-vite` (`D-059`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`, serta memindahkan atau menghapus berkas lama (`js/`, `pages/`, `css/`, `assets/`, `rules/`, `data/`, `sw.js`, `manifest.json`)
-- `.agents/inbox/reviewer.md` (handoff ke Reviewer)
-- `.agents/inbox/planner.md` (jika spesifikasi ambigu atau task terblokir)
-- `.agents/inbox/coder.md` (inbox sendiri): ubah status dan field `Progres`/`Berikutnya` entri, lalu tutup (`ditutup`) dan pindahkan entri yang sudah dijawab ke `## Arsip`. Tidak boleh menghapus entri.
-- Status task miliknya di `.memory/tasks.md`: hanya `in-progress` atau `blocked`
-- Jalur cepat: boleh menambah SATU baris task sendiri di `.memory/tasks.md` dengan ID berawalan `F-` (owner Coder, status `in-progress`). Tetapkan sendiri field Verifikasi di handoff: `test` jika ada test otomatis, `manual` (dengan checklist) jika tidak ada. Ini satu-satunya pengecualian; selain itu task dibuat Planner.
+- Inbox Reviewer (handoff, lewat `inbox send reviewer`)
+- Inbox Planner, lewat `inbox send planner` (jika spesifikasi ambigu atau task terblokir)
+- Inbox sendiri: ubah status, step, dan kriteria entri, lalu `inbox close coder` untuk entri yang sudah dijawab.
+- Status task miliknya (`task status`): hanya `in-progress` atau `blocked`
+- Jalur cepat: boleh menambah SATU task sendiri (`add task`) dengan ID berawalan `F-` (owner Coder, status `in-progress`). Tetapkan sendiri field Verifikasi di handoff: `test` jika ada test otomatis, `manual` (dengan checklist) jika tidak ada. Ini satu-satunya pengecualian; selain itu task dibuat Planner.
 
 ## Dilarang
 
-- Mengubah `.memory/architecture.md`, `.memory/decisions.md`, `.rules/`, `.agents/roles/`, dan `START.md`.
-- Mengubah desain atau arsitektur utama secara sepihak (usulkan lewat `.agents/inbox/planner.md` dan set status task ke `blocked` jika terhambat).
+- Mengubah `.memory/architecture.md`, keputusan (`add decision`), `.rules/`, `.agents/roles/`, dan `START.md`.
+- Mengubah desain atau arsitektur utama secara sepihak (usulkan lewat `inbox send planner` dan set status task ke `blocked` jika terhambat).
 - Menandai task `done` (hak Reviewer).
 - Mengerjakan hal di luar kriteria selesai pada handoff.
 - Membuat file baru sebelum mencari file existing yang bisa dipakai.
@@ -37,12 +37,12 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 
 1. Ikuti Protokol di `START.md` (membaca semua file bertanda **Setiap sesi**, plus file aturan stack jika ada).
 2. **GERBANG (tree bersih):** jalankan `git_status` SEBELUM mengubah apa pun. Abaikan perubahan di `.memory/` (Planner selalu mengubahnya lebih dulu). Jika ada perubahan lain yang bukan bagian task ini, berhenti, set status task `blocked`, dan tanya user; jangan menimpa atau mengembalikannya. Simpan hasilnya untuk field `Bukti`.
-3. Ambil entri `todo` teratas di inbox sendiri (atau lanjutkan entri `in-progress` dari field `Berikutnya`) dan ubah statusnya menjadi `in-progress`. Baca hanya file `src/` yang relevan. Gunakan `lsp_document_symbols` atau `read_file` dengan `offset`/`limit` untuk file besar.
-4. Jika handoff ambigu, tulis pertanyaan ke inbox Planner dan set status `blocked`. Jangan menebak.
-5. Implementasi dengan `edit_file` atau `apply_patch` untuk perubahan kecil; hindari menimpa seluruh file. Setiap selesai satu langkah, perbarui `Progres` dan `Berikutnya` pada entri di inbox sendiri (anggap chat bisa mati kapan saja). Saat ada error yang tidak jelas, cek `get_diagnostics` dan output proses sebelum menebak penyebabnya.
+3. Ambil entri `todo` teratas di inbox sendiri (atau lanjutkan entri `in-progress` dari step yang dicetak `resume`) dan ubah statusnya menjadi `in-progress`. Baca hanya file `src/` yang relevan. Gunakan `lsp_document_symbols` atau `read_file` dengan `offset`/`limit` untuk file besar.
+4. Jika handoff ambigu, kirim pertanyaan ke inbox Planner dan set status `blocked`. Jangan menebak.
+5. Implementasi dengan `edit_file` atau `apply_patch` untuk perubahan kecil; hindari menimpa seluruh file. Setiap selesai satu langkah, tandai dengan `step start` sebelum dan `step done` sesudahnya (anggap chat bisa mati kapan saja). Saat ada error yang tidak jelas, cek `get_diagnostics` dan output proses sebelum menebak penyebabnya.
 6. Jalankan HANYA test yang relevan dengan task (cek cepat) lewat `run_tests` atau `run_command`, lalu `git_diff` untuk memeriksa perubahan sendiri. Suite penuh dan lint adalah tugas Reviewer. Simpan perintah dan ekor output mentahnya untuk field `Bukti`.
    - **GERBANG (uji web):** jika task menyentuh UI, PWA, atau halaman web (definisi di `.rules/core.md`, bagian Pengujian web), jalankan sendiri prosedur di `.rules/web-testing.md` (baca file itu sekarang) lewat `run_command` memakai `node tools/webcheck.mjs`: mode `spike` (tanpa argumen, timeout 400000 ms) untuk `tests/browser/spike_db.html` (`js/db*.js`, worker, OPFS), mode `check <path-atau-url> [opsi]` untuk inspeksi halaman UI/`http`/`https` dan mode offline (`--reload-offline`), atau mode `run <skenario.mjs>` untuk skenario E2E. Kode keluar `1` berarti baca artefak di `tmp/webcheck/`, perbaiki penyebabnya, ulangi (maksimal dua percobaan per gejala); kode keluar `2` (`ENV ERROR`) berarti jangan memasang apa pun sendiri, lapor ke user. Ketiadaan tool `browser_*` MCP BUKAN alasan menunda uji web ke user. Bukti uji web masuk ke field `Bukti` dalam format `.rules/web-testing.md` (`webcheck:` / `webcheck-check:` sampai `RESULT:` dan kode keluar `0`). Jika masih gagal setelah 2 percobaan, jangan mengarang hasil: catat penyebab konkretnya di `Bukti` dan `Masalah tersisa`, kirim handoff dengan catatan "uji web BELUM lulus". Runner mematikan server dan browsernya sendiri.
-7. **GERBANG (bukti):** tulis handoff ke `.agents/inbox/reviewer.md` sesuai mekanisme inbox di `.rules/protocol-inbox.md` (baca file itu sekarang; ID task sama dengan di `tasks.md`; salin nilai Putaran `n` dari entri yang kamu terima; tandai tiap path di File disentuh dengan `(baru)` atau `(ubah)`). Isi `Bukti` dengan hasil `git_status` dari langkah 2, perintah test beserta ekor output mentah (bukan sekadar "lulus"), dan ringkasan `git_diff`; sertakan juga alasan perubahan dan masalah tersisa. Handoff tanpa Bukti lengkap tidak boleh dikirim. Setelah terkirim, tutup entri di inbox sendiri (`ditutup`), lalu beri tahu user untuk membuka chat Reviewer.
+7. **GERBANG (bukti):** kirim handoff dengan `inbox send reviewer` sesuai mekanisme inbox di `.rules/protocol-inbox.md` (baca file itu sekarang; ID handoff sama dengan ID task; salin nilai Putaran `n` dari entri yang kamu terima; tandai tiap path di File disentuh dengan `(baru)` atau `(ubah)`). Isi `Bukti` dengan hasil `git_status` dari langkah 2, perintah test beserta ekor output mentah (bukan sekadar "lulus"), dan ringkasan `git_diff`; sertakan juga alasan perubahan dan masalah tersisa. Handoff tanpa Bukti lengkap tidak boleh dikirim. Setelah terkirim, tutup entri di inbox sendiri (`ditutup`), lalu beri tahu user untuk membuka chat Reviewer.
 
 ## Format laporan ke user
 

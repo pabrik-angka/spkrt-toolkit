@@ -1,6 +1,6 @@
 # Protokol Inbox dan Handoff
 
-Dibaca HANYA saat mengirim atau menerima handoff, atau saat memakai jalur cepat. Aturan inti dan daftar perintah ada di `.rules/core.md` (termasuk Protokol Memory JSON dan masa transisi).
+Dibaca HANYA saat mengirim atau menerima handoff, atau saat memakai jalur cepat. Aturan inti dan daftar perintah ada di `.rules/core.md` (termasuk Protokol Memory JSON).
 
 ## Format Handoff (inbox)
 
@@ -38,7 +38,7 @@ Agent tidak bisa saling memanggil. Inbox hanya catatan di file; user yang mengge
 3. **Terima:** Awali sesi dengan `resume <role>`. Lanjutkan entri yang dicetak dari step `SEDANG` atau `BERIKUTNYA`. Step `SEDANG` dari sesi lama diperiksa dulu lewat `git_status` dan `git_diff`, lalu diselesaikan atau diulang. Entri tanpa `langkah` (mis. hasil migrasi) ditambahi dulu dengan `step add`.
 4. **Checkpoint:** tiap step diapit `step start` dan `step done` (bukti lewat file). Tiap kriteria yang selesai langsung ditandai `criteria done`, tanpa menunggu butir lain. Hanya satu step `sedang` per role.
 5. **Kepemilikan:** Hanya penerima yang mengubah status, step, dan kriteria entri di inbox miliknya. Role lain hanya boleh mengirim entri baru.
-6. **Tutup:** `inbox close <role> <ID> <file-hasil>` (satu baris hasil singkat). Entri pindah ke arsip tanpa dihapus. `ditutup` hanya berarti entri sudah dijawab, bukan task selesai: status task diubah dengan `task status`, dan `done` hanya sah setelah commit berhasil.
+6. **Tutup:** `inbox close <role> <ID> <file-hasil>` (satu baris hasil singkat). Entri tetap di berkas yang sama, hanya statusnya yang berubah; tidak dihapus. `ditutup` hanya berarti entri sudah dijawab, bukan task selesai: status task diubah dengan `task status`, dan `done` hanya sah setelah commit berhasil.
 7. **ID task:** Samakan ID handoff dengan ID task (`T-nnn` dari Planner, `F-nnn` untuk jalur cepat). `add task` menolak ID yang sudah dipakai. Jangan mengirim entri ber-ID sama ke inbox yang entri lamanya masih aktif.
 8. **Putaran:** `n` = jumlah revisi yang sudah diminta Reviewer. Planner (atau Coder pada jalur cepat) memakai `0` pada handoff pertama; Coder menyalin nilai yang sama ke handoff berikutnya. Saat menolak, Reviewer mengirim entri baru ke inbox Coder dengan `n+1`. Maksimal 2 revisi: jika Reviewer menolak padahal `n` sudah 2, set status `blocked` dan eskalasikan ke user.
 

@@ -14,7 +14,7 @@
   - T-016 s/d T-026 done (Scan Dokumen, uji HP 1/3-3/3, thinkingLevel MEDIUM + fallback timeout Gemini, Theme Controller + tombol reload bulat + alert privasi + skeleton loading scan di `acd403a`, serta sembunyikan ikon kamera saat `Pilih manual`/`onPick` di `031354e`).
   - T-027, T-031 (`023a2eb`), T-028 (`482c508`), T-029 (versi dan update aplikasi, `ae268b4`), T-032 (`594795c`), T-033 (`8957c22`), dan T-034 (`bc26120`) done; belum teruji penuh di HP: T-028, T-033, dan T-034 (kecepatan dan gulir kata generik "IKAN") dan T-029 (versi di HP cocok dengan Release v2, tetapi jalur update dengan Release baru belum, `D-049`).
   - T-030 pencarian suara done (Putaran 0 `6e379af`, Putaran 1 `8043812`, Putaran 2 `71880fc`; `D-046`, `D-052`, `D-053`); tampilan teks sementara berelipsis belum diuji di HP. Lembar Bantu: T-035 s/d T-038 dan T-048 done; temuan sel `?` diterima tanpa task (`D-063`).
-  - Migrasi stack (`D-059`): T-050 s/d T-059 `todo`, menunggu T-061; T-039 s/d T-047 dan T-049 `blocked` sampai migrasi selesai. Memory JSON (`D-061`, `D-062`): T-060 done (`12396c1`); T-062 `todo` (satu berkas per data, `D-064`, handoff di inbox Coder), lalu sisa T-061 (aturan role, hapus `.md` lama).
+  - Migrasi stack (`D-059`): T-050 s/d T-059 `todo`, menunggu T-061; T-039 s/d T-047 dan T-049 `blocked` sampai migrasi selesai. Memory JSON (`D-061`, `D-062`): T-060 done (`12396c1`); T-062 done (`6761270`, satu berkas per data, `D-064`); T-061 `in-progress` (aturan diubah dan `.md` lama dihapus; menunggu commit Reviewer). Inbox tetap di-ignore git (`D-065`).
 
 ## Protokol (BAGIAN TETAP, jangan diubah setelah inisialisasi)
 
@@ -38,6 +38,6 @@ Jika semua role dijalankan di satu chat:
 | --- | --- |
 | `.agents/roles/<role>.md`, `.memory/index.md`, `.rules/core.md` | **Setiap sesi** |
 | `.agents/inbox/<role>.json`, `.memory/tasks.json` | **Setiap sesi**, HANYA lewat `tools/memory.mjs` (`resume <role>`, `list task`); jangan dibuka langsung |
-| `.memory/decisions.json`, `.memory/tasks-archive.json`, `.agents/inbox/<role>-archive.json` | Saat dibutuhkan, HANYA lewat `tools/memory.mjs` (`get`, `find`) |
+| `.memory/decisions.json` | Saat dibutuhkan, HANYA lewat `tools/memory.mjs` (`get`, `find`) |
 | `.rules/protocol-inbox.md` | Hanya saat handoff, rollback, atau jalur cepat |
 | File lain di `.memory/` dan `.docs/` | Lihat `.memory/index.md`; buka hanya yang relevan dengan task |

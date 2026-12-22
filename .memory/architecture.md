@@ -197,6 +197,6 @@ Susunan setelah migrasi (D-059). Versi paket npm dipin exact di `package.json`.
 2. **Static only** - tidak ada backend server, tidak ada API endpoint buatan sendiri. Semua logika berjalan di browser.
 3. **Offline-first** - fitur pencarian dan Lembar Bantu harus tetap berjalan setelah shell, DB, dan aturan terunduh sekali.
 4. **Tidak ada secret di repo** - tidak ada API key, token, atau kredensial yang di-commit.
-5. **Data master hanya diperbarui oleh Planner** melalui proses konversi Excel ke DB yang terdokumentasi di `decisions.md`; tidak diubah langsung di browser.
+5. **Data master hanya diperbarui oleh Planner** melalui proses konversi Excel ke DB yang terdokumentasi sebagai keputusan (`tools/memory.mjs`); tidak diubah langsung di browser.
 6. **Rule .json harus backward-compatible** - perubahan rule tidak boleh merusak rule lama tanpa versi eksplisit.
 7. **Data petugas tetap** - nama IndexedDB, Cache, OPFS, kunci `spkrt-*`, dan URL `sw.js` tidak berubah.

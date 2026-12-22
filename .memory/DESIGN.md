@@ -30,12 +30,12 @@ Di branch `migrasi-vite`, komponen dan kelas DaisyUI diganti padanan ReUI/shadcn
 
 **The Token Rule.** Warna selalu lewat token tema DaisyUI (`primary`, `success`, `warning`, `base-*`, `neutral`). Impeccable tidak menambah palet, hex lepas, atau hue baru. Bila perlu variasi, turunkan dari token yang ada (mis. lebih gelap), jangan buat warna baru.
 
-**The Ownership Rule.** Bila impeccable dan DaisyUI berbeda pendapat soal komponen atau warna, DaisyUI menang. Bila berbeda soal tata letak, tipografi, atau UX, dokumen ini menang. Bila dokumen ini bertentangan dengan keputusan di `decisions.md`, keputusan itu menang dan dokumen ini diperbarui.
+**The Ownership Rule.** Bila impeccable dan DaisyUI berbeda pendapat soal komponen atau warna, DaisyUI menang. Bila berbeda soal tata letak, tipografi, atau UX, dokumen ini menang. Bila dokumen ini bertentangan dengan keputusan `D-` (`node tools/memory.mjs get <ID>`), keputusan itu menang dan dokumen ini diperbarui.
 
 **Alur kerja desain:**
 
 1. Tetapkan brief atau spesifikasi layar (`/impeccable shape` atau spec di `docs/superpowers/specs/`).
-2. Planner memasukkan keputusan ke `decisions.md` dan handoff task terkait.
+2. Planner mencatat keputusan dengan `add decision` (`tools/memory.mjs`) dan handoff task terkait.
 3. Coder membangun UI sesuai handoff, mengikuti dokumen ini dan skill `daisyui`.
 4. Setelah halaman berjalan: `/impeccable critique`, lalu `/impeccable audit` (kontras, responsif, a11y), lalu `/impeccable polish`.
 5. Re-run `/impeccable document` agar dokumen ini berganti dari seed ke token nyata.

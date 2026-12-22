@@ -4,16 +4,14 @@
 1. **Baca sebelum ubah.** Baca file relevan sebelum mengubahnya. Jangan mengasumsikan struktur project; cek dengan `glob_files` atau `search_file`.
 2. **Perubahan minimal.** Ubah sekecil mungkin sesuai task. Jangan hapus kode di luar task. Jangan buat file duplikat; cari dulu file yang sudah ada.
 3. **Satu file, satu owner.** Hak tulis tiap role HANYA didefinisikan di bagian "Boleh menulis" dan "Dilarang" pada `.agents/roles/<role>.md` (satu-satunya sumber; jangan disalin ke sini). Tulis hanya di file yang diizinkan role-mu; untuk file milik role lain, kirim lewat inbox. Path kode/test/script default `src/`, `tests/`, `scripts/`; jika `.rules/stack-*.md` menetapkan path lain, path itu yang berlaku. Di branch `migrasi-vite` (`D-059`), path tambahan untuk Coder ada di `.agents/roles/coder.md`.
-   - **File bersama** (`.memory/tasks.json`, `.memory/decisions.json`, dan file `.agents/inbox/*.json`, termasuk arsipnya): akses HANYA lewat `node tools/memory.mjs` (lihat bagian Protokol Memory JSON). DILARANG membuka atau mengedit file `.json` ini langsung (`read_file`, `search_file`, `edit_file`, `apply_patch`, `write_file`).
+   - **File bersama** (`.memory/tasks.json`, `.memory/decisions.json`, dan file `.agents/inbox/*.json`): akses HANYA lewat `node tools/memory.mjs` (lihat bagian Protokol Memory JSON). DILARANG membuka atau mengedit file `.json` ini langsung (`read_file`, `search_file`, `edit_file`, `apply_patch`, `write_file`).
 4. **Bukti sebelum selesai.** Coder menjalankan test yang relevan dengan task dan `git_diff` sebelum handoff. Reviewer menjalankan suite penuh (plus lint/typecheck jika ada), `git_status`, dan `git_diff` sebelum commit. Hanya Reviewer yang melakukan commit. Untuk Verifikasi `test`: tanpa hasil test dari Reviewer, status task tidak boleh `done`. Untuk Verifikasi `manual`: Reviewer mengecek tiap butir checklist kriteria selesai (mis. file output ada, jumlah baris, kolom) dan melampirkan buktinya di laporan. Bukti berupa output mentah (ekor output test, bukan sekadar "lulus"). Status `done` hanya sah jika commit berhasil dan hash commit dari `git_log` ada di laporan; jika commit gagal, status kembali `todo`.
 5. **Laporan dan memory.** Akhiri tiap task dengan: file diubah, alasan, hasil test, masalah tersisa. Perbarui status task dengan `task status <ID> <status>`. Status project di `START.md` hanya diperbarui Planner; Coder dan Reviewer melapor lewat `inbox send planner`. Jika ada keputusan desain: Planner mencatatnya dengan `add decision`; role lain mengusulkannya lewat `inbox send planner`, tidak menulis langsung.
 6. **Langkah tidak boleh dilewati.** Kerjakan langkah di file role-mu secara berurutan; jangan melompati, menggabungkan, atau menandai selesai langkah yang tidak dijalankan. Langkah bertanda **GERBANG** wajib meninggalkan bukti tertulis (di handoff atau laporan). Role berikutnya menolak handoff tanpa bukti, dan langkah tanpa bukti dianggap belum dikerjakan. Jika sebuah langkah tidak bisa dijalankan, berhenti, set `blocked`, dan lapor ke user. Ini Policy: jaring terakhir adalah git dan tinjauan user.
 
 ## Protokol Memory JSON (D-061)
 
-Semua task, keputusan, dan inbox diakses lewat `node tools/memory.mjs <perintah>` (via `run_command`). `<role>` = `planner`, `coder`, atau `reviewer`. Rujukan lama ke `tasks.md`, `decisions.md`, atau `inbox/*.md` di file lain dibaca sebagai perintah di bawah.
-
-**Masa transisi:** jika `.memory/tasks.md` masih ada dan `.memory/tasks.json` belum ada, `migrate` belum dijalankan. Pakai file `.md` seperti cara lama dan JANGAN jalankan perintah tulis (file `.json` yang terlanjur dibuat membuat `migrate` menolak). Perintah baca juga belum melihat data `.md` (`next D` akan menjawab `D-001`).
+Semua task, keputusan, dan inbox diakses lewat `node tools/memory.mjs <perintah>` (via `run_command`). `<role>` = `planner`, `coder`, atau `reviewer`. Rujukan ke berkas `.md` untuk task, keputusan, atau inbox di handoff dan plan lama dibaca sebagai perintah di bawah.
 
 | Perlu | Perintah |
 | --- | --- |
@@ -22,7 +20,7 @@ Semua task, keputusan, dan inbox diakses lewat `node tools/memory.mjs <perintah>
 | Cari | `find <kata>` |
 | Daftar entri inbox aktif | `list inbox <role>` |
 | Daftar ID keputusan | `list decision` |
-| ID bebas berikutnya (termasuk arsip) | `next D`, `next T`, `next F`; jalankan sebelum `add decision` atau `add task` |
+| ID bebas berikutnya (termasuk yang `done`/`ditutup`) | `next D`, `next T`, `next F`; jalankan sebelum `add decision` atau `add task` |
 | Tambah keputusan atau task | `add decision <file.json>`, `add task <file.json>` |
 | Ubah status task | `task status <ID> todo\|in-progress\|blocked\|done` |
 | Kirim, ubah status, tutup entri | `inbox send <role> <file.json>`, `inbox status <role> <ID> <status>`, `inbox close <role> <ID> <file-hasil>` |
@@ -37,7 +35,7 @@ Semua task, keputusan, dan inbox diakses lewat `node tools/memory.mjs <perintah>
 
 Format handoff, mekanisme inbox, jalur cepat, serta aturan rollback dan commit ada di `.rules/protocol-inbox.md`. Baca file itu HANYA saat mengirim/menerima handoff, memakai jalur cepat, atau melakukan rollback.
 
-**Membaca inbox sendiri (hemat token):** jalankan `node tools/memory.mjs resume <role>`; ia hanya mencetak entri yang sedang atau akan dikerjakan. Arsip dibaca HANYA jika benar-benar perlu, lewat `get <ID>` atau `find <kata>`.
+**Membaca inbox sendiri (hemat token):** jalankan `node tools/memory.mjs resume <role>`; ia hanya mencetak entri yang sedang atau akan dikerjakan. Entri `ditutup` dibaca HANYA jika benar-benar perlu, lewat `get <ID>` atau `find <kata>`.
 
 ## Alat Kerja (LocalBridge)
 
