@@ -44,11 +44,11 @@ export async function ensureSpikeData({ root, python } = {}) {
   const spikeDir = path.join(root, ".spike-data");
   const manifest = readManifest(path.join(spikeDir, "manifest.json"));
   const sizes = {
-    A: sizeOrNull(path.join(root, "data", "master-komoditas.sqlite")),
+    A: sizeOrNull(path.join(root, "public", "data", "master-komoditas.sqlite")),
     B: sizeOrNull(path.join(spikeDir, "B.sqlite")),
     Bp: sizeOrNull(path.join(spikeDir, "Bp.sqlite")),
   };
-  if (sizes.A == null) throw new EnvError("data/master-komoditas.sqlite tidak ada; tidak bisa menyiapkan DB spike");
+  if (sizes.A == null) throw new EnvError("public/data/master-komoditas.sqlite tidak ada; tidak bisa menyiapkan DB spike");
   if (!needsRebuild(manifest, sizes)) return { rebuilt: false };
 
   const py = resolvePython(python);

@@ -161,7 +161,7 @@ test("createHierarchyNavigator keeps roots in document order and returns copies"
 // 11
 test("real data/hierarchy.json satisfies the D-010 contract through navigator and formatter", () => {
   const doc = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "data", "hierarchy.json"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "public", "data", "hierarchy.json"), "utf8"),
   );
   const nav = createHierarchyNavigator(doc);
   const depth = { KELOMPOK: 1, SUBKELOMPOK: 2, KELAS: 3 };

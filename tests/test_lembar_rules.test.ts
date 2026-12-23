@@ -5,7 +5,7 @@ import { createArtRow } from "../src/features/lembar/domain/art-model.ts";
 import { RuleError, applyDismissed, computeRekap, evaluate, loadRuleSet, summarize, validateRuleSet } from "../src/features/lembar/domain/rules.ts";
 import type { Finding, RuleSet } from "../src/features/lembar/domain/types.ts";
 
-const RULES_URL = new URL("../rules/blok-iv1.json", import.meta.url);
+const RULES_URL = new URL("../public/rules/blok-iv1.json", import.meta.url);
 const readRulesFile = (): RuleSet => JSON.parse(readFileSync(RULES_URL, "utf8"));
 const real = () => validateRuleSet(readRulesFile());
 

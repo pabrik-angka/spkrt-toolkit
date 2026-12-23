@@ -1,4 +1,4 @@
-"""Buat DB spike B (LEBIH BESAR dari A) dan B' (LEBIH KECIL dari A) dari SALINAN data/master-komoditas.sqlite.
+"""Buat DB spike B (LEBIH BESAR dari A) dan B' (LEBIH KECIL dari A) dari SALINAN public/data/master-komoditas.sqlite.
 
 Dipakai oleh tests/browser/spike_db.html (T-006) lewat runner `node tools/webcheck.mjs`.
 Output ke .spike-data/ (tidak di-stage):
@@ -18,7 +18,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-SRC = os.path.join("data", "master-komoditas.sqlite")
+SRC = os.path.join("public", "data", "master-komoditas.sqlite")
 OUT = ".spike-data"
 TERM_B = "qwertyzbeta"
 TERM_BP = "plokmijngamma"

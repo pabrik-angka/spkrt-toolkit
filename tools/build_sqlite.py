@@ -1,7 +1,7 @@
 """
 tools/build_sqlite.py
 Pipeline konversi Master Excel (sheet `Lengkap`) + `data/mapping_halaman.json`
-menjadi `data/master-komoditas.sqlite` (dengan FTS5 trigram) dan `data/hierarchy.json`
+menjadi `public/data/master-komoditas.sqlite` (dengan FTS5 trigram) dan `public/data/hierarchy.json`
 sesuai spesifikasi final T-003 (D-010).
 """
 
@@ -28,8 +28,8 @@ DEFAULT_EXCEL = (
     / "Buku 5 Master Komoditas Kualitas SPKRT 2027_revisi Innas_16102026_3571_oke.xlsx"
 )
 DEFAULT_MAPPING = DEFAULT_BASE_DIR / "data" / "mapping_halaman.json"
-DEFAULT_OUT_DB = DEFAULT_BASE_DIR / "data" / "master-komoditas.sqlite"
-DEFAULT_OUT_HIERARCHY = DEFAULT_BASE_DIR / "data" / "hierarchy.json"
+DEFAULT_OUT_DB = DEFAULT_BASE_DIR / "public" / "data" / "master-komoditas.sqlite"
+DEFAULT_OUT_HIERARCHY = DEFAULT_BASE_DIR / "public" / "data" / "hierarchy.json"
 
 VALID_LEVELS = ("KELOMPOK", "SUBKELOMPOK", "KELAS", "KOMODITAS")
 HIERARCHY_LEVELS = ("KELOMPOK", "SUBKELOMPOK", "KELAS")
@@ -807,7 +807,7 @@ def build_pipeline(
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser(
-        description="Build data/master-komoditas.sqlite dan data/hierarchy.json dari Master Excel & mapping_halaman.json"
+        description="Build public/data/master-komoditas.sqlite dan public/data/hierarchy.json dari Master Excel & mapping_halaman.json"
     )
     parser.add_argument("--excel", type=Path, default=DEFAULT_EXCEL)
     parser.add_argument("--mapping", type=Path, default=DEFAULT_MAPPING)
