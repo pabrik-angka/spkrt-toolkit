@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { highlightMatch } from "../pages/search/highlight.js";
+import { highlightMatch } from "../src/features/search/domain/highlight.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const joined = (segments) => segments.map((s) => s.text).join("");
@@ -104,8 +104,8 @@ test("highlightMatch returns markup-like text unchanged, and highlight.js stays 
     { text: "<img src=x onerror=alert(1)> ", match: false },
     { text: "BERAS", match: true },
   ]);
-  const src = fs.readFileSync(path.join(ROOT, "pages/search/highlight.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "src/features/search/domain/highlight.js"), "utf8");
   assert.doesNotMatch(src, /\b(?:document|window)\b|\blocalStorage\b|\binnerHTML\b/);
   const imports = [...src.matchAll(/^\s*import\s[^;]*from\s+"([^"]+)"/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ["../../js/db-queries.js"]);
+  assert.deepEqual(imports, ["../../../services/db/db-queries.js"]);
 });

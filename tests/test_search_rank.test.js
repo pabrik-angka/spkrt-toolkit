@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildKode } from "../pages/scan/match.js";
-import { buildResultItems, rankKomoditas, rankKualitas } from "../pages/search/rank.js";
+import { buildKode } from "../src/lib/kode.ts";
+import { buildResultItems, rankKomoditas, rankKualitas } from "../src/features/search/domain/rank.js";
 
 const PAGES = {
   hal_lk_min: null,

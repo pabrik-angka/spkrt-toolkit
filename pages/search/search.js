@@ -1,21 +1,15 @@
 // View layar Cari Kode (T-009, D-020, D-021): merender state controller ke DOM
 // memakai kelas DaisyUI 5 tema corporate (daftar polos, modal bawah, toast di dalam dialog).
 // Seluruh data teks dipasang lewat textContent / createElement tanpa markup mentah.
-import { createSearchController } from "./controller.js";
-import { formatKodeKual } from "./format.js";
-import { highlightMatch } from "./highlight.js";
-import { getRecognition, startVoice } from "./voice.js";
-import { buildKode } from "../scan/match.js";
+import { badgeView } from "../../src/lib/badge.ts";
+import { createSearchController } from "../../src/features/search/domain/controller.js";
+import { formatKodeKual } from "../../src/lib/format.ts";
+import { highlightMatch } from "../../src/features/search/domain/highlight.js";
+import { getRecognition, startVoice } from "../../src/features/search/domain/voice.js";
+import { buildKode } from "../../src/lib/kode.ts";
 import { showToast as showAppToast } from "../../js/toast.js";
 
 export { createSearchController };
-
-const BADGE_VIEW = Object.freeze({
-  exact: { className: "badge-success", text: "Pasti" },
-  fallback_kelas: { className: "badge-warning", text: "Rentang Kelas" },
-  derived: { className: "badge-ghost", text: "Rentang Kategori" },
-  none: { className: "badge-ghost", text: "Tidak tercetak" },
-});
 
 const DEBOUNCE_MS = 200;
 const TOAST_MS = 2200;
@@ -41,22 +35,6 @@ const SCAN_HINT_MS = 2500;
 const SCAN_HINT_BASE_CLASS = "absolute end-0 top-full mt-1 max-w-full pointer-events-none text-sm";
 const SCAN_HINT_BOX_CLASS =
   "rounded-field border border-base-300 bg-base-200 px-3 py-1.5 text-base-content";
-
-/**
- * Memetakan PageBadge (dari formatPageBadge) ke kelas DaisyUI dan teks terlihat (D-020 butir 7).
- * Untuk `none`, detail dikosongkan agar tidak menduplikasi teks badge "Tidak tercetak".
- * @param {{ badge: string, label: string }} pageBadge
- * @returns {{ className: string, text: string, detail: string }}
- */
-export function badgeView(pageBadge) {
-  const key = pageBadge?.badge;
-  const spec = Object.hasOwn(BADGE_VIEW, key) ? BADGE_VIEW[key] : BADGE_VIEW.none;
-  return {
-    className: spec.className,
-    text: spec.text,
-    detail: key === "none" ? "" : String(pageBadge?.label ?? ""),
-  };
-}
 
 function el(tag, className = "", attrs = {}) {
   const node = document.createElement(tag);

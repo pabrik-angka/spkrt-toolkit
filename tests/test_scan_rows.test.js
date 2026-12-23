@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIELDS } from "../pages/scan/gemini.js";
-import { chooseCode, createRow, editField, needsAttention } from "../pages/scan/rows.js";
-import { DRAFT_NAME, KEY_NAME, createStore } from "../pages/scan/store.js";
-import { cropPlan, moveCorner } from "../pages/scan/crop-math.js";
+import { FIELDS } from "../src/services/gemini/gemini.js";
+import { chooseCode, createRow, editField, needsAttention } from "../src/features/scan/domain/rows.js";
+import { DRAFT_NAME, KEY_NAME, createStore } from "../src/features/scan/data/store.js";
+import { cropPlan, moveCorner } from "../src/features/scan/domain/crop-math.js";
 
 const READ = { no: "1", jenis: "BERAS", kualitas: "LAHAP", jumlah: "1 KG", nilai: "8.000", cara: "2", pasar: "-" };
 const CHOICE = { kode: "0111001236", lk: { label: "Hal. 1" }, s: { label: "Hal. 2" } };

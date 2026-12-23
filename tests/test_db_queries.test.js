@@ -11,8 +11,8 @@ import {
   escapeFtsPhrase,
   normalizeCodeQuery,
   tokenizeKeyword,
-} from "../js/db-queries.js";
-import { createDbClient } from "../js/db.js";
+} from "../src/services/db/db-queries.js";
+import { createDbClient } from "../src/services/db/db.js";
 
 // ---------------------------------------------------------------- query builder
 

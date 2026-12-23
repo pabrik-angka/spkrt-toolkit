@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MODELS, ScanError, buildRequest, parseResponse } from "../pages/scan/gemini.js";
-import { ART_COLUMNS, createArtRow } from "../pages/lembar/art-model.js";
-import { ART_SPEC, readArt, toArtRows } from "../pages/lembar/art-reader.js";
+import { MODELS, ScanError, buildRequest, parseResponse } from "../src/services/gemini/gemini.js";
+import { ART_COLUMNS, createArtRow } from "../src/features/lembar/domain/art-model.js";
+import { ART_SPEC, readArt, toArtRows } from "../src/features/lembar/domain/art-reader.js";
 
 const blank = () => Object.fromEntries(ART_COLUMNS.map((col) => [col, ""]));
 const rawRow = (overrides = {}) => ({ ...blank(), ...overrides });

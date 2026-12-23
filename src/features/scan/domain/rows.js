@@ -1,5 +1,5 @@
 // pages/scan/rows.js — model baris tabel hasil scan (D-032). Fungsi murni.
-import { FIELDS } from "./gemini.js";
+import { FIELDS } from "../../../services/gemini/gemini.js";
 
 const REQUIRED = ["jenis", "kualitas", "jumlah", "nilai", "cara"];
 const NO_CODE = Object.freeze({ kode: null, lk: null, s: null });

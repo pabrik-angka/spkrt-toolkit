@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { showToast, toastSpec } from "../js/toast.js";
+import { showToast } from "../js/toast.js";
+import { toastSpec } from "../src/lib/toast-spec.ts";
 
 function makeFakeDoc() {
   function makeNode(tag) {

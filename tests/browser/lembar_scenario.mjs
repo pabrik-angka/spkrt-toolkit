@@ -63,7 +63,7 @@ async function resetLembarStorage() {
 
 // Menanam satu RT lewat penyimpanan bertingkat yang sama dengan layar (untuk U7/U9/U10 yang butuh data banyak).
 async function seedRt({ tahun, triwulan, nomorRt, art }) {
-  const L = await import("/pages/lembar/rt-store.js");
+  const L = await import("/src/features/lembar/data/rt-store.js");
   const primary = await L.openIdbBackend();
   const store = L.createRtStore(L.createFallbackBackend(primary, L.createLocalStorageBackend(localStorage)));
   const rt = L.createRt({ tahun, triwulan, nomorRt });
@@ -409,7 +409,7 @@ export async function run({ page, baseUrl, timeout }) {
     ["selama seluruh skenario hanya ada permintaan same-origin untuk harness dan dua modul (tanpa fetch, XHR, atau pihak ketiga)"],
     async () => {
       const origin = new URL(baseUrl).origin;
-      const allowedPaths = new Set(["/tests/browser/lembar_check.html", "/pages/lembar/rt-store.js", "/pages/lembar/art-model.js"]);
+      const allowedPaths = new Set(["/tests/browser/lembar_check.html", "/src/features/lembar/data/rt-store.js", "/src/features/lembar/domain/art-model.js"]);
       const relevant = requests.filter((r) => new URL(r.url).pathname !== "/favicon.ico");
       const violations = relevant.filter((r) => {
         const url = new URL(r.url);

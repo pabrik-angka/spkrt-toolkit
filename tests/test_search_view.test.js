@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { formatPageBadge } from "../pages/search/format.js";
-import { badgeView } from "../pages/search/search.js";
+import { formatPageBadge } from "../src/lib/format.ts";
+import { badgeView } from "../src/lib/badge.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const lk = (row) => badgeView(formatPageBadge(row, "lk"));
@@ -35,7 +35,7 @@ test("badgeView maps the four page kinds to DaisyUI classes and visible text (D-
 // 2
 test("search.js loads in Node without a DOM and re-exports the controller", async () => {
   const view = await import("../pages/search/search.js");
-  const controller = await import("../pages/search/controller.js");
+  const controller = await import("../src/features/search/domain/controller.js");
   assert.equal(typeof view.mountSearchPage, "function");
   assert.equal(view.createSearchController, controller.createSearchController);
 });

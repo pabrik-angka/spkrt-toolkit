@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createArtRow } from "../pages/lembar/art-model.js";
-import { RuleError, applyDismissed, computeRekap, evaluate, loadRuleSet, summarize, validateRuleSet } from "../pages/lembar/rules.js";
+import { createArtRow } from "../src/features/lembar/domain/art-model.js";
+import { RuleError, applyDismissed, computeRekap, evaluate, loadRuleSet, summarize, validateRuleSet } from "../src/features/lembar/domain/rules.js";
 
 const RULES_URL = new URL("../rules/blok-iv1.json", import.meta.url);
 const readRulesFile = () => JSON.parse(readFileSync(RULES_URL, "utf8"));

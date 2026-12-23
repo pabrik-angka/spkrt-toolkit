@@ -1,5 +1,5 @@
 // pages/scan/crop.js — muat foto, putar, crop dua sudut, pratinjau, keluarkan base64 JPEG (T-018).
-import { cropPlan, moveCorner } from "./crop-math.js";
+import { cropPlan, moveCorner } from "../../src/features/scan/domain/crop-math.js";
 
 const FULL = Object.freeze({ left: 0, top: 0, right: 1, bottom: 1 });
 

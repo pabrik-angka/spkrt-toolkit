@@ -1,7 +1,7 @@
 // pages/lembar/art-reader.js — pembaca Gemini untuk kolom (3)-(15) Blok IV.1 dokumen S (D-054). Tanpa DOM.
 // Memakai jalur readTable yang sama dengan scan komoditas (model cadangan, batas waktu, galat ScanError)
 // dengan spesifikasi ART. Jawaban Gemini berupa teks per sel; parseCell mengubahnya menjadi bilangan, null, atau "?".
-import { ScanError, readTable } from "../scan/gemini.js";
+import { ScanError, readTable } from "../../../services/gemini/gemini.js";
 import { ART_COLUMNS, normalizeArtRow, parseCell } from "./art-model.js";
 
 const PROMPT =

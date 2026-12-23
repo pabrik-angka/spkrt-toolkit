@@ -4,7 +4,7 @@
 // alternatif manual di layar. Status simpan ("utama" | "cadangan" | "gagal") selalu bisa dibaca, dan galat
 // simpan tidak pernah ditelan. Hanya kode angka dan metadata RT yang disimpan: tidak ada nama atau alamat.
 
-import { ART_COLUMNS, createArtRow, normalizeArtRow } from "./art-model.js";
+import { ART_COLUMNS, createArtRow, normalizeArtRow } from "../domain/art-model.js";
 
 const DB_NAME = "spkrt-lembar";
 const DB_VERSION = 1;

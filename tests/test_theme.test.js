@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DARK_THEME, LIGHT_THEME, STORAGE_KEY, applyTheme, initThemeController, resolveTheme } from "../js/theme.js";
+import { DARK_THEME, LIGHT_THEME, STORAGE_KEY, applyTheme, initThemeController } from "../js/theme.js";
+import { resolveTheme } from "../src/lib/theme.ts";
 
 test("resolveTheme mengikuti tersimpan bila sah dan jatuh ke preferensi perangkat bila rusak/kosong", () => {
   assert.equal(resolveTheme({ stored: "corporate", prefersDark: true }), LIGHT_THEME);

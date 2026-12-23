@@ -55,9 +55,9 @@ export function createDbClient({ workerUrl, workerFactory } = {}) {
   function spawn() {
     worker = workerFactory
       ? workerFactory()
-      : new Worker(workerUrl ?? new URL("./db-worker.js", import.meta.url), {
-          type: "module",
-        });
+      : workerUrl
+        ? new Worker(workerUrl, { type: "module" })
+        : new Worker(new URL("./db-worker.js", import.meta.url), { type: "module" });
     worker.onmessage = (event) => {
       const { id, ok, result, error } = event.data ?? {};
       const entry = pending.get(id);

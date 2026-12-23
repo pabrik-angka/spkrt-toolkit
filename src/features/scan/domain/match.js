@@ -1,5 +1,6 @@
 // Pencocokan baris hasil baca ke kode 10 digit (D-032). Tanpa DOM; db = createDbClient().
-import { formatCommodityCard, formatKodeKual } from "../search/format.js";
+import { formatCommodityCard } from "../../../lib/format.ts";
+import { buildKode } from "../../../lib/kode.ts";
 
 export const normalize = (value) => String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -35,12 +36,6 @@ export function nameScore(nama, jenis) {
   const have = words(nama);
   const want = words(jenis);
   return want.length && dice < 1 && want.every((w) => have.includes(w)) ? 0.7 + 0.3 * dice : dice;
-}
-
-/** 7 digit komoditas + 3 digit kualitas; null bila salah satunya bukan digit penuh. */
-export function buildKode(kodeKom, kodeKual) {
-  const kode = `${kodeKom ?? ""}${formatKodeKual(kodeKual)}`;
-  return /^\d{10}$/.test(kode) ? kode : null;
 }
 
 export async function findCandidates(db, { jenis, kualitas }) {

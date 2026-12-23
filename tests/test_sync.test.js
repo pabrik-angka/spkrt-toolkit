@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSyncManager } from "../js/sync.js";
+import { createSyncManager } from "../src/services/sync/sync.js";
 
 const HIER_URL = "./data/hierarchy.json";
 const DB_URL = "./data/master-komoditas.sqlite";

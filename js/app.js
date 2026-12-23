@@ -1,13 +1,14 @@
 // Titik masuk PWA shell (T-010, D-026; diperbarui T-027, D-043): merangkai modul,
 // drawer navigasi, tombol cek database + toast, indikator offline, dan service worker.
-import { createDbClient } from "./db.js";
-import { createSyncManager } from "./sync.js";
+import { createDbClient } from "../src/services/db/db.js";
+import { createSyncManager } from "../src/services/sync/sync.js";
 import { initThemeController } from "./theme.js";
-import { showToast, toastSpec } from "./toast.js";
-import { applyUpdate, checkVersion, markInstalled } from "./app-update.js";
+import { showToast } from "./toast.js";
+import { toastSpec } from "../src/lib/toast-spec.ts";
+import { applyUpdate, checkVersion, markInstalled } from "../src/services/app-update/app-update.js";
 import { mountSearchPage } from "../pages/search/search.js";
 import { mountScanPage } from "../pages/scan/scan.js";
-import { createStore } from "../pages/scan/store.js";
+import { createStore } from "../src/features/scan/data/store.js";
 import { mountDokumenS } from "../pages/lembar/dokumen-s.js";
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];

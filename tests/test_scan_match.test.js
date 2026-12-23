@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as match from "../pages/scan/match.js";
+import { buildKode } from "../src/lib/kode.ts";
+import * as match from "../src/features/scan/domain/match.js";
 
-const { buildKode, filterCandidates, findCandidates, pickAuto, similarity } = match;
+const { filterCandidates, findCandidates, pickAuto, similarity } = match;
 
 const KOM = [
   { id: 1, kode_kom: "0123001", nama: "TEH BUBUK / CELUP", kual: [["1", "999"], ["62", "SARI MURNI"]] },

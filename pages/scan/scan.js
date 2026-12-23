@@ -1,9 +1,9 @@
 // pages/scan/scan.js — layar Scan Dokumen: foto, key, kirim ulang, tabel, pencocokan, draf (T-018).
-import { badgeView } from "../search/search.js";
+import { badgeView } from "../../src/lib/badge.ts";
 import { mountCropper } from "./crop.js";
-import { FIELDS, readTable as readTableDefault } from "./gemini.js";
-import { filterCandidates, findCandidates, pickAuto } from "./match.js";
-import { chooseCode, createRow, editField, needsAttention } from "./rows.js";
+import { FIELDS, readTable as readTableDefault } from "../../src/services/gemini/gemini.js";
+import { filterCandidates, findCandidates, pickAuto } from "../../src/features/scan/domain/match.js";
+import { chooseCode, createRow, editField, needsAttention } from "../../src/features/scan/domain/rows.js";
 
 const UNSAVED = "Draf tidak tersimpan di perangkat.";
 const CLEAR_TEXT = "Hapus semua";

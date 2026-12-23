@@ -6,8 +6,8 @@ import {
   formatCommodityCard,
   formatKodeKual,
   formatPageBadge,
-} from "../pages/search/format.js";
-import { createHierarchyNavigator } from "../pages/search/drilldown.js";
+} from "../src/lib/format.ts";
+import { createHierarchyNavigator } from "../src/features/search/domain/drilldown.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -187,7 +187,7 @@ test("real data/hierarchy.json satisfies the D-010 contract through navigator an
 
 // 12
 test("format.js and drilldown.js stay free of imports, DOM, and Node-only APIs", () => {
-  for (const file of ["pages/search/format.js", "pages/search/drilldown.js"]) {
+  for (const file of ["src/lib/format.ts", "src/features/search/domain/drilldown.js"]) {
     const src = fs.readFileSync(path.join(ROOT, file), "utf8");
     assert.doesNotMatch(src, /^\s*import\s/m, `${file}: tidak boleh import`);
     assert.doesNotMatch(

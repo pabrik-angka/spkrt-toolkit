@@ -18,20 +18,20 @@ const METHODS = {
   derived: { prefix: "Rentang Hal.", badgeText: "Rentang Kategori" },
 };
 
-const isMissing = (value) => value === null || value === undefined;
+const isMissing = (value: unknown) => value === null || value === undefined;
 
 /**
  * @param {object} row baris `komoditas` DB atau node `hierarchy.json`
  * @param {"lk" | "s"} side kuesioner yang diformat
  * @returns {{label: string, badge: string, badgeText: string, isRange: boolean, isEmpty: boolean}}
  */
-export function formatPageBadge(row, side) {
+export function formatPageBadge(row: Record<string, unknown>, side: "lk" | "s") {
   if (!SIDES.includes(side)) {
     throw new Error(`side tidak dikenal: ${String(side)}`);
   }
   const min = row[`hal_${side}_min`];
   const max = row[`hal_${side}_max`];
-  const method = row[`method_${side}`];
+  const method = row[`method_${side}`] as keyof typeof METHODS | "none";
 
   if (method === "none" || isMissing(min) || isMissing(max)) {
     return { ...EMPTY_BADGE };
@@ -57,7 +57,7 @@ export function formatPageBadge(row, side) {
  * View-model kartu untuk baris `komoditas` (membawa `id`) maupun node hierarki (membawa `kode`).
  * Field yang tidak ada pada sumbernya bernilai null. `row` tidak diubah.
  */
-export function formatCommodityCard(row) {
+export function formatCommodityCard(row: Record<string, unknown>) {
   const lk = formatPageBadge(row, "lk");
   const s = formatPageBadge(row, "s");
   return {
@@ -78,7 +78,7 @@ export function formatCommodityCard(row) {
  * @param {string | number | null | undefined} value
  * @returns {string}
  */
-export function formatKodeKual(value) {
+export function formatKodeKual(value: string | number | null | undefined) {
   const text = String(value ?? "").trim();
   return /^\d+$/.test(text) && text.length < 3 ? text.padStart(3, "0") : text;
 }

@@ -1,18 +1,12 @@
 // Pengelola tema aplikasi (T-025, D-041): corporate (terang) dan sunset (gelap).
 export const STORAGE_KEY = "spkrt-theme";
-export const LIGHT_THEME = "corporate";
-export const DARK_THEME = "sunset";
+import { DARK_THEME, LIGHT_THEME, resolveTheme } from "../src/lib/theme.ts";
+export { DARK_THEME, LIGHT_THEME };
 
 const THEME_COLORS = {
   [LIGHT_THEME]: "#ffffff",
   [DARK_THEME]: "#121c22",
 };
-
-/** Memilih tema valid dari nilai tersimpan atau preferensi gelap perangkat. */
-export function resolveTheme({ stored = null, prefersDark = false } = {}) {
-  if (stored === LIGHT_THEME || stored === DARK_THEME) return stored;
-  return prefersDark ? DARK_THEME : LIGHT_THEME;
-}
 
 /** Menerapkan tema aktif ke elemen root dan metadata warna dokumen. */
 export function applyTheme(doc, theme) {

@@ -3,7 +3,7 @@
 // variasi kualitas, dan status sync. Semua method async TIDAK PERNAH reject: galat masuk ke state.
 // Tampilan ada di pages/search/search.js; modul ini diuji di Node dengan syncManager/dbClient palsu.
 import { createHierarchyNavigator } from "./drilldown.js";
-import { formatCommodityCard } from "./format.js";
+import { formatCommodityCard } from "../../../lib/format.ts";
 import { buildResultItems } from "./rank.js";
 
 const IDLE_SYNC = Object.freeze({

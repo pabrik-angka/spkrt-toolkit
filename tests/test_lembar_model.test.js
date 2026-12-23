@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ART_COLUMNS, UNREADABLE, createArtRow, normalizeArtRow, parseCell } from "../pages/lembar/art-model.js";
+import { ART_COLUMNS, UNREADABLE, createArtRow, normalizeArtRow, parseCell } from "../src/features/lembar/domain/art-model.js";
 
 test("ART_COLUMNS: tepat 13 nama berurutan k3 sampai k15, tidak bisa diubah", () => {
   assert.deepEqual([...ART_COLUMNS], ["k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10", "k11", "k12", "k13", "k14", "k15"]);

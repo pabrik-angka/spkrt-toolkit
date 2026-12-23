@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { createSearchController } from "../pages/search/controller.js";
+import { createSearchController } from "../src/features/search/domain/controller.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -453,8 +453,8 @@ test("after a database update the hierarchy is reloaded and the current view is 
 
 // 16
 test("controller.js stays free of DOM, storage, and network APIs and imports only drilldown, format, and rank", () => {
-  const src = fs.readFileSync(path.join(ROOT, "pages/search/controller.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "src/features/search/domain/controller.js"), "utf8");
   assert.doesNotMatch(src, /\b(?:document|window)\b|\blocalStorage\b|\bfetch\(/);
   const imports = [...src.matchAll(/^\s*import\s[^;]*from\s+"([^"]+)"/gm)].map((m) => m[1]).sort();
-  assert.deepEqual(imports, ["./drilldown.js", "./format.js", "./rank.js"]);
+  assert.deepEqual(imports, ["../../../lib/format.ts", "./drilldown.js", "./rank.js"]);
 });

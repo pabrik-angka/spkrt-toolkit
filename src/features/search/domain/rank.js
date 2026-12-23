@@ -1,8 +1,8 @@
 // Pengurutan dan perakitan hasil cari kandidat (D-051). Modul murni: tanpa DOM, tanpa DB.
 // Masukan dari dbClient.searchCandidates; keluaran dipakai controller untuk ditampilkan.
-import { tokenizeKeyword } from "../../js/db-queries.js";
-import { buildKode } from "../scan/match.js";
-import { formatCommodityCard, formatKodeKual } from "./format.js";
+import { tokenizeKeyword } from "../../../services/db/db-queries.js";
+import { buildKode } from "../../../lib/kode.ts";
+import { formatCommodityCard, formatKodeKual } from "../../../lib/format.ts";
 
 const DEFAULT_RESULT_LIMIT = 500;
 const DEFAULT_FETCH_LIMIT = 1000;

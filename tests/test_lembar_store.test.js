@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ART_COLUMNS, createArtRow } from "../pages/lembar/art-model.js";
+import { ART_COLUMNS, createArtRow } from "../src/features/lembar/domain/art-model.js";
 import {
   ImportError,
   StoreUnavailableError,
@@ -17,7 +17,7 @@ import {
   requestPersistence,
   rtId,
   setCell,
-} from "../pages/lembar/rt-store.js";
+} from "../src/features/lembar/data/rt-store.js";
 
 // ---------- pembantu ----------
 

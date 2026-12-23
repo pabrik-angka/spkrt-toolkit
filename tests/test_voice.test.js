@@ -1,7 +1,7 @@
 // T-030 (D-046): unit test pembungkus Web Speech API (pages/search/voice.js).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getRecognition, startVoice, voiceErrorText } from "../pages/search/voice.js";
+import { getRecognition, startVoice, voiceErrorText } from "../src/features/search/domain/voice.js";
 
 function makeFakeRecognition() {
   const instances = [];

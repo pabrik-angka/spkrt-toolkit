@@ -3,7 +3,7 @@
 // perilaku yang bisa diuji tanpa DOM nyata (dokumen tiruan).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyText, downloadText } from "../pages/lembar/transfer.js";
+import { copyText, downloadText } from "../src/features/lembar/data/transfer.js";
 
 test("copyText: clipboard menerima menghasilkan true dan menulis teks persis", async () => {
   const written = [];

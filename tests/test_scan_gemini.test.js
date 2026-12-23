@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIELDS, MODELS, ScanError, buildRequest, parseResponse, readTable } from "../pages/scan/gemini.js";
-import * as geminiModule from "../pages/scan/gemini.js";
+import { FIELDS, MODELS, ScanError, buildRequest, parseResponse, readTable } from "../src/services/gemini/gemini.js";
+import * as geminiModule from "../src/services/gemini/gemini.js";
 
 const ROW = { no: "1", jenis: "BERAS", kualitas: "LAHAP", jumlah: "0.5 KG", nilai: "8.000", cara: "1", pasar: "2" };
 const reply = (rows) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ rows }) }] } }] });

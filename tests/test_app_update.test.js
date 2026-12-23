@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const load = () => import("../js/app-update.js");
+const load = () => import("../src/services/app-update/app-update.js");
 
 const RELEASE_URL = "https://api.github.com/repos/pabrik-angka/spkrt-toolkit/releases/latest";
 const HOUR = 3_600_000;

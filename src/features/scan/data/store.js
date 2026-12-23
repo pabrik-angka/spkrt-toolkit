@@ -1,5 +1,5 @@
 // pages/scan/store.js — API key dan draf di perangkat (D-032 butir 2). Akses storage dibungkus try/catch.
-import { normalizeRow } from "./rows.js";
+import { normalizeRow } from "../domain/rows.js";
 
 export const KEY_NAME = "spkrt-gemini-key";
 export const DRAFT_NAME = "spkrt-scan-draft";

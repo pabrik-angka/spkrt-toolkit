@@ -1,7 +1,7 @@
 // Sorotan kata cocok untuk hasil cari (T-009, D-020 butir 4).
 // Fungsi murni: teks + kueri menjadi segmen { text, match }. Tanpa DOM; pemanggil membangun
 // elemen dengan createElement/textContent sehingga data tidak pernah dibaca sebagai markup.
-import { normalizeCodeQuery } from "../../js/db-queries.js";
+import { normalizeCodeQuery } from "../../../services/db/db-queries.js";
 
 // Sama dengan MIN_FTS_LEN di js/db-queries.js: kode ternormalisasi lebih pendek tidak ikut disorot.
 const MIN_CODE_LEN = 3;
