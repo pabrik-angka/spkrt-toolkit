@@ -6,8 +6,7 @@
 *.key
 *.cookie
 
-# State sementara agent (handoff). .memory/ TETAP di-commit.
-.agents/inbox/
+# Salinan skill lokal. .memory/ dan .agents/inbox/ TETAP di-commit (D-066).
 .agents/skills/
 
 # Sistem operasi dan editor
@@ -25,3 +24,8 @@ __pycache__/
 # Artefak uji web (snapshot/screenshot Playwright MCP)
 .playwright-mcp/
 .spike-data/
+
+# File baru di doc/ tidak di-commit, repo publik (D-067). File yang sudah ter-track tetap.
+doc/
+# File kunci Office
+~$*

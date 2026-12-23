@@ -31,6 +31,15 @@ Semua task, keputusan, dan inbox diakses lewat `node tools/memory.mjs <perintah>
 - **Checkpoint:** `step start` sebelum mengerjakan step, `step done` beserta bukti sesudahnya.
 - **Penolakan** (exit 1) berarti tidak ada file berubah. Baca pesannya dan perbaiki; jangan mengakali dengan mengedit `.json`.
 
+## Pindah Device (D-066)
+
+Berlaku sesudah T-063 done. `node tools/device.mjs handoff` dan `takeoff [branch]`.
+
+- Agent TIDAK menjalankan `handoff` tanpa konfirmasi eksplisit user (ada `git push`).
+- Commit `WIP: pindah device` hanya dibuat skrip itu dan tidak dihitung dalam aturan satu commit per task.
+- Bila ada commit WIP sejak task dimulai, `git_diff` tidak memuat isinya. Reviewer memeriksa dengan `git diff <sha>`, `<sha>` = commit non-WIP terakhir sebelum task; rollback juga mengacu ke commit itu (tetap wajib konfirmasi user).
+- `.agents/inbox/` ikut di-commit: GERBANG tree bersih mengecualikannya, seperti `.memory/`.
+
 ## Handoff dan Inbox
 
 Format handoff, mekanisme inbox, jalur cepat, serta aturan rollback dan commit ada di `.rules/protocol-inbox.md`. Baca file itu HANYA saat mengirim/menerima handoff, memakai jalur cepat, atau melakukan rollback.

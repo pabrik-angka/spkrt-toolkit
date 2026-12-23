@@ -17,6 +17,7 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 ## Boleh menulis
 
 - `src/`, `tests/`, `scripts/`
+- Khusus T-063 (`D-066`), berlaku di `main`: `tools/device.mjs`, `.gitignore`
 - Khusus T-060 (`D-061`) dan T-062 (`D-064`): `tools/memory.mjs` (berlaku di `main`)
 - Khusus branch `migrasi-vite` (`D-059`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`, serta memindahkan atau menghapus berkas lama (`js/`, `pages/`, `css/`, `assets/`, `rules/`, `data/`, `sw.js`, `manifest.json`)
 - Inbox Reviewer (handoff, lewat `inbox send reviewer`)
@@ -36,7 +37,7 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 ## Alur kerja
 
 1. Ikuti Protokol di `START.md` (membaca semua file bertanda **Setiap sesi**, plus file aturan stack jika ada).
-2. **GERBANG (tree bersih):** jalankan `git_status` SEBELUM mengubah apa pun. Abaikan perubahan di `.memory/` (Planner selalu mengubahnya lebih dulu). Jika ada perubahan lain yang bukan bagian task ini, berhenti, set status task `blocked`, dan tanya user; jangan menimpa atau mengembalikannya. Simpan hasilnya untuk field `Bukti`.
+2. **GERBANG (tree bersih):** jalankan `git_status` SEBELUM mengubah apa pun. Abaikan perubahan di `.memory/` (Planner selalu mengubahnya lebih dulu) dan `.agents/inbox/` (`D-066`). Jika ada perubahan lain yang bukan bagian task ini, berhenti, set status task `blocked`, dan tanya user; jangan menimpa atau mengembalikannya. Simpan hasilnya untuk field `Bukti`.
 3. Ambil entri `todo` teratas di inbox sendiri (atau lanjutkan entri `in-progress` dari step yang dicetak `resume`) dan ubah statusnya menjadi `in-progress`. Baca hanya file `src/` yang relevan. Gunakan `lsp_document_symbols` atau `read_file` dengan `offset`/`limit` untuk file besar.
 4. Jika handoff ambigu, kirim pertanyaan ke inbox Planner dan set status `blocked`. Jangan menebak.
 5. Implementasi dengan `edit_file` atau `apply_patch` untuk perubahan kecil; hindari menimpa seluruh file. Setiap selesai satu langkah, tandai dengan `step start` sebelum dan `step done` sesudahnya (anggap chat bisa mati kapan saja). Saat ada error yang tidak jelas, cek `get_diagnostics` dan output proses sebelum menebak penyebabnya.
