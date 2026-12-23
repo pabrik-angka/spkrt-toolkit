@@ -1,0 +1,13 @@
+# Catatan Review T-050 untuk Task Migrasi Berikutnya
+
+Sumber: laporan Reviewer T-050. Planner WAJIB memasukkan butir ini ke handoff terkait.
+
+## T-051 (pindah logika murni)
+- `db.js` harus memakai `new Worker(new URL(...))` literal agar Vite membundel worker (diuji lulus oleh Reviewer).
+
+## T-053 (rangka aplikasi dan tema)
+- Ukuran CSS build turun dari 67,67 kB ke 42,85 kB setelah folder skill dihapus. Dugaan (belum dibuktikan): Tailwind memindai di luar `src/`. Batasi sumber pindaian ke `src/` (dan `index.html`), lalu bandingkan ukuran build.
+- Token `focus` belum ada di `src/styles/index.css`.
+
+## Gerbang tree bersih T-051
+- `.vscode/mcp.json`, `skills-lock.json`, `.mcp.json`, `AGENTS.md` milik user belum di-commit. Keputusan user diperlukan sebelum Coder mulai.

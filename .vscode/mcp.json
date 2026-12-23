@@ -1,16 +1,21 @@
 {
-  "servers": {
-    "daisyui Docs": {
-      "type": "sse",
-      "url": "https://gitmcp.io/saadeghi/daisyui"
-    },
-    "playwright": {
-      "type": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "@playwright/mcp@latest"
-      ]
-    }
-  }
+	"servers": {
+		"daisyui Docs": {
+			"type": "http",
+			"url": "https://gitmcp.io/saadeghi/daisyui"
+		},
+		"playwright": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"@playwright/mcp@latest"
+			]
+		},
+		"kokonutui": {
+			"type": "http",
+			"url": "https://kokonutui.com/mcp"
+		}
+	},
+	"inputs": []
 }

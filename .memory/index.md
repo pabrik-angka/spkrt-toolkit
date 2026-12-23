@@ -13,4 +13,5 @@ Cara pakai: baca tabel ini, lalu buka HANYA file yang kolom "Baca saat"-nya coco
 | `.memory/decisions.json` | keputusan desain final beserta alasan (baca lewat `tools/memory.mjs`: `get`, `find`) | sebelum mengusulkan perubahan desain |
 | `.memory/PRODUCT.md` | pengguna, tujuan, kendala, dan prinsip produk SPKRT Toolkit | task UI atau perubahan fitur yang menyentuh kebutuhan petugas |
 | `.memory/DESIGN.md` | arah visual (seed) dan catatan migrasi: tema `corporate` terang, aturan token, layout, dan larangan | task UI, PWA, atau tampilan |
+| `.docs/refs/migrasi-vite-catatan.md` | catatan review T-050 (worker literal, pindaian Tailwind, token focus, gerbang tree bersih) | menulis handoff T-051 atau T-053 |
 <!-- INDEX_INSERT -->
