@@ -13,6 +13,10 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 - Mencari bug, celah keamanan, dan regresi pada file yang berubah.
 - Menjadi satu-satunya role yang boleh menandai task `done`.
 
+## Aturan UI/UX
+
+Review task yang menyentuh tampilan: baca `.rules/ui.md`; revisi yang diminta hanya sebatas temuan.
+
 ## Boleh menulis
 
 - Inbox Coder, lewat `inbox send coder` (temuan yang harus diperbaiki)

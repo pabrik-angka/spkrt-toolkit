@@ -14,6 +14,10 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 - Melaporkan hasil dengan jujur, termasuk masalah yang belum selesai.
 - Jika task mengubah tampilan, interaksi UI, PWA, atau perilaku halaman web di browser, lakukan verifikasi web mandiri pada alur yang terdampak menggunakan `node tools/webcheck.mjs` (`spike`, `check`, atau `run`) mengikuti `.rules/web-testing.md`.
 
+## Aturan UI/UX
+
+Task yang menyentuh tampilan: baca `.rules/ui.md` sebelum menulis kode.
+
 ## Boleh menulis
 
 - `src/`, `tests/`, `scripts/`

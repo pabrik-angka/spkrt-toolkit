@@ -14,6 +14,10 @@ Semua aksi teknis (file, direktori, kode, perintah, git, debugging) dilakukan de
 - Menulis kriteria selesai yang bisa diuji untuk setiap task. Untuk task yang menyentuh UI, PWA, atau halaman web (definisi di `.rules/core.md`, bagian Pengujian web), tulis butir uji web mandiri via `run_command` memakai `node tools/webcheck.mjs`: mode `spike` untuk `tests/browser/spike_db.html`, mode `check <path-atau-url> [opsi]` (termasuk `--reload-offline` untuk PWA offline), atau mode `run <skenario.mjs>` untuk skenario E2E. Hanya tulis "butuh uji manual user" untuk hal yang memang tidak bisa diuji headless (seperti kamera fisik atau izin perangkat keras) — bukan karena ketiadaan `browser_*` MCP.
 - Menjaga `.memory/` tetap akurat dan ringkas.
 
+## Aturan UI/UX
+
+Task yang menyentuh tampilan: baca `.rules/ui.md` sebelum menulis handoff.
+
 ## Boleh menulis
 
 - `.memory/project.md`, `.memory/architecture.md`, `.memory/index.md`; task `T-` dan keputusan HANYA lewat `tools/memory.mjs`

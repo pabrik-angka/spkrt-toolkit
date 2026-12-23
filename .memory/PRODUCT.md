@@ -8,13 +8,13 @@ web
 
 ## Stack
 
-HTML + JS + CSS + DaisyUI 5 + Tailwind 4 (CDN, pin versi), PWA, tanpa bundler atau build step (D-001, D-004, D-010, D-016). Mendukung dua tema DaisyUI: `corporate` (terang) dan `sunset` (gelap) yang mengikuti perangkat secara bawaan dan dapat dialihkan petugas (D-041). Deploy ke GitHub Pages.
+TypeScript, Vite, React, Tailwind 4, PWA; komponen ReUI (utama), shadcn (cadangan), KokonutUI (animasi) (D-059, D-069). Mode terang dan gelap mengikuti perangkat secara bawaan dan dapat dialihkan petugas. Deploy ke GitHub Pages.
 
-Migrasi berjalan (D-059): TypeScript, Vite, React, dan ReUI/shadcn menggantikan DaisyUI. Paragraf di atas berlaku untuk `main` sampai T-058; perilaku produk tidak berubah.
+Migrasi berjalan di branch `migrasi-vite`; `main` masih HTML + JS + DaisyUI sampai T-058. Perilaku produk tidak berubah.
 
 ## Users
 
-Petugas lapangan survei yang memegang kuesioner VPKRT27-LK dan VPKRT27-S dan perlu menemukan kode komoditas beserta letak halamannya dengan cepat. Antarmuka menyesuaikan preferensi terang/gelap perangkat secara bawaan dan menyediakan pengalih tema (`corporate` terang / `sunset` gelap) sesuai kenyamanan petugas di lapangan maupun dalam ruangan.
+Petugas lapangan survei yang memegang kuesioner VPKRT27-LK dan VPKRT27-S dan perlu menemukan kode komoditas beserta letak halamannya dengan cepat. Antarmuka menyesuaikan preferensi terang/gelap perangkat secara bawaan dan menyediakan pengalih mode terang/gelap sesuai kenyamanan petugas di lapangan maupun dalam ruangan.
 
 ## Product Purpose
 
@@ -37,13 +37,13 @@ Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Databa
 - Scan Dokumen: hanya hasil crop area tabel yang dikirim ke Google; identitas wilayah dan responden tidak boleh ikut. Kode tidak pernah dikarang AI, dan terisi otomatis hanya bila tepat satu calon cocok persis (D-032, D-033).
 - Ikon kamera berada di dalam kotak cari pada layar Cari Kode utama dan membuka Scan Dokumen bila pengait `onScan` diberikan (penyambungan di T-018); tanpa `onScan`, menyentuhnya hanya memunculkan "Scan Kamera segera hadir" sesaat tanpa mengubah daftar atau kueri; sedangkan pada mode pemilihan kode manual (`onPick` dari `"Pilih manual"` Scan Dokumen), ikon kamera dan keterangannya dihilangkan agar antarmuka pencarian tetap bersih, sementara ikon mikrofon tetap dipasang di ujung kanan kotak cari (D-022, D-033 butir 3f, D-042, D-046, D-052).
 - Pencarian suara (D-046, D-052): pada kotak cari di layar Cari Kode utama (tombol mikrofon di kiri ikon kamera) maupun pada mode pemilihan kode manual `onPick` (tombol mikrofon di ujung kanan), pencarian memakai Web Speech API (`lang = "id-ID"`, khusus online; offline atau peramban tanpa dukungan tetap memakai ketik dengan toast pemberitahuan). Pemakaian pertama menampilkan informasi persyaratan peramban, izin mikrofon, dan privasi sebelum merekam; dialog rekam menampilkan ikon mikrofon beraura sebagai tanda perangkat sedang mendengarkan; hasil final mengisi kotak cari dan langsung mencari.
-- Sudah diputuskan: hierarki berupa daftar polos tanpa kartu dan tema `corporate` (terang) / `sunset` (gelap) dengan pengalih di header; tanpa ilustrasi hero (D-020, D-041).
+- Sudah diputuskan: hierarki berupa daftar polos tanpa kartu, mode terang/gelap dengan pengalih di header, tanpa ilustrasi hero (D-020, D-069).
 - Versi dan update aplikasi (D-045): kaki drawer menampilkan "SPKRT Toolkit {versi}"; bila rilis terbaru di GitHub berbeda dari versi terpasang, muncul label "Versi {latest} tersedia" dan tombol "Update aplikasi". Batasan yang diterima: update mengambil isi situs saat itu, jadi bisa memuat push yang belum dirilis, dan nomor versi hanyalah label rilis, bukan jaminan isi identik (butir 4); push tanpa Release tidak sampai ke HP yang sudah terpasang kecuali `SHELL_VERSION` naik (butir 5). Update yang terputus di tengah jalan harus meninggalkan shell lama utuh.
 - Lembar Bantu Dokumen S (D-054, D-055, D-057): layar `panel-s` mendukung pengelolaan RT per triwulan, tabel ART tersimpan otomatis (13 kolom angka, tanpa nama/alamat), evaluasi 15 aturan Blok IV.1 + penandaan "Sudah dicek" pada peringatan, rekap RT dengan pelaporan sel `?` belum pasti, status penyimpanan bertingkat (`utama`, `cadangan`, `gagal`), ekspor darurat (unduh/salin JSON RT), dan peringatan `beforeunload` saat ada perubahan belum tersimpan.
 
 ## Brand Commitments
 
-Tidak ada logo atau identitas resmi yang dikonfirmasi. Keputusan yang mengikat: tema DaisyUI `corporate` (terang) dan `sunset` (gelap) dengan komponen DaisyUI. Aplikasi Sibaku dipakai sebagai referensi arah visual saja; ilustrasi dan merek Sibaku tidak dipakai ulang. Rincian visual ada di `DESIGN.md`. Pengecualian warna di luar tema hanya tiga ikon PNG: `camera.png` (D-022), `search.png` (D-023), dan `mic.png` (D-046).
+Tidak ada logo atau identitas resmi yang dikonfirmasi. Keputusan yang mengikat: komponen ReUI (utama), shadcn (cadangan), KokonutUI (animasi), dengan mode terang dan gelap (D-069). Aplikasi Sibaku dipakai sebagai referensi arah visual saja; ilustrasi dan merek Sibaku tidak dipakai ulang. Rincian visual ada di `DESIGN.md`. Pengecualian warna di luar tema hanya tiga ikon PNG: `camera.png` (D-022), `search.png` (D-023), dan `mic.png` (D-046).
 
 ## Evidence on Hand
 
@@ -54,9 +54,9 @@ Master data dan pemetaan halaman nyata (`data/hierarchy.json`, `data/mapping_hal
 1. Kode dan halaman ditemukan dalam satu-dua ketukan.
 2. Offline adalah kondisi normal, bukan kasus pinggiran (kecuali Scan Dokumen, yang butuh internet).
 3. Jujur soal ketidakpastian halaman: rentang tidak boleh terlihat seperti halaman pasti.
-4. Terbaca di bawah sinar matahari maupun kondisi redup; mendukung mode terang (`corporate`) dan mode gelap (`sunset`) dengan kontras >= 4,5:1.
+4. Terbaca di bawah sinar matahari maupun kondisi redup; mendukung mode terang dan gelap dengan kontras >= 4,5:1.
 5. Bahasa dan istilah mengikuti kuesioner yang dipegang petugas.
 
 ## Accessibility & Inclusion
 
-Terbaca di luar ruangan maupun dalam ruangan (kontras tinggi pada mode terang `corporate` dan mode gelap `sunset`; teks kecil minimal 4,5:1). Target sentuh nyaman untuk satu tangan. Warna tidak menjadi satu-satunya pembeda status halaman (selalu disertai label teks). Ikon kamera punya area sentuh 44 x 44 px dan `aria-label` yang menyebut statusnya; keterangan teksnya memenuhi kontras 4,5:1. Tombol mikrofon pada kotak cari (layar utama maupun mode `onPick`) memiliki area sentuh 44 x 44 px dengan `aria-label="Cari dengan suara"`, dan teks sementara pada dialog rekam memakai `aria-live="polite"`. Tombol menu, tombol cek database, dan pengalih tema di header, serta setiap item menu dan ringkasan collapse ("Lembar Bantu") di drawer, masing-masing memiliki area sentuh >= 44 x 44 px dan `aria-label` atau label yang jelas.
+Terbaca di luar ruangan maupun dalam ruangan (kontras tinggi di mode terang dan gelap; teks kecil minimal 4,5:1). Target sentuh nyaman untuk satu tangan. Warna tidak menjadi satu-satunya pembeda status halaman (selalu disertai label teks). Ikon kamera punya area sentuh 44 x 44 px dan `aria-label` yang menyebut statusnya; keterangan teksnya memenuhi kontras 4,5:1. Tombol mikrofon pada kotak cari (layar utama maupun mode `onPick`) memiliki area sentuh 44 x 44 px dengan `aria-label="Cari dengan suara"`, dan teks sementara pada dialog rekam memakai `aria-live="polite"`. Tombol menu, tombol cek database, dan pengalih tema di header, serta setiap item menu dan ringkasan collapse ("Lembar Bantu") di drawer, masing-masing memiliki area sentuh >= 44 x 44 px dan `aria-label` atau label yang jelas.

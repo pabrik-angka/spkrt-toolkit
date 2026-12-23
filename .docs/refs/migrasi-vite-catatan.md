@@ -7,6 +7,8 @@ Sumber: laporan Reviewer T-050. Planner WAJIB memasukkan butir ini ke handoff te
 
 ## T-053 (rangka aplikasi dan tema)
 - Ukuran CSS build turun dari 67,67 kB ke 42,85 kB setelah folder skill dihapus. Dugaan (belum dibuktikan): Tailwind memindai di luar `src/`. Batasi sumber pindaian ke `src/` (dan `index.html`), lalu bandingkan ukuran build.
+- Ikuti `.rules/ui.md` dan `D-069`: tanpa tema `corporate`/`sunset` (menimpa plan Task 4). Mode terang `:root`, gelap `.dark` (`@custom-variant dark` ke `.dark`); simpanan lama `sunset` dibaca gelap.
+- Naikkan ukuran tombol/kontrol ke >= 44 px di file komponen.
 - Token `focus` belum ada di `src/styles/index.css`.
 
 ## Gerbang tree bersih T-051

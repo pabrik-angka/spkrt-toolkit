@@ -51,7 +51,7 @@ spkrt-toolkit/
     main.tsx
     vite-env.d.ts
     app/                     # App, header, drawer, tema, provider; menyambung antar-fitur
-    styles/index.css         # Tailwind + token tema corporate/sunset
+    styles/index.css         # Tailwind + token mode terang/gelap (D-069)
     pwa/sw.ts                # service worker (hasil: dist/sw.js)
     features/
       search/  domain/  ui/         index.ts
