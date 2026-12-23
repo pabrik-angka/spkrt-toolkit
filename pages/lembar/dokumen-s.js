@@ -2,8 +2,8 @@
 // Disusun per bagian (status simpan, periode, daftar RT, tabel ART, rekap, temuan) supaya T-039 (scan) dan
 // T-040 (ekspor/impor) menambah bagian tanpa merombak struktur. DOM dibuat dengan createElement dan textContent; hanya kode angka dan metadata RT.
 
-import { ART_COLUMNS, parseCell } from "../../src/features/lembar/domain/art-model.js";
-import { applyDismissed, computeRekap, evaluate, loadRuleSet, summarize } from "../../src/features/lembar/domain/rules.js";
+import { ART_COLUMNS, parseCell } from "../../src/features/lembar/domain/art-model.ts";
+import { applyDismissed, computeRekap, evaluate, loadRuleSet, summarize } from "../../src/features/lembar/domain/rules.ts";
 import {
   addArtRow,
   buildExport,
@@ -15,8 +15,8 @@ import {
   removeArtRow,
   requestPersistence,
   setCell,
-} from "../../src/features/lembar/data/rt-store.js";
-import { copyText, downloadText } from "../../src/features/lembar/data/transfer.js";
+} from "../../src/features/lembar/data/rt-store.ts";
+import { copyText, downloadText } from "../../src/features/lembar/data/transfer.ts";
 
 const LEVEL_LABEL = { error: "Error", warning: "Peringatan" };
 const ARM_MS = 5000;

@@ -18,8 +18,8 @@
 <body class="min-h-screen bg-base-100 text-base-content">
 <div id="app-search" class="mx-auto max-w-xl p-3"></div>
 <script type="module">
-import { createDbClient } from "../../src/services/db/db.js";
-import { createSyncManager } from "../../src/services/sync/sync.js";
+import { createDbClient } from "../../src/services/db/db.ts";
+import { createSyncManager } from "../../src/services/sync/sync.ts";
 import { mountSearchPage } from "../../pages/search/search.js";
 
 let active = null;

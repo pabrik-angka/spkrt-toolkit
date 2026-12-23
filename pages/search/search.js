@@ -2,10 +2,10 @@
 // memakai kelas DaisyUI 5 tema corporate (daftar polos, modal bawah, toast di dalam dialog).
 // Seluruh data teks dipasang lewat textContent / createElement tanpa markup mentah.
 import { badgeView } from "../../src/lib/badge.ts";
-import { createSearchController } from "../../src/features/search/domain/controller.js";
+import { createSearchController } from "../../src/features/search/domain/controller.ts";
 import { formatKodeKual } from "../../src/lib/format.ts";
-import { highlightMatch } from "../../src/features/search/domain/highlight.js";
-import { getRecognition, startVoice } from "../../src/features/search/domain/voice.js";
+import { highlightMatch } from "../../src/features/search/domain/highlight.ts";
+import { getRecognition, startVoice } from "../../src/features/search/domain/voice.ts";
 import { buildKode } from "../../src/lib/kode.ts";
 import { showToast as showAppToast } from "../../js/toast.js";
 

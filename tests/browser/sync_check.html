@@ -13,8 +13,8 @@
 <body>
 <pre id="log"></pre>
 <script type="module">
-import { createDbClient } from "../../src/services/db/db.js";
-import { createSyncManager } from "../../src/services/sync/sync.js";
+import { createDbClient } from "../../src/services/db/db.ts";
+import { createSyncManager } from "../../src/services/sync/sync.ts";
 
 window.__sync = { createDbClient, createSyncManager };
 window.__ready = true;
