@@ -5,6 +5,7 @@
 export const name = "shell_scenario";
 
 const GITHUB_API = "https://api.github.com/";
+const SQLITE_CDN = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
 const ACT_MS = 5000;
 const role = (value) => `[data-role="${value}"]`;
 
@@ -57,6 +58,9 @@ export async function run({ page, context, baseUrl, timeout }) {
   const externalFontRequests = [];
   const unexpectedRequests = [];
   const unexpectedSignals = [];
+  const inflightRequests = new Set();
+  const dbUrl = `${baseUrl}/data/master-komoditas.sqlite`;
+  let ignoredSqliteAborted = 0;
 
   await context.route(`${GITHUB_API}**`, (route) => {
     releaseState.calls++;
@@ -69,11 +73,21 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   page.on("request", (req) => {
+    inflightRequests.add(req);
     const url = req.url();
     if (/fonts\.(googleapis|gstatic)\.com/i.test(url)) externalFontRequests.push(url);
-    else if (!url.startsWith(baseUrl) && !url.startsWith(GITHUB_API) && !url.startsWith("data:") && !url.startsWith("blob:")) {
+    else if (
+      !url.startsWith(baseUrl) &&
+      !url.startsWith(GITHUB_API) &&
+      !url.startsWith(SQLITE_CDN) &&
+      !url.startsWith("data:") &&
+      !url.startsWith("blob:")
+    ) {
       unexpectedRequests.push(url);
     }
+  });
+  page.on("requestfinished", (req) => {
+    inflightRequests.delete(req);
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
@@ -82,13 +96,47 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
   page.on("pageerror", (e) => unexpectedSignals.push(`pageerror: ${e.message}`));
   page.on("requestfailed", (r) => {
-    unexpectedSignals.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ""}`.trim());
+    inflightRequests.delete(r);
+    const err = r.failure()?.errorText ?? "";
+    // Artefak pelaporan Chromium pada unduhan bertahap res.body.getReader() (lihat sync_scenario.mjs & search_scenario.mjs);
+    // net::ERR_INTERNET_DISCONNECTED dan URL lain tetap gagal.
+    if (err === "net::ERR_ABORTED" && r.url() === dbUrl) {
+      ignoredSqliteAborted++;
+      return;
+    }
+    unexpectedSignals.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("response", (res) => {
     if (res.status() < 400) return;
     if (new URL(res.url()).pathname === "/favicon.ico") return;
     unexpectedSignals.push(`http: ${res.status()} ${res.url()}`);
   });
+
+  async function waitForSearchSettled() {
+    await page.waitForFunction(
+      () =>
+        Boolean(window.__search?.dbClient?.isReady()) &&
+        !document.querySelector('[data-role="sync-banner"]'),
+      null,
+      { timeout },
+    );
+    const deadline = Date.now() + timeout;
+    let quietRounds = 0;
+    while (Date.now() < deadline) {
+      const state = await page.evaluate(() => ({
+        ready: Boolean(window.__search?.dbClient?.isReady()),
+        banner: Boolean(document.querySelector('[data-role="sync-banner"]')),
+      }));
+      if (state.ready && !state.banner && inflightRequests.size === 0) {
+        quietRounds += 1;
+        if (quietRounds >= 3) return;
+      } else {
+        quietRounds = 0;
+      }
+      await page.waitForTimeout(50);
+    }
+    throw new Error(`waitForSearchSettled timeout (inflight=${inflightRequests.size})`);
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -116,6 +164,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       JSON.stringify(r),
     ];
   });
+  await waitForSearchSettled();
 
   // S2: spkrt-theme="corporate" lama -> mode terang (:root) walau colorScheme dark
   await page.emulateMedia({ colorScheme: "dark" });
@@ -136,6 +185,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       JSON.stringify(r),
     ];
   });
+  await waitForSearchSettled();
 
   // S3: tanpa simpanan -> ikut prefers-color-scheme (dark lalu light)
   await page.evaluate(() => localStorage.removeItem("spkrt-theme"));
@@ -143,11 +193,13 @@ export async function run({ page, context, baseUrl, timeout }) {
   await page.reload({ waitUntil: "load", timeout });
   await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
   const fallbackDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+  await waitForSearchSettled();
   await page.emulateMedia({ colorScheme: "light" });
   await page.reload({ waitUntil: "load", timeout });
   await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
   await page.evaluate(installBrowserUtils);
   const fallbackLight = await page.evaluate(() => !document.documentElement.classList.contains("dark"));
+  await waitForSearchSettled();
 
   await check("S3", "tanpa simpanan mengikuti prefers-color-scheme dark dan light", async () => [
     fallbackDark && fallbackLight,
@@ -170,7 +222,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const titleBg = getComputedStyle(document.body).backgroundColor;
       const titleColor = titleEl ? getComputedStyle(titleEl).color : titleBg;
       const primaryColor = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim();
-      const mutedEl = document.querySelector("#app-search p");
+      const mutedEl = document.querySelector('#app-search [data-role="page-line"], #app-search p, #app-dokumen-s p');
       const mutedColor = mutedEl ? getComputedStyle(mutedEl).color : titleBg;
       return {
         mode,
@@ -206,6 +258,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   // S5: Badge Offline saat offline (role="status", aria-atomic="true", whitespace-nowrap)
   await check("S5", "badge Offline tampil saat offline dengan role=status, aria-atomic=true, dan satu baris", async () => {
+    await waitForSearchSettled();
     await context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await page.locator(role("net-badge")).waitFor({ state: "visible", timeout: ACT_MS });
@@ -303,6 +356,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const updateLabelText = (await page.locator(role("update-label")).textContent())?.trim() ?? "";
     const updateBtnBox = await page.locator(role("app-update-button")).boundingBox();
 
+    await waitForSearchSettled();
     await context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await page.locator(role("app-update-button")).click({ timeout: ACT_MS });
@@ -328,14 +382,16 @@ export async function run({ page, context, baseUrl, timeout }) {
   // S8: Tidak ada request Google Fonts CDN dan tidak ada registrasi SW atau error console/HTTP
   await check("S8", "tanpa request Google Fonts CDN, tanpa SW, dan tanpa error console/HTTP", async () => {
     const swRegs = await page.evaluate(async () => (await navigator.serviceWorker?.getRegistrations?.())?.length ?? 0);
+    const dbReady = await page.evaluate(() => Boolean(window.__search?.dbClient?.isReady()));
     return [
       externalFontRequests.length === 0 &&
         unexpectedRequests.length === 0 &&
         unexpectedSignals.length === 0 &&
+        dbReady &&
         swRegs === 0,
-      `fonts=${externalFontRequests.length} ext=${unexpectedRequests.length} signals=${JSON.stringify(unexpectedSignals)} sw=${swRegs}`,
+      `fonts=${externalFontRequests.length} ext=${unexpectedRequests.length} signals=${JSON.stringify(unexpectedSignals)} dbReady=${dbReady} sqliteAborted=${ignoredSqliteAborted} sw=${swRegs}`,
     ];
   });
 
-  return { pass, fail, logText: log.join("\n") + "\n" };
+  return { pass, fail, logText: log.join("\n") + "\n", allowBrowserErrors: true };
 }

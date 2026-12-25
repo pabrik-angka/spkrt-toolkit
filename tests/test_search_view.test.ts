@@ -9,39 +9,41 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const lk = (row: Parameters<typeof formatPageBadge>[0]) => badgeView(formatPageBadge(row, "lk"));
 
 // 1
-test("badgeView maps the four page kinds to DaisyUI classes and visible text (D-020 butir 7)", () => {
+test("badgeView memetakan empat status halaman ke varian shadcn/ui Badge dan teks terlihat (D-020, D-073)", () => {
   assert.deepEqual(lk({ hal_lk_min: 2, hal_lk_max: 2, method_lk: "exact" }), {
-    className: "badge-success",
+    variant: "success",
     text: "Pasti",
     detail: "Hal. 2",
   });
   assert.deepEqual(lk({ hal_lk_min: 10, hal_lk_max: 32, method_lk: "fallback_kelas" }), {
-    className: "badge-warning",
+    variant: "warning",
     text: "Rentang Kelas",
     detail: "Perkiraan Hal. 10–32",
   });
   assert.deepEqual(lk({ hal_lk_min: 5, hal_lk_max: 19, method_lk: "derived" }), {
-    className: "badge-ghost",
+    variant: "secondary",
     text: "Rentang Kategori",
     detail: "Rentang Hal. 5–19",
   });
   assert.deepEqual(lk({ hal_lk_min: null, hal_lk_max: null, method_lk: "none" }), {
-    className: "badge-ghost",
+    variant: "outline",
     text: "Tidak tercetak",
     detail: "",
   });
 });
 
 // 2
-test("search.js loads in Node without a DOM and re-exports the controller", async () => {
-  const view = await import("../pages/search/search.js");
-  const controller = await import("../src/features/search/domain/controller.ts");
-  assert.equal(typeof view.mountSearchPage, "function");
-  assert.equal(view.createSearchController, controller.createSearchController);
-});
-
-// 3
-test("search.js builds no markup from data", () => {
-  const src = fs.readFileSync(path.join(ROOT, "pages/search/search.js"), "utf8");
-  assert.doesNotMatch(src, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write/);
+test("berkas fitur pencarian (src/features/search/) bebas innerHTML dan CDN eksternal; search.js lama terhapus", () => {
+  assert.equal(fs.existsSync(path.join(ROOT, "pages/search/search.js")), false);
+  assert.equal(fs.existsSync(path.join(ROOT, "tests/browser/search_check.html")), false);
+  const searchFiles = fs
+    .readdirSync(path.join(ROOT, "src/features/search"), { recursive: true })
+    .map((f) => String(f).replaceAll("\\", "/"))
+    .filter((f) => /\.[jt]sx?$/.test(f));
+  assert.ok(searchFiles.includes("index.ts"));
+  for (const rel of searchFiles) {
+    const src = fs.readFileSync(path.join(ROOT, "src/features/search", rel), "utf8");
+    assert.doesNotMatch(src, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write/, rel);
+    assert.doesNotMatch(src, /https?:\/\/|space-[xy]-/, rel);
+  }
 });

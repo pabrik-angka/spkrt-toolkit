@@ -18,7 +18,8 @@
 // T-030 (D-046, D-052): grup V1-V7 (kotak cari utama), V8-V9 (mode onPick), V10 (dialog rekam beraura di kedua mode), dan K3 cek mic-button aktif di onPick.
 export const name = "search_scenario";
 
-const HARNESS = "tests/browser/search_check.html";
+const HARNESS = "index.html";
+const GITHUB_API = "https://api.github.com/";
 const DB_PATH = "/data/master-komoditas.sqlite";
 const CACHE = "spkrt-data-v1";
 const RELEASE_MS = 500;
@@ -140,8 +141,20 @@ export async function run({ page, context, baseUrl, timeout }) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseUrl });
+  await context.route(`${GITHUB_API}**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ tag_name: "v1" }),
+    }),
+  );
 
   await page.addInitScript(() => {
+    if (!sessionStorage.getItem("__seededSearchTheme")) {
+      sessionStorage.setItem("__seededSearchTheme", "1");
+      localStorage.setItem("spkrt-theme", "light");
+    }
     const instances = [];
     class FakeSpeechRecognition {
       constructor() {
@@ -191,6 +204,8 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   // ---------- P1: muat awal ----------
   log.push("--- sesi P1 ---");
+  await page.evaluate(() => window.__search?.stop?.());
+  await page.waitForTimeout(RELEASE_MS);
   await page.evaluate(async (cacheName) => {
     await window.__u.resetStorage([cacheName]);
     window.__search.start();
@@ -202,16 +217,16 @@ export async function run({ page, context, baseUrl, timeout }) {
   );
 
   await group("A", [
-    'A1 html[data-theme="corporate"]',
+    "A1 html mode terang tanpa class .dark",
     'A2 meta[name="color-scheme"] = light',
     "A3 color-scheme terhitung = light saat media dark",
     "A4 latar body luminans >= 0,8",
     "A5 tepat 12 hierarchy-row",
-    "A6 0 elemen .card di #app-search",
+    "A6 0 elemen .card di #panel-cari",
     "A7 scan-button: ikon kamera termuat, aria-disabled, tanpa teks terlihat, >= 44 px, keterangan tersembunyi",
     "A8 tinggi tiap hierarchy-row >= 44 px",
     "A9 kontras row-code pertama >= 4,5",
-    "A10 tema sunset: luminans body < 0,2 dan kontras row-code pertama >= 4,5",
+    "A10 mode gelap (.dark): luminans body < 0,2 dan kontras row-code pertama >= 4,5",
   ], async () => {
     // Beri waktu gambar ikon kamera termuat (race pada A7); bila elemen tak ada atau tak
     // kunjung selesai, lanjut agar cek tetap tercatat (pola yang sama dengan I2).
@@ -232,7 +247,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const bodyBg = getComputedStyle(document.body).backgroundColor;
       const bodyLum = window.__u.luminance(window.__u.toRgb(bodyBg));
       const rows = [...document.querySelectorAll('[data-role="hierarchy-row"]')];
-      const cards = document.querySelectorAll("#app-search .card").length;
+      const cards = document.querySelectorAll('#panel-cari .card, #panel-cari [data-slot="card"]').length;
       const scan = document.querySelector('[data-role="scan-button"]');
       const scanImg = scan?.querySelector("img") ?? null;
       const scanRect = scan?.getBoundingClientRect();
@@ -245,15 +260,15 @@ export async function run({ page, context, baseUrl, timeout }) {
       const firstCode = document.querySelector('[data-role="row-code"]');
       const codeColor = firstCode ? getComputedStyle(firstCode).color : "";
       const codeContrast = firstCode ? window.__u.contrastRatio(codeColor, bodyBg) : 0;
-      const prevTheme = html.getAttribute("data-theme") ?? "corporate";
-      html.dataset.theme = "sunset";
-      const sunsetBg = getComputedStyle(document.body).backgroundColor;
-      const sunsetLum = window.__u.luminance(window.__u.toRgb(sunsetBg));
-      const sunsetCodeColor = firstCode ? getComputedStyle(firstCode).color : "";
-      const sunsetContrast = firstCode ? window.__u.contrastRatio(sunsetCodeColor, sunsetBg) : 0;
-      html.dataset.theme = prevTheme;
+      const wasDark = html.classList.contains("dark");
+      html.classList.add("dark");
+      const darkBg = getComputedStyle(document.body).backgroundColor;
+      const darkLum = window.__u.luminance(window.__u.toRgb(darkBg));
+      const darkCodeColor = firstCode ? getComputedStyle(firstCode).color : "";
+      const darkContrast = firstCode ? window.__u.contrastRatio(darkCodeColor, darkBg) : 0;
+      html.classList.toggle("dark", wasDark);
       return {
-        theme: html.getAttribute("data-theme"),
+        hasDark: wasDark,
         meta,
         computedScheme,
         bodyLum,
@@ -274,13 +289,13 @@ export async function run({ page, context, baseUrl, timeout }) {
         minHeight,
         codeContrast,
         codeColor,
-        sunsetLum,
-        sunsetContrast,
-        sunsetCodeColor,
+        darkLum,
+        darkContrast,
+        darkCodeColor,
       };
     });
     return [
-      [r.theme === "corporate", r.theme],
+      [!r.hasDark, `hasDark=${r.hasDark}`],
       [r.meta === "light", String(r.meta)],
       [r.computedScheme === "light", r.computedScheme],
       [r.bodyLum >= 0.8, `lum=${r.bodyLum.toFixed(3)}`],
@@ -303,7 +318,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       ],
       [r.minHeight >= 44, `minHeight=${r.minHeight.toFixed(1)}px`],
       [r.codeContrast >= 4.5, `ratio=${r.codeContrast.toFixed(2)} color=${r.codeColor}`],
-      [r.sunsetLum < 0.2 && r.sunsetContrast >= 4.5, `lum=${r.sunsetLum.toFixed(3)} ratio=${r.sunsetContrast.toFixed(2)} color=${r.sunsetCodeColor}`],
+      [r.darkLum < 0.2 && r.darkContrast >= 4.5, `lum=${r.darkLum.toFixed(3)} ratio=${r.darkContrast.toFixed(2)} color=${r.darkCodeColor}`],
     ];
   });
 
@@ -600,19 +615,22 @@ export async function run({ page, context, baseUrl, timeout }) {
   await targetRow.click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-role="kualitas-modal"]')?.open === true &&
+      Boolean(document.querySelector('[data-role="kualitas-modal"]')?.hasAttribute("data-open")) &&
       document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length > 0,
     null,
     { timeout },
   );
 
   await group("D1-D2", [
-    "D1 kualitas-modal terbuka (dialog.open)",
-    "D2 kualitas-modal punya kelas modal-bottom",
+    "D1 kualitas-modal terbuka (Sheet data-open)",
+    "D2 kualitas-modal berupa Sheet bawah (data-side=bottom)",
   ], async () => {
     const r = await page.evaluate(() => {
       const dlg = document.querySelector('[data-role="kualitas-modal"]');
-      return { open: Boolean(dlg?.open), hasBottom: dlg?.classList.contains("modal-bottom") ?? false };
+      return {
+        open: Boolean(dlg?.hasAttribute("data-open") && !dlg?.hasAttribute("data-closed")),
+        hasBottom: dlg?.getAttribute("data-side") === "bottom",
+      };
     });
     return [
       [r.open, String(r.open)],
@@ -636,12 +654,12 @@ export async function run({ page, context, baseUrl, timeout }) {
       null,
       { timeout: ACT_MS },
     );
-    // Sheet modal-bottom masih meluncur naik sesaat sesudah dibuka; ukur setelah diam, kalau
+    // Sheet bawah masih meluncur naik sesaat sesudah dibuka; ukur setelah diam, kalau
     // tidak pusat ikon bisa berada di luar viewport (elementFromPoint = null).
     await page.waitForFunction(
       () => {
-        const box = document.querySelector('[data-role="kualitas-modal"] .modal-box');
-        return box.getAnimations().length === 0 && box.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
+        const box = document.querySelector('[data-role="kualitas-modal"]');
+        return Boolean(box) && box.getAnimations().length === 0 && box.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
       },
       null,
       { timeout: ACT_MS },
@@ -650,7 +668,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const input = document.querySelector('[data-role="kualitas-filter"]');
       const icon = document.querySelector('[data-role="kualitas-filter-icon"]');
       const img = icon?.querySelector("img") ?? null;
-      const box = document.querySelector('[data-role="kualitas-modal"] .modal-box');
+      const box = document.querySelector('[data-role="kualitas-modal"]');
       const inputRect = input?.getBoundingClientRect();
       const iconRect = icon?.getBoundingClientRect();
       const cx = iconRect ? iconRect.left + iconRect.width / 2 : null;
@@ -745,24 +763,35 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await group("D3-D4", [
-    "D3 klik copy-code: toast di dalam modal terlihat & memuat kode_kom",
+    "D3 klik copy-code: app-toast (showAppToast) terlihat di atas sheet & memuat kode_kom",
     "D4 navigator.clipboard.readText() = kode_kom",
   ], async () => {
     await page.locator('[data-role="copy-code"]').click();
-    await page.waitForSelector('[data-role="kualitas-modal"] [data-role="toast"]', { timeout });
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('[data-role="app-toast"]');
+      const rect = toast?.getBoundingClientRect();
+      return Boolean(rect && rect.width > 0 && rect.height > 0 && rect.top >= 0);
+    }, null, { timeout });
     const r = await page.evaluate(async () => {
-      const toast = document.querySelector('[data-role="kualitas-modal"] [data-role="toast"]');
+      const toast = document.querySelector('[data-role="app-toast"]');
+      const toaster = toast?.closest("[data-sonner-toaster]");
+      const sheet = document.querySelector('[data-role="kualitas-modal"]');
       const rect = toast?.getBoundingClientRect();
       const clip = await navigator.clipboard.readText();
+      const toasterZ = toaster ? Number(getComputedStyle(toaster).zIndex) || 0 : 0;
+      const sheetZ = sheet ? Number(getComputedStyle(sheet).zIndex) || 0 : 0;
+      const inViewport = Boolean(rect && rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight);
       return {
-        insideModal: Boolean(toast),
-        visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+        visible: inViewport && toasterZ > sheetZ,
+        inViewport,
+        toasterZ,
+        sheetZ,
         toastText: toast?.textContent ?? "",
         clip,
       };
     });
     return [
-      [r.insideModal && r.visible && r.toastText.includes(kualTarget.kodeKom), r.toastText],
+      [r.visible && r.toastText.includes(kualTarget.kodeKom), `${r.toastText} (inViewport=${r.inViewport} z=${r.toasterZ}>${r.sheetZ})`],
       [r.clip === kualTarget.kodeKom, r.clip],
     ];
   });
@@ -781,18 +810,18 @@ export async function run({ page, context, baseUrl, timeout }) {
     });
     await page.locator('[data-role="copy-code"]').click();
     await page.waitForFunction(
-      () => document.querySelector('[data-role="kualitas-modal"] [data-role="toast"]')?.textContent?.includes("Gagal menyalin"),
+      () => document.querySelector('[data-role="app-toast"]')?.textContent?.includes("Gagal menyalin"),
       null,
       { timeout },
     );
-    const toastText = await page.locator('[data-role="kualitas-modal"] [data-role="toast"]').textContent();
+    const toastText = await page.locator('[data-role="app-toast"]').textContent();
     return [[Boolean(toastText?.includes("Gagal menyalin")), toastText]];
   });
 
   await group("D6-D8", [
     'D6 filter "zzzqqq": kualitas-empty memuat "Tidak ada variasi yang cocok"',
-    "D7 klik close-modal: dialog.open = false",
-    "D8 klik backdrop (5,5): dialog.open = false",
+    "D7 klik close-modal: sheet tertutup",
+    "D8 klik backdrop (5,5): sheet tertutup",
   ], async () => {
     await page.locator('[data-role="kualitas-filter"]').fill("zzzqqq");
     await page.waitForSelector('[data-role="kualitas-empty"]', { timeout });
@@ -800,25 +829,25 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await page.locator('[data-role="close-modal"]').click();
     await page.waitForFunction(
-      () => document.querySelector('[data-role="kualitas-modal"]')?.open === false,
+      () => !document.querySelector('[data-role="kualitas-modal"]'),
       null,
       { timeout },
     );
-    const openAfterClose = await page.evaluate(() => document.querySelector('[data-role="kualitas-modal"]')?.open);
+    const openAfterClose = await page.evaluate(() => Boolean(document.querySelector('[data-role="kualitas-modal"]')));
 
     await targetRow.click();
     await page.waitForFunction(
-      () => document.querySelector('[data-role="kualitas-modal"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="kualitas-modal"]')?.hasAttribute("data-open")),
       null,
       { timeout },
     );
     await page.mouse.click(5, 5);
     await page.waitForFunction(
-      () => document.querySelector('[data-role="kualitas-modal"]')?.open === false,
+      () => !document.querySelector('[data-role="kualitas-modal"]'),
       null,
       { timeout },
     );
-    const openAfterBackdrop = await page.evaluate(() => document.querySelector('[data-role="kualitas-modal"]')?.open);
+    const openAfterBackdrop = await page.evaluate(() => Boolean(document.querySelector('[data-role="kualitas-modal"]')));
 
     return [
       [Boolean(emptyText?.includes("Tidak ada variasi yang cocok")), emptyText],
@@ -831,7 +860,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   // Data nyata: komoditas 0511003 (VITAMIN) memuat kualitas "5 CDR" dan "14 HEMAVITON" di DB.
   const readKualitasRows = () =>
     [...document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]')].map((li) => ({
-      code: li.querySelector(".kode-text")?.textContent?.trim() ?? "",
+      code: li.querySelector('[data-role="kualitas-kode"]')?.textContent?.trim() ?? "",
       name: li.children[1]?.textContent?.trim() ?? "",
     }));
   const vitaminRow = page.locator('[data-role="komoditas-row"][data-kode-kom="0511003"]');
@@ -840,7 +869,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   await vitaminRow.click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-role="kualitas-modal"]')?.open === true &&
+      Boolean(document.querySelector('[data-role="kualitas-modal"]')?.hasAttribute("data-open")) &&
       document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length > 0,
     null,
     { timeout },
@@ -915,14 +944,14 @@ export async function run({ page, context, baseUrl, timeout }) {
   await page.locator('[data-role="kualitas-filter"]').fill("", { timeout: ACT_MS }).catch(() => {});
   await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS }).catch(() => {});
   await page
-    .waitForFunction(() => document.querySelector('[data-role="kualitas-modal"]')?.open === false, null, {
+    .waitForFunction(() => !document.querySelector('[data-role="kualitas-modal"]'), null, {
       timeout: ACT_MS,
     })
     .catch(() => {});
 
   // ---------- M1-M10: hasil cari kandidat kualitas & komoditas (T-034, D-051) ----------
   await group("M1", [
-    "M1 tempe murni: baris pertama hasil-kualitas 0117171028, label Kualitas badge-success, nama TEMPE | TEMPE MURNI, 2 page-line",
+    "M1 tempe murni: baris pertama hasil-kualitas 0117171028, label Kualitas varian success, nama TEMPE | TEMPE MURNI, 2 page-line",
   ], async () => {
     await searchInput.fill("tempe murni", { timeout: ACT_MS });
     await page.waitForFunction(
@@ -942,7 +971,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         dataKode: first?.dataset.kode ?? null,
         codeText: code?.textContent?.trim() ?? null,
         labelText: label?.textContent?.trim() ?? null,
-        hasSuccess: label?.classList.contains("badge-success") ?? false,
+        hasSuccess: label?.dataset.variant === "success",
         nameText: name?.textContent?.trim() ?? null,
         lineCount: lines.length,
       };
@@ -962,7 +991,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await group("M2-M3", [
-    "M2 tempe: semua hasil-kualitas sebelum komoditas-row, komoditas 0117171 berlabel Komoditas badge-warning & (+N lainnya) cocok DB",
+    "M2 tempe: semua hasil-kualitas sebelum komoditas-row, komoditas 0117171 berlabel Komoditas varian warning & (+N lainnya) cocok DB",
     "M3 ketukan hasil-kualitas membuka modal komoditas induk 0117171",
   ], async () => {
     await searchInput.fill("tempe", { timeout: ACT_MS });
@@ -998,7 +1027,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         kualCount,
         komCount,
         labelText: label?.textContent?.trim() ?? null,
-        hasWarning: label?.classList.contains("badge-warning") ?? false,
+        hasWarning: label?.dataset.variant === "warning",
         note,
         nExpected,
       };
@@ -1014,14 +1043,14 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await page.locator('[data-role="hasil-kualitas"][data-kode^="0117171"]').first().click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="kualitas-modal"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="kualitas-modal"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
     const modalCode = await page.locator('[data-role="kualitas-modal"] [data-role="komoditas-code"]').textContent();
     await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="kualitas-modal"]')?.open === false,
+      () => !document.querySelector('[data-role="kualitas-modal"]'),
       null,
       { timeout: ACT_MS },
     );
@@ -1045,7 +1074,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await group("M5-M6", [
-    "M5 kontras tipe-label Kualitas dan Komoditas >= 4,5 di corporate dan sunset",
+    "M5 kontras tipe-label Kualitas dan Komoditas >= 4,5 di mode terang dan gelap",
     "M6 390 px: tanpa scroll horizontal & tinggi tiap baris >= 44 px",
   ], async () => {
     await searchInput.fill("tempe", { timeout: ACT_MS });
@@ -1058,7 +1087,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     );
     const r = await page.evaluate(() => {
       const html = document.documentElement;
-      const prevTheme = html.getAttribute("data-theme") ?? "corporate";
+      const wasDark = html.classList.contains("dark");
       const ratioOf = (el) => {
         const s = getComputedStyle(el);
         return window.__u.contrastRatio(s.color, s.backgroundColor);
@@ -1067,15 +1096,15 @@ export async function run({ page, context, baseUrl, timeout }) {
       const komoditasLabel = document.querySelector('[data-role="komoditas-row"] [data-role="tipe-label"]');
       const ratios = {};
       try {
-        for (const theme of ["corporate", "sunset"]) {
-          html.dataset.theme = theme;
+        for (const theme of ["light", "dark"]) {
+          html.classList.toggle("dark", theme === "dark");
           ratios[theme] = {
             kualitas: ratioOf(kualitasLabel),
             komoditas: ratioOf(komoditasLabel),
           };
         }
       } finally {
-        html.dataset.theme = prevTheme;
+        html.classList.toggle("dark", wasDark);
       }
       const rows = [...document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]')];
       const minHeight = rows.reduce((m, el) => Math.min(m, el.getBoundingClientRect().height), Infinity);
@@ -1204,6 +1233,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     });
 
     const micBtn = page.locator('[data-role="mic-button"]');
+    await page.locator('[data-role="app-toast"]').waitFor({ state: "hidden", timeout: ACT_MS }).catch(() => {});
     await context.setOffline(true);
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForSelector('[data-role="app-toast"]', { timeout: ACT_MS });
@@ -1229,8 +1259,8 @@ export async function run({ page, context, baseUrl, timeout }) {
       window.SpeechRecognition = window.__savedSpeech;
       delete window.__savedSpeech;
       return {
-        infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
-        voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.open),
+        infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
+        voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
         count: window.__voiceMock.instances.length,
       };
     });
@@ -1261,34 +1291,51 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await group("V3-V4", [
-    "V3 dialog info pertama (alert-info) teks persis, kontras >= 4,5 di dua tema, tombol >= 44 px, Batal tidak mengubah kotak atau simpan spkrt-voice-info",
+    "V3 dialog info pertama (AlertDialog + Alert) teks persis, kontras >= 4,5 di dua tema, tombol >= 44 px, Batal tidak mengubah kotak atau simpan spkrt-voice-info",
     "V4 Mulai bicara simpan spkrt-voice-info, tampilkan teks sementara, hasil final 'beras.' mengisi 'beras', tutup dialog, dan cari",
   ], async () => {
     await page.evaluate(() => localStorage.removeItem("spkrt-voice-info"));
     const micBtn = page.locator('[data-role="mic-button"]');
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-info"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
 
     const v3 = await page.evaluate(async () => {
       const dlg = document.querySelector('[data-role="voice-info"]');
-      const alert = dlg?.querySelector('[role="alert"]');
+      const alert = dlg?.querySelector('[data-role="voice-info-alert"]');
       const startBtn = dlg?.querySelector('[data-role="voice-info-start"]');
       const cancelBtn = dlg?.querySelector('[data-role="voice-info-cancel"]');
       const html = document.documentElement;
-      const prevTheme = html.getAttribute("data-theme") ?? "corporate";
+      const wasDark = html.classList.contains("dark");
+      const nextFrames = () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const drainAnimations = async (targets) => {
+        const list = targets.filter(Boolean);
+        for (let i = 0; i < 30; i++) {
+          await nextFrames();
+          const active = list
+            .flatMap((el) => el.getAnimations({ subtree: true }))
+            .filter((anim) => anim.playState !== "finished" && anim.playState !== "idle");
+          if (active.length === 0) {
+            await nextFrames();
+            const again = list
+              .flatMap((el) => el.getAnimations({ subtree: true }))
+              .filter((anim) => anim.playState !== "finished" && anim.playState !== "idle");
+            if (again.length === 0) return;
+            await Promise.all(again.map((anim) => anim.finished.catch(() => {})));
+            continue;
+          }
+          await Promise.all(active.map((anim) => anim.finished.catch(() => {})));
+        }
+      };
       const ratios = {};
       try {
-        for (const theme of ["corporate", "sunset"]) {
-          html.dataset.theme = theme;
-          await Promise.all(
-            [alert, startBtn, cancelBtn]
-              .flatMap((el) => el?.getAnimations() ?? [])
-              .map((anim) => anim.finished.catch(() => {})),
-          );
+        for (const theme of ["light", "dark"]) {
+          html.classList.toggle("dark", theme === "dark");
+          await drainAnimations([dlg, alert, startBtn, cancelBtn]);
           const aStyle = getComputedStyle(alert);
           const sStyle = getComputedStyle(startBtn);
           const cStyle = getComputedStyle(cancelBtn);
@@ -1299,10 +1346,10 @@ export async function run({ page, context, baseUrl, timeout }) {
           };
         }
       } finally {
-        html.dataset.theme = prevTheme;
+        html.classList.toggle("dark", wasDark);
       }
       return {
-        hasAlertInfo: Boolean(alert?.classList.contains("alert") && alert?.classList.contains("alert-info")),
+        hasAlert: alert?.dataset.slot === "alert",
         alertText: alert?.textContent?.trim() ?? "",
         startH: startBtn?.getBoundingClientRect().height ?? 0,
         cancelH: cancelBtn?.getBoundingClientRect().height ?? 0,
@@ -1312,7 +1359,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await page.locator('[data-role="voice-info-cancel"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-info"]')?.open === false,
+      () => !document.querySelector('[data-role="voice-info"]'),
       null,
       { timeout: ACT_MS },
     );
@@ -1328,7 +1375,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       (r) => r.alert >= 4.5 && r.start >= 4.5 && r.cancel >= 4.5,
     );
     const v3Ok =
-      v3.hasAlertInfo &&
+      v3.hasAlert &&
       v3.alertText === expectedInfoText &&
       Math.round(v3.startH) >= 44 &&
       Math.round(v3.cancelH) >= 44 &&
@@ -1339,15 +1386,15 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-info"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
     await page.locator('[data-role="voice-info-start"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-role="voice-info"]')?.open === false &&
-        document.querySelector('[data-role="voice-dialog"]')?.open === true,
+        !document.querySelector('[data-role="voice-info"]') &&
+        Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
@@ -1356,7 +1403,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const rec = window.__voiceMock.instances[0];
       return {
         stored: localStorage.getItem("spkrt-voice-info"),
-        title: document.querySelector('[data-role="voice-dialog"] h2')?.textContent?.trim() ?? "",
+        title: document.querySelector('[data-role="voice-dialog"] [data-slot="sheet-title"], [data-role="voice-dialog"] h2')?.textContent?.trim() ?? "",
         live: document.querySelector('[data-role="voice-transcript"]')?.getAttribute("aria-live") ?? null,
         lang: rec?.lang,
         interim: rec?.interimResults,
@@ -1374,7 +1421,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.evaluate(() => window.__voiceMock.emitResult(0, "beras.", true));
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        !document.querySelector('[data-role="voice-dialog"]') &&
         document.querySelectorAll('[data-role="hasil-kualitas"], [data-role="komoditas-row"]').length >= 1,
       null,
       { timeout },
@@ -1411,18 +1458,18 @@ export async function run({ page, context, baseUrl, timeout }) {
     const micBtn = page.locator('[data-role="mic-button"]');
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
     const secondOpen = await page.evaluate(() => ({
-      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
+      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
       instances: window.__voiceMock.instances.length,
     }));
     await page.evaluate(() => window.__voiceMock.emitResult(1, "kopi", false));
     await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+      () => !document.querySelector('[data-role="voice-dialog"]'),
       null,
       { timeout: ACT_MS },
     );
@@ -1441,14 +1488,14 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
     await page.evaluate(() => window.__voiceMock.emitError(2, "not-allowed"));
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        !document.querySelector('[data-role="voice-dialog"]') &&
         document
           .querySelector('[data-role="app-toast"]')
           ?.textContent?.includes("Izin mikrofon ditolak. Aktifkan di setelan peramban."),
@@ -1465,7 +1512,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
@@ -1492,7 +1539,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const beforeRemountMic = await page.evaluate(() => window.__voiceMock.instances.length);
     await page.locator('[data-role="mic-button"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
@@ -1500,7 +1547,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "tempe.", true), afterRemountMic - 1);
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        !document.querySelector('[data-role="voice-dialog"]') &&
         document.querySelector('[data-role="search-input"]')?.value === "tempe" &&
         document.querySelectorAll('[data-role="hasil-kualitas"]').length >= 1,
       null,
@@ -1582,18 +1629,13 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  // Helper uji dialog rekam beraura (D-052): dipakai di V10 ({ onScan }) dan V10_onPick ({ onPick }).
-  // Baseline dari dialog rekam SEBELUM search.js diubah (diukur pada viewport 390x844, run MERAH):
-  const VOICE_DIALOG_BASELINE = {
-    titleLeft: 24,
-    cancel: { left: 285.203125, top: 776, width: 65.796875, height: 44 },
-  };
+  // Helper uji dialog rekam Sheet bawah 240 px (D-052, D-073): dipakai di V10 ({ onScan }) dan V10_onPick ({ onPick }).
   async function checkVoiceAuraDialog(modeLabel, includeCssProof) {
     await page.evaluate(() => localStorage.setItem("spkrt-voice-info", "1"));
     const beforeCount = await page.evaluate(() => window.__voiceMock.instances.length);
     await page.locator('[data-role="mic-button"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
@@ -1610,61 +1652,45 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     const beforeInterim = await page.evaluate(async (withProof) => {
       const dlg = document.querySelector('[data-role="voice-dialog"]');
-      const box = dlg?.querySelector(".modal-box");
       await Promise.all(
-        [dlg, box]
+        [dlg]
           .flatMap((el) => el?.getAnimations() ?? [])
           .map((anim) => anim.finished.catch(() => {})),
       );
-      const title = dlg?.querySelector("h2");
+      const title = dlg?.querySelector('[data-slot="sheet-title"]') ?? dlg?.querySelector("h2");
       const transcript = dlg?.querySelector('[data-role="voice-transcript"]');
       const cancel = dlg?.querySelector('[data-role="voice-cancel"]');
       const auras = [...(dlg?.querySelectorAll('[data-role="voice-aura"]') ?? [])];
       const aura = auras[0] ?? null;
-      const auraChildren = aura ? [...aura.children] : [];
-      const icons = [...(auraChildren[0]?.querySelectorAll('[data-role="voice-icon"]') ?? [])];
+      const pulse = aura?.querySelector('[data-role="voice-pulse"]') ?? null;
+      const icons = [...(aura?.querySelectorAll('[data-role="voice-icon"]') ?? [])];
       const icon = icons[0] ?? null;
-      const boxRect = box?.getBoundingClientRect();
+      const boxRect = dlg?.getBoundingClientRect();
       const titleRect = title?.getBoundingClientRect();
       const cancelRect = cancel?.getBoundingClientRect();
       const auraRect = aura?.getBoundingClientRect();
       const iconRect = icon?.getBoundingClientRect();
       const auraStyle = aura ? getComputedStyle(aura) : null;
+      const pulseStyle = pulse ? getComputedStyle(pulse) : null;
       let cssProof = null;
-      if (withProof && aura && box) {
-        const ctrl = document.createElement("div");
-        ctrl.className = "rounded-full text-primary bg-base-200";
-        box.append(ctrl);
-        const sA = getComputedStyle(aura);
-        const sC = getComputedStyle(ctrl);
-        const bA = getComputedStyle(aura, "::before");
-        const bC = getComputedStyle(ctrl, "::before");
-        const diffs = [];
-        for (const prop of ["animationName", "boxShadow", "backgroundImage", "filter", "position", "isolation"]) {
-          if (sA[prop] !== sC[prop]) diffs.push(`${prop}:${sA[prop]}!=${sC[prop]}`);
-        }
-        for (const prop of ["content", "animationName", "boxShadow", "backgroundImage", "filter", "opacity"]) {
-          if (bA[prop] !== bC[prop]) diffs.push(`::before.${prop}:${bA[prop]}!=${bC[prop]}`);
-        }
-        ctrl.remove();
-        cssProof = diffs;
+      if (withProof && pulse) {
+        cssProof = pulseStyle?.animationName && pulseStyle.animationName !== "none" ? [pulseStyle.animationName] : [];
       }
       const infoHasAura =
-        document.querySelectorAll('[data-role="voice-info"] .aura, [data-role="voice-info"] [data-role="voice-aura"]')
-          .length > 0;
+        document.querySelectorAll('[data-role="voice-info"] [data-role="voice-aura"]').length > 0;
       return {
-        open: Boolean(dlg?.open),
+        open: Boolean(dlg?.hasAttribute("data-open") && !dlg?.hasAttribute("data-closed")),
+        side: dlg?.getAttribute("data-side") ?? null,
         titleText: title?.textContent?.trim() ?? "",
         cancelText: cancel?.textContent?.trim() ?? "",
         auraCount: auras.length,
-        hasAuraClass: Boolean(aura?.classList.contains("aura")),
-        auraChildCount: auraChildren.length,
+        hasPulseClass: Boolean(pulse?.className.includes("motion-reduce:")),
         iconCount: icons.length,
         iconTag: icon?.tagName ?? null,
         iconSrc: icon?.getAttribute("src") ?? null,
         iconAlt: icon?.getAttribute("alt") ?? null,
         iconLoaded: Boolean(icon?.complete) && (icon?.naturalWidth ?? 0) > 0 && (icon?.naturalHeight ?? 0) > 0,
-        boxRect: boxRect ? { left: boxRect.left, top: boxRect.top, width: boxRect.width, height: boxRect.height } : null,
+        boxRect: boxRect ? { left: boxRect.left, top: boxRect.top, right: boxRect.right, bottom: boxRect.bottom, width: boxRect.width, height: boxRect.height } : null,
         titleRect: titleRect
           ? { left: titleRect.left, top: titleRect.top, bottom: titleRect.bottom, width: titleRect.width }
           : null,
@@ -1692,7 +1718,7 @@ export async function run({ page, context, baseUrl, timeout }) {
               auraStyle.borderBottomRightRadius,
             ]
           : [],
-        noHScroll: Boolean(box) && box.scrollWidth <= box.clientWidth,
+        noHScroll: Boolean(dlg) && dlg.scrollWidth <= dlg.clientWidth,
         transcriptLive: transcript?.getAttribute("aria-live") ?? null,
         cssProof,
         infoHasAura,
@@ -1702,7 +1728,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "contoh teks sementara", false), beforeCount);
     const withInterim = await page.evaluate(() => {
       const dlg = document.querySelector('[data-role="voice-dialog"]');
-      const title = dlg?.querySelector("h2");
+      const title = dlg?.querySelector('[data-slot="sheet-title"]') ?? dlg?.querySelector("h2");
       const transcript = dlg?.querySelector('[data-role="voice-transcript"]');
       const aura = dlg?.querySelector('[data-role="voice-aura"]');
       const tRect = transcript?.getBoundingClientRect();
@@ -1718,7 +1744,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+      () => !document.querySelector('[data-role="voice-dialog"]'),
       null,
       { timeout: ACT_MS },
     );
@@ -1738,13 +1764,14 @@ export async function run({ page, context, baseUrl, timeout }) {
       Boolean(b.iconRect && b.auraRect) &&
       Math.abs(b.iconRect.left + b.iconRect.width / 2 - (b.auraRect.left + b.auraRect.width / 2)) <= 2 &&
       Math.abs(b.iconRect.top + b.iconRect.height / 2 - (b.auraRect.top + b.auraRect.height / 2)) <= 2;
-    const baselineOk =
-      Boolean(VOICE_DIALOG_BASELINE && b.titleRect && b.cancelRect) &&
-      Math.abs(b.titleRect.left - VOICE_DIALOG_BASELINE.titleLeft) <= 1 &&
-      Math.abs(b.cancelRect.left - VOICE_DIALOG_BASELINE.cancel.left) <= 1 &&
-      Math.abs(b.cancelRect.top - VOICE_DIALOG_BASELINE.cancel.top) <= 1 &&
-      Math.abs(b.cancelRect.width - VOICE_DIALOG_BASELINE.cancel.width) <= 1 &&
-      Math.abs(b.cancelRect.height - VOICE_DIALOG_BASELINE.cancel.height) <= 1;
+    const layoutOk =
+      Boolean(b.boxRect && b.titleRect && b.cancelRect) &&
+      b.titleRect.left >= b.boxRect.left &&
+      b.titleRect.top >= b.boxRect.top &&
+      b.cancelRect.right <= b.boxRect.right &&
+      b.cancelRect.bottom <= b.boxRect.bottom &&
+      b.cancelRect.left >= b.boxRect.left + b.boxRect.width / 2 &&
+      Math.round(b.cancelRect.height) >= 44;
     const orderOk =
       Boolean(b.titleRect && b.auraRect && b.cancelRect) &&
       b.titleRect.bottom <= b.auraRect.top + 0.5 &&
@@ -1759,11 +1786,11 @@ export async function run({ page, context, baseUrl, timeout }) {
     const heightOk = Boolean(b.boxRect) && Math.abs(b.boxRect.height - 240) <= 1;
     const ok =
       b.open &&
+      b.side === "bottom" &&
       b.titleText === "Mendengarkan…" &&
       b.cancelText === "Batal" &&
       b.auraCount === 1 &&
-      b.hasAuraClass &&
-      b.auraChildCount === 1 &&
+      b.hasPulseClass &&
       b.iconCount === 1 &&
       b.iconTag === "IMG" &&
       Boolean(b.iconSrc?.endsWith("assets/icons/mic.png")) &&
@@ -1773,7 +1800,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       centeredInBox &&
       iconCentered &&
       heightOk &&
-      baselineOk &&
+      layoutOk &&
       orderOk &&
       interimOk &&
       b.noHScroll &&
@@ -1785,6 +1812,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       ok,
       `${modeLabel}: ${JSON.stringify({
         auraCount: b.auraCount,
+        side: b.side,
         isRound,
         centeredInBox,
         iconCentered,
@@ -1801,7 +1829,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   }
 
   // Teks sementara panjang (T-030 Putaran 2, F2, D-052): `voice-transcript` harus tetap satu baris (berelipsis)
-  // agar tidak menimpa lingkaran aura yang dipusatkan absolut; hasil final tetap utuh di kotak cari.
+  // agar tidak menimpa lingkaran indikator yang dipusatkan absolut; hasil final tetap utuh di kotak cari.
   const LONG_INTERIM = "beras kualitas medium ".repeat(5).trim();
   async function checkVoiceLongInterim(modeLabel) {
     await page.evaluate(() => localStorage.setItem("spkrt-voice-info", "1"));
@@ -1812,35 +1840,34 @@ export async function run({ page, context, baseUrl, timeout }) {
         const idx = await page.evaluate(() => window.__voiceMock.instances.length);
         await page.locator('[data-role="mic-button"]').click({ timeout: ACT_MS });
         await page.waitForFunction(
-          () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+          () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
           null,
           { timeout: ACT_MS },
         );
         await page.evaluate(([i, text]) => window.__voiceMock.emitResult(i, text, false), [idx, LONG_INTERIM]);
         const m = await page.evaluate(async () => {
           const dlg = document.querySelector('[data-role="voice-dialog"]');
-          const box = dlg?.querySelector(".modal-box");
           await Promise.all(
-            [dlg, box].flatMap((el) => el?.getAnimations() ?? []).map((anim) => anim.finished.catch(() => {})),
+            [dlg].flatMap((el) => el?.getAnimations() ?? []).map((anim) => anim.finished.catch(() => {})),
           );
           const t = dlg?.querySelector('[data-role="voice-transcript"]');
           const aura = dlg?.querySelector('[data-role="voice-aura"]');
           const tr = t?.getBoundingClientRect();
           const ar = aura?.getBoundingClientRect();
-          const br = box?.getBoundingClientRect();
+          const br = dlg?.getBoundingClientRect();
           return {
             text: t?.textContent ?? "",
             tHeight: tr?.height ?? -1,
             tBottom: tr?.bottom ?? -1,
             auraTop: ar?.top ?? -1,
             boxH: br?.height ?? -1,
-            noHScroll: Boolean(box) && box.scrollWidth <= box.clientWidth,
-            noVScroll: Boolean(box) && box.scrollHeight <= box.clientHeight + 1,
+            noHScroll: Boolean(dlg) && dlg.scrollWidth <= dlg.clientWidth,
+            noVScroll: Boolean(dlg) && dlg.scrollHeight <= dlg.clientHeight + 1,
           };
         });
         await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
         await page.waitForFunction(
-          () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+          () => !document.querySelector('[data-role="voice-dialog"]'),
           null,
           { timeout: ACT_MS },
         );
@@ -1918,7 +1945,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   await pickRow.click({ timeout: ACT_MS });
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-role="kualitas-modal"]')?.open === true &&
+      Boolean(document.querySelector('[data-role="kualitas-modal"]')?.hasAttribute("data-open")) &&
       document.querySelectorAll('[data-role="kualitas-modal"] [data-role="kualitas-row"]').length > 0,
     null,
     { timeout },
@@ -1950,7 +1977,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         pickMinHeight: picks.reduce((m, b) => Math.min(m, b.getBoundingClientRect().height), Infinity),
         firstRowHasPick: Boolean(first?.querySelector('[data-role="pick-kualitas"]')),
         expectKodeKom: document.querySelector('[data-role="kualitas-modal"] [data-role="komoditas-code"]')?.textContent?.trim() ?? "",
-        expectKual: first?.querySelector(".kode-text")?.textContent?.trim() ?? "",
+        expectKual: first?.querySelector('[data-role="kualitas-kode"]')?.textContent?.trim() ?? "",
       };
     });
     await page.locator('[data-role="kualitas-modal"] [data-role="pick-kualitas"]').first().click({ timeout: ACT_MS });
@@ -1995,7 +2022,10 @@ export async function run({ page, context, baseUrl, timeout }) {
     const first = pickedFirst;
     const pageLabel = (p) => typeof p?.label === "string" && p.label.length > 0 && typeof p?.badge === "string";
     const modalName = await page.evaluate(
-      () => document.querySelector('[data-role="kualitas-modal"] h2')?.textContent?.trim() ?? "",
+      () =>
+        document
+          .querySelector('[data-role="kualitas-modal"] [data-slot="sheet-title"], [data-role="kualitas-modal"] h2')
+          ?.textContent?.trim() ?? "",
     );
     return [
       [
@@ -2011,7 +2041,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
   await page.locator('[data-role="close-modal"]').click({ timeout: ACT_MS }).catch(() => {});
   await page
-    .waitForFunction(() => document.querySelector('[data-role="kualitas-modal"]')?.open === false, null, {
+    .waitForFunction(() => !document.querySelector('[data-role="kualitas-modal"]'), null, {
       timeout: ACT_MS,
     })
     .catch(() => {});
@@ -2081,21 +2111,21 @@ export async function run({ page, context, baseUrl, timeout }) {
     const micBtn = page.locator('[data-role="mic-button"]');
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-info"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
     const step1 = await page.evaluate(() => ({
-      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
-      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.open),
+      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
+      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
     }));
 
     const baseIdx = await page.evaluate(() => window.__voiceMock.instances.length);
     await page.locator('[data-role="voice-info-start"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-role="voice-info"]')?.open === false &&
-        document.querySelector('[data-role="voice-dialog"]')?.open === true,
+        !document.querySelector('[data-role="voice-info"]') &&
+        Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
@@ -2109,7 +2139,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.evaluate((idx) => window.__voiceMock.emitResult(idx, "beras.", true), baseIdx);
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-role="voice-dialog"]')?.open === false &&
+        !document.querySelector('[data-role="voice-dialog"]') &&
         document.querySelector('[data-role="search-input"]')?.value === "beras" &&
         document.querySelectorAll('[data-role="hasil-kualitas"]').length >= 1,
       null,
@@ -2118,17 +2148,17 @@ export async function run({ page, context, baseUrl, timeout }) {
 
     await micBtn.click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT_MS },
     );
     const secondOpen = await page.evaluate(() => ({
-      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.open),
-      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.open),
+      infoOpen: Boolean(document.querySelector('[data-role="voice-info"]')?.hasAttribute("data-open")),
+      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
     }));
     await page.locator('[data-role="voice-cancel"]').click({ timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="voice-dialog"]')?.open === false,
+      () => !document.querySelector('[data-role="voice-dialog"]'),
       null,
       { timeout: ACT_MS },
     );

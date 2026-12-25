@@ -1,12 +1,96 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { AppDrawer, type PanelId } from "@/app/AppDrawer"
 import { AppHeader } from "@/app/AppHeader"
-import { AppProviders } from "@/app/providers"
+import { AppProviders, useServices } from "@/app/providers"
+import { SearchPage, type PickChoice } from "@/features/search"
 import { cn } from "@/lib/utils"
+import { createDbClient } from "@/services/db/db"
+import { createSyncManager } from "@/services/sync/sync"
+
+interface SearchStartOptions {
+  fetchImpl?: typeof fetch
+  onScan?: () => void
+  onPick?: (choice: PickChoice) => void
+}
+
+declare global {
+  interface Window {
+    __ready?: boolean
+    __search?: {
+      start: (opts?: SearchStartOptions) => void
+      stop: () => void
+      dbClient: ReturnType<typeof createDbClient> | null
+    }
+  }
+}
+
+interface SearchSessionState {
+  key: number
+  active: boolean
+  dbClient: ReturnType<typeof createDbClient>
+  syncManager: ReturnType<typeof createSyncManager>
+  onScan?: () => void
+  onPick?: (choice: PickChoice) => void
+}
 
 function AppShell() {
+  const { dbClient, syncManager } = useServices()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [activePanel, setActivePanel] = useState<PanelId>("cari")
+  const [searchSession, setSearchSession] = useState<SearchSessionState>(() => ({
+    key: 0,
+    active: true,
+    dbClient,
+    syncManager,
+  }))
+  const activeDbRef = useRef<ReturnType<typeof createDbClient> | null>(dbClient)
+
+  useEffect(() => {
+    const stop = () => {
+      if (activeDbRef.current) {
+        activeDbRef.current.close()
+        activeDbRef.current = null
+      }
+      if (window.__search) window.__search.dbClient = null
+      flushSync(() => {
+        setSearchSession((prev) => ({ ...prev, key: prev.key + 1, active: false }))
+      })
+    }
+
+    const start = (opts: SearchStartOptions = {}) => {
+      if (activeDbRef.current) {
+        activeDbRef.current.close()
+        activeDbRef.current = null
+      }
+      const nextDb = createDbClient()
+      const nextSync = createSyncManager({
+        hierarchyUrl: "./data/hierarchy.json",
+        dbUrl: "./data/master-komoditas.sqlite",
+        fetchImpl: opts.fetchImpl,
+      })
+      activeDbRef.current = nextDb
+      if (window.__search) window.__search.dbClient = nextDb
+      flushSync(() => {
+        setSearchSession((prev) => ({
+          key: prev.key + 1,
+          active: true,
+          dbClient: nextDb,
+          syncManager: nextSync,
+          onScan: opts.onScan,
+          onPick: opts.onPick,
+        }))
+      })
+    }
+
+    window.__search = { start, stop, dbClient: activeDbRef.current }
+    window.__ready = true
+
+    return () => {
+      delete window.__search
+      delete window.__ready
+    }
+  }, [])
 
   function handleSelectPanel(panel: PanelId) {
     setActivePanel(panel)
@@ -25,8 +109,15 @@ function AppShell() {
           hidden={activePanel !== "cari"}
         >
           <div id="app-search" className="px-3 pb-3">
-            <h2 className="font-heading text-base font-semibold">Pencarian Kode</h2>
-            <p className="text-sm text-muted-foreground">Modul pencarian dimigrasi pada tahap berikutnya.</p>
+            {searchSession.active ? (
+              <SearchPage
+                key={searchSession.key}
+                syncManager={searchSession.syncManager}
+                dbClient={searchSession.dbClient}
+                onScan={searchSession.onScan}
+                onPick={searchSession.onPick}
+              />
+            ) : null}
           </div>
         </section>
 
