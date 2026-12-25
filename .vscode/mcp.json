@@ -1,21 +1,35 @@
 {
-	"servers": {
-		"daisyui Docs": {
-			"type": "http",
-			"url": "https://gitmcp.io/saadeghi/daisyui"
-		},
-		"playwright": {
-			"type": "stdio",
-			"command": "npx",
-			"args": [
-				"-y",
-				"@playwright/mcp@latest"
-			]
-		},
-		"kokonutui": {
-			"type": "http",
-			"url": "https://kokonutui.com/mcp"
-		}
-	},
-	"inputs": []
+  "servers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest"
+      ]
+    },
+    "shadcn": {
+      "command": "npx",
+      "args": [
+        "shadcn@latest",
+        "mcp"
+      ]
+    },
+    "reui": {
+      "type": "http",
+      "url": "https://mcp.reui.io",
+      "headers": {
+        "Authorization": "reui_pat_DRChhdrjfzfoAh1sDTi41KaVnQ8MLZ9A895xCENcKsc"
+      }
+    },
+    "kokonutui": {
+      "type": "http",
+      "url": "https://kokonutui.com/mcp"
+    },
+    "shadcndashboard-mcp": {
+      "command": "npx",
+      "args": ["-y", "shadcndashboard-mcp@latest"]
+    }
+  },
+  "inputs": []
 }

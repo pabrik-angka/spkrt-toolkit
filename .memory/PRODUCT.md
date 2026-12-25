@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-TypeScript, Vite, React, Tailwind 4, PWA; komponen ReUI (utama), shadcn (cadangan), KokonutUI (animasi) (D-059, D-069). Mode terang dan gelap mengikuti perangkat secara bawaan dan dapat dialihkan petugas. Deploy ke GitHub Pages.
+TypeScript, Vite, React, Tailwind 4, PWA; komponen dasar `shadcn/ui` (Base UI), registry pelengkap (mis. ReUI, KokonutUI, Magic UI) hanya untuk kasus tertentu atas keputusan user dan review agent (`D-059`, `D-069`, `D-073`). Mode terang dan gelap mengikuti perangkat secara bawaan dan dapat dialihkan petugas. Deploy ke GitHub Pages.
 
 Migrasi berjalan di branch `migrasi-vite`; `main` masih HTML + JS + DaisyUI sampai T-058. Perilaku produk tidak berubah.
 
@@ -43,7 +43,7 @@ Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Databa
 
 ## Brand Commitments
 
-Tidak ada logo atau identitas resmi yang dikonfirmasi. Keputusan yang mengikat: komponen ReUI (utama), shadcn (cadangan), KokonutUI (animasi), dengan mode terang dan gelap (D-069). Aplikasi Sibaku dipakai sebagai referensi arah visual saja; ilustrasi dan merek Sibaku tidak dipakai ulang. Rincian visual ada di `DESIGN.md`. Pengecualian warna di luar tema hanya tiga ikon PNG: `camera.png` (D-022), `search.png` (D-023), dan `mic.png` (D-046).
+Tidak ada logo atau identitas resmi yang dikonfirmasi. Keputusan yang mengikat: komponen dasar `shadcn/ui` (Base UI), registry pelengkap hanya untuk kasus tertentu atas keputusan user dan review agent, dengan mode terang dan gelap (`D-069`, `D-073`). Arah visual awal disiapkan lewat `ui-ux-pro-max` dan konsistensinya dijaga `impeccable`. Aplikasi Sibaku dipakai sebagai referensi arah visual saja; ilustrasi dan merek Sibaku tidak dipakai ulang. Rincian visual ada di `DESIGN.md`. Pengecualian warna di luar tema hanya tiga ikon PNG: `camera.png` (D-022), `search.png` (D-023), dan `mic.png` (D-046).
 
 ## Evidence on Hand
 

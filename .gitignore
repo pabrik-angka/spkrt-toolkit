@@ -5,6 +5,7 @@
 *.pem
 *.key
 *.cookie
+.vscode/
 
 # Salinan skill lokal. .memory/ dan .agents/inbox/ TETAP di-commit (D-066).
 .agents/skills/

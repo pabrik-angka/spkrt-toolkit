@@ -3,28 +3,27 @@ name: SPKRT Toolkit
 description: Alat cari dan scan kode komoditas untuk petugas lapangan; mode terang dan gelap mengikuti perangkat atau pilihan petugas, berfokus pada kode dan halaman.
 ---
 
-<!-- SEED: re-run /impeccable document (dengan persetujuan user) setelah ada kode untuk menangkap token dan komponen nyata. -->
+<!-- Ditetapkan bersama ui-ux-pro-max (D-074): theme Sky + Montserrat heading. Gunakan impeccable (document/extract/layout/critique/audit/polish) setelah ada kode untuk merekam, menormalkan, dan mengaudit token serta komponen nyata. -->
 
 ## Overview
 
-**Creative North Star: "Daftar rujukan yang rapi di tangan petugas."** Alat kerja (mode Operate), bukan etalase. Arah visual merujuk Sibaku: daftar polos tanpa kartu, kode menonjol berfont monospace, kata yang cocok ditebalkan. Pembedanya: status halaman selalu terlihat.
+**Creative North Star: "Daftar rujukan yang rapi di tangan petugas."** Alat kerja (mode Operate, gaya **Minimalism & Swiss Style**), bukan etalase. Arah visual merujuk Sibaku: daftar polos tanpa kartu, kode menonjol berfont monospace, kata yang cocok ditebalkan. Pembedanya: status halaman selalu terlihat.
 
-Berlaku untuk branch `migrasi-vite` (`D-059`, `D-069`); `main` masih memakai versi DaisyUI dokumen ini.
+Berlaku untuk branch `migrasi-vite` (`D-059`, `D-069`, `D-073`, `D-074`); `main` masih memakai versi DaisyUI dokumen ini.
 
-**Komponen:** ReUI (utama), shadcn (cadangan), KokonutUI (animasi). Aturan kerja dan urutan acuan ada di `.rules/ui.md`.
+**Komponen:** `shadcn/ui` sebagai komponen dasar (`base-nova`, Base UI). Registry pelengkap (ReUI, KokonutUI, Magic UI, dll.) hanya menggantikan komponen dasar untuk kasus tertentu atas keputusan user dan review agent (`D-073`). Aturan kerja dan urutan acuan ada di `.rules/ui.md`.
 
 - Satu aksen (`primary`) untuk kode, tautan, dan chip; warna status dipisah dari aksen.
 - Tanpa ilustrasi hero atau dekorasi.
 
 ## Colors
 
-Token semantik bawaan shadcn/ReUI di `src/styles/index.css`: mode terang (`:root`) dan gelap (`.dark`). Tidak ada tema bernama. Bawaan mengikuti `prefers-color-scheme`; petugas dapat menggantinya lewat tombol matahari/bulan di header, pilihan tersimpan di `localStorage` (`spkrt-theme`). Nilai simpanan lama `sunset` dibaca gelap, `corporate` dibaca terang. `<meta name="color-scheme">` dan `<meta name="theme-color">` mengikuti mode aktif.
+Token semantik `shadcn/ui` di `src/styles/index.css` memakai **Theme Sky** (`D-074`): mode terang (`:root`) dan gelap (`.dark`). Tidak ada tema bernama. Bawaan mengikuti `prefers-color-scheme`; petugas dapat menggantinya lewat tombol matahari/bulan di header, pilihan tersimpan di `localStorage` (`spkrt-theme`). Nilai simpanan lama `sunset` dibaca gelap, `corporate` dibaca terang. `<meta name="color-scheme">` dan `<meta name="theme-color">` mengikuti mode aktif.
 
-- **`primary`:** kode komoditas, tautan, chip aktif, tombol utama.
-- **`background`, `card`, `muted`, `border`, `foreground`, `muted-foreground`:** latar, permukaan, garis, teks.
-- **Status halaman (D-016):** Pasti = success, Rentang Kelas = warning, Rentang Kategori dan Tidak tercetak = netral.
-- **Label tipe hasil cari (D-051):** `Kualitas` = success, `Komoditas` = warning; teks selalu ada.
-- **Kontras:** teks kecil, termasuk kode, >= 4,5:1 di kedua mode. Bila kurang, sesuaikan nilai token di `index.css`, bukan warna lepas di komponen.
+- **`primary` (Sky, teruji `>= 4,5:1`):** kode komoditas, tautan, chip aktif, tombol utama. Mode terang (`:root`) memakai `sky-700` (`oklch(0.500 0.134 242.7)`, kontras `5.85:1` di atas putih dan untuk `--primary-foreground` putih — `sky-500`/`sky-600` tidak dipakai sebagai warna teks/tombol utama karena di bawah `4,5:1`). Mode gelap (`.dark`) memakai `sky-400` (`oklch(0.746 0.160 232.7)`, kontras `9.06:1` di atas `--background` / `8.19:1` di atas `--card`, `--primary-foreground` gelap `oklch(0.145 0.02 240)`).
+- **`background`, `card`, `muted`, `border`, `foreground`, `muted-foreground`:** latar terang putih bersih (`oklch(1 0 0)`) agar terbaca di bawah sinar matahari; `--muted` `oklch(0.968 0.005 245)` dengan `--muted-foreground` `oklch(0.45 0.01 250)` (`6.78:1`). Mode gelap: `--background` `oklch(0.145 0.015 240)`, `--card` `oklch(0.205 0.015 240)`, `--muted-foreground` `oklch(0.74 0.015 250)`.
+- **Status halaman (D-016) & tipe hasil cari (D-051):** Pasti / `Kualitas` = `success` (`oklch(0.46 0.14 155)` light / `oklch(0.75 0.15 155)` dark); Rentang Kelas / `Komoditas` = `warning` amber terkalibrasi (`oklch(0.48 0.14 70)` light / `oklch(0.82 0.15 80)` dark); error/hapus = `destructive` (`oklch(0.52 0.21 25)` light / `oklch(0.74 0.17 25)` dark); Rentang Kategori dan Tidak tercetak = netral. Label tipe hasil cari selalu disertai teks.
+- **Kontras:** semua teks kecil, termasuk kode dan `muted-foreground`, `>= 4,5:1` di kedua mode (foreground status di `.dark` harus kontras tinggi, tidak memakai skala `-600` yang gelap). Penyesuaian nilai dilakukan di token `src/styles/index.css`, bukan warna lepas di komponen.
 - **Pengecualian token (D-022, D-023, D-046):** `camera.png`, `search.png`, `mic.png` di `assets/icons/`. Ikon UI PNG lain butuh keputusan baru. Ikon aplikasi PWA (D-027) di luar aturan ini.
 
 **The Token Rule.** Warna selalu lewat token; tanpa hex lepas atau hue baru di komponen.
@@ -35,18 +34,20 @@ Token semantik bawaan shadcn/ReUI di `src/styles/index.css`: mode terang (`:root
 
 ## Typography
 
-Sans sistem untuk teks (tanpa unduhan font); monospace untuk kode komoditas, nomor halaman, dan input cari. Huruf kode kelompok di daftar jelajah besar dan ringan. Font tambahan hanya bila ikut di-precache service worker. Ukuran mengikuti `.rules/ui.md`.
+- **Heading (`--font-heading`):** **Montserrat** (weight `600`–`700`, **lokal/ter-bundel agar ikut ter-precache Service Worker**, tanpa request CDN eksternal) khusus judul aplikasi, `SheetTitle`/`DialogTitle`, dan heading bagian (`D-074`).
+- **Body (`--font-sans`):** sans sistem (`system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`) agar tetap ringan dan tidak melebar di layar 390 px.
+- **Kode & angka (`--font-mono`):** monospace dengan `tabular-nums` untuk kode komoditas, nomor halaman, dan input cari. Huruf kode kelompok di daftar jelajah besar dan ringan. Ukuran mengikuti `.rules/ui.md`.
 
 **The Code-First Rule.** Kode komoditas selalu lebih menonjol daripada namanya dan berwarna `primary`.
 
 ## Layout
 
-Satu kolom, mobile-first. Target sentuh >= 44 px.
+Satu kolom, mobile-first. Target sentuh `>= 44 px` (diubah sekali di file komponen `src/components/ui/`) dengan jarak antar-kontrol sentuh minimal `8 px` (`gap-2`).
 
 ### Header dan navigasi (D-043, D-047, D-048, D-050)
 
-- Header: tombol menu di kiri, judul "SPKRT Toolkit", badge Offline saat offline, tombol bulat cek database (`update-button`), dan pengalih mode.
-- Navigasi: panel samping kiri (shadcn/ReUI `Sheet`). Atas: blok merek (ikon 32 px + nama) dengan pemisah. Menu tanpa padding dan tanpa radius: "Pencarian Kode" (bawaan, ikon lup), lalu kelompok collapse bawaan terbuka "Lembar Bantu" berisi "Dokumen LK" dan "Dokumen S" (menjorok, tanpa ikon). Membuka collapse tidak menutup panel samping. Teks item rata tengah vertikal. Panel isi disembunyikan tanpa dibongkar sehingga kueri bertahan.
+- Header: tombol menu di kiri, judul "SPKRT Toolkit", badge Offline (`role="status" aria-atomic="true"`, `whitespace-nowrap`) saat offline, tombol bulat cek database (`update-button`), dan pengalih mode (`gap-2` antar-tombol).
+- Navigasi: panel samping kiri (`shadcn/ui` `Sheet`). Atas: blok merek (ikon 32 px + nama) dengan pemisah. Menu tanpa padding dan tanpa radius: "Pencarian Kode" (bawaan, ikon lup), lalu kelompok collapse bawaan terbuka "Lembar Bantu" berisi "Dokumen LK" dan "Dokumen S" (menjorok, tanpa ikon). Membuka collapse tidak menutup panel samping. Teks item rata tengah vertikal. Panel isi disembunyikan tanpa dibongkar sehingga kueri bertahan.
 - Kaki navigasi, rata tengah, berurutan: label "Versi {latest} tersedia", tombol "Update aplikasi" (`app-update-button`, lebar penuh, ikon unduh), kutipan "خَيْرُ النَّاسِ أَنْفَعُهُمْ لِلنَّاسِ" (`lang="ar"`, `dir="rtl"`), dan "SPKRT Toolkit {versi}" (tanpa nomor bila belum diketahui).
 - Label dan tombol update tersembunyi bila tidak ada versi baru. Versi dicek paling sering sekali per jam saat online; gagal atau tanpa rilis berarti diam. Nomor versi hanya label rilis (D-045).
 - Hasil cek database: toast `sonner` atas-tengah, satu per satu, hilang dalam 2000 ms, varian success/warning/error.

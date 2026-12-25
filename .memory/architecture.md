@@ -16,7 +16,7 @@ Susunan setelah migrasi (D-059).
 | Cari Kode | `src/features/search/` | Kata kunci dan suara, drill-down hierarki, ranking hasil, variasi kualitas, salin kode, mode Pilih manual |
 | Scan Dokumen | `src/features/scan/` | Foto dan crop, baca tabel lewat Gemini, cocokkan kode, periksa hasil, draf |
 | Dokumen S (Lembar Bantu) | `src/features/lembar/` | Data RT dan ART, aturan Blok IV.1, rekap, penyimpanan bertingkat, ekspor |
-| Komponen UI | `src/components/` | `ui/` (ReUI, shadcn/ui), `common/` (buatan sendiri, mis. Cropper), `kokonutui/` (nanti) |
+| Komponen UI | `src/components/` | `ui/` (`shadcn/ui` Base UI sebagai komponen dasar; komponen registry pelengkap hanya untuk kasus tertentu atas keputusan user + review agent, `D-073`), `common/` (buatan sendiri, mis. Cropper) |
 | DB Engine | `src/services/db/` | Query builder dan Web Worker `@sqlite.org/sqlite-wasm` (`opfs-sahpool`, fallback `sqlite3_deserialize`) |
 | Sync Manager | `src/services/sync/` | Unduh `hierarchy.json` dan DB master, cek `excel_sha256`, fallback offline lewat Cache API |
 | Klien Gemini | `src/services/gemini/` | Permintaan baca tabel dari gambar, dipakai scan dan lembar |
@@ -58,9 +58,8 @@ spkrt-toolkit/
       scan/    domain/  data/  ui/  index.ts
       lembar/  domain/  data/  ui/  index.ts
     components/
-      ui/                    # ReUI dan shadcn/ui
+      ui/                    # shadcn/ui (komponen dasar, Base UI, D-073)
       common/                # buatan sendiri, dipakai lintas fitur
-      kokonutui/             # nanti, saat dashboard
     services/  db/  sync/  gemini/  app-update/
     lib/                     # fungsi murni lintas fitur: kode, format, badge, tema
   tests/                     # node --test (.ts), Python, tests/browser/*.mjs
@@ -184,8 +183,7 @@ Susunan setelah migrasi (D-059). Versi paket npm dipin exact di `package.json`.
 | Vite, TypeScript | npm (dev) | Build ke `dist/`; `tsc --noEmit` untuk cek tipe |
 | React | npm | Lapisan UI |
 | Tailwind CSS 4 | npm | Styling dan token tema |
-| shadcn/ui, ReUI (Base UI) | registry, kode disalin ke `src/components/ui/` | ReUI dulu, shadcn bila tidak ada |
-| Kokonut UI | registry (nanti) | Hanya animasi dashboard |
+| `shadcn/ui` (Base UI) | registry, kode disalin ke `src/components/ui/` | Komponen dasar UI (`D-073`); registry pelengkap (ReUI, KokonutUI, Magic UI, dll.) hanya untuk kasus tertentu atas keputusan user + review agent |
 | vite-plugin-pwa | npm (dev) | Menyuntik daftar precache ke `src/pwa/sw.ts` |
 | `@sqlite.org/sqlite-wasm` | CDN ESM (`@3.46.1-build4`) | Query SQLite; `opfs-sahpool` dengan fallback `sqlite3_deserialize` |
 | Gemini API | Google | Baca tabel dari foto; hanya saat online, key disimpan di perangkat |

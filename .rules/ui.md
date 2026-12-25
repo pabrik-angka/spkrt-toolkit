@@ -1,37 +1,47 @@
 # Aturan UI/UX (semua role)
 
-Dibaca saat task menyentuh tampilan. Satu-satunya acuan UI/UX (`D-069`). Bila berbeda dengan `AGENTS.md`, skill ReUI, shadcn, atau impeccable, file ini menang.
+Dibaca saat task menyentuh tampilan, komponen UI, atau PWA. Satu-satunya acuan UI/UX (`D-069`, `D-073`; `AGENTS.md` dihapus). Bila bertentangan dengan skill pihak ketiga, file ini menang.
 
 ## Urutan acuan
 1. Aksesibilitas: target sentuh >= 44 px, kontras >= 4,5:1, status tidak hanya lewat warna.
 2. Keputusan `D-` lalu `.memory/PRODUCT.md` dan `.memory/DESIGN.md`.
-3. Aturan ReUI (bagian "Dasar").
-4. impeccable (mode Operate): tata letak, hierarki, teks, UX.
+3. Arah visual awal dari `ui-ux-pro-max` (`.agents/skills/ui-ux-pro-max/SKILL.md`), tunduk pada kendala PWA offline-first.
+4. Skill library komponen terkait (`.agents/skills/shadcn/SKILL.md`, atau skill/MCP library pelengkap yang disetujui user).
+5. `impeccable` (`.agents/skills/impeccable/SKILL.md`): rekam sistem acuan, ekstrak pola, normalisasi, dan audit konsistensi.
 
-## Komponen
-- Urutan: ReUI (`src/components/reui`), lalu shadcn (`src/components/ui`) bila ReUI tidak punya. Buatan sendiri hanya bila keduanya tidak punya, dengan alasan tertulis.
-- Primitif Base UI, tanpa Radix (`D-059`).
-- KokonutUI khusus komponen beranimasi.
+## Layer komponen & review (`D-073`)
+- **Layer dasar:** `shadcn/ui` (`style: base-nova`, primitif `@base-ui/react`, tanpa Radix, `src/components/ui/`). Komponen buatan sendiri (`src/components/common/`) hanya bila `shadcn/ui` dan registry pelengkap tidak menyediakannya, dengan alasan tertulis.
+- **Registry pelengkap:** ReUI, KokonutUI, Magic UI, dan sejenisnya berperan menggantikan komponen dasar untuk kasus tertentu. **Penentu pemakaian library di luar `shadcn/ui` adalah USER.**
+- **Wajib review agent:** sebelum mengadopsi komponen di luar `shadcn/ui` yang diusulkan USER, agent wajib me-review:
+  1. Kompatibilitas dengan `@base-ui/react` (tanpa Radix) dan React 19 / Tailwind 4.
+  2. Dependensi baru & ukuran bundle PWA offline (paket npm wajib versi exact, rilis >= 14 hari per `.rules/core.md`).
+  3. Keselarasan token semantik `:root`/`.dark` agar tetap satu kesatuan visual.
+  4. Aksesibilitas dan target sentuh >= 44 px.
+- **Cek komponen terpasang:** sebelum membuat atau menambah komponen UI, wajib periksa dulu apakah komponen sudah terpasang di `src/components/ui/` (atau direktori komponen aktif lainnya).
+- **Wajib pakai skill library:** saat membuat atau memodifikasi komponen UI, wajib membaca dan mengikuti skill dari library komponen terkait. Jika skill library pelengkap belum tersedia di `.agents/skills/`, akses dokumentasi/petunjuknya lewat MCP yang terkonfigurasi atau tunggu instalasi skill-nya sebelum implementasi.
 
-## Dasar (aturan ReUI)
-1. Pakai komponen terpasang: tabel `data-grid`, filter `filters`, papan `kanban`, modal `Dialog`/`AlertDialog`, toast `sonner`. Di tempat pemakaian jangan mengatur tinggi, radius, padding, bayangan, atau gerak; pakai `size`, `variant`, `spacing`.
-2. Warna: token semantik. Status: `Badge` dari ReUI (mis. `variant="success-light"`) ukuran bawaan, atau varian `Alert`. Palet mentah hanya untuk identitas kategori, lengkap dengan pasangan `dark:`.
-3. Jarak: `gap-*` pada induk: `gap-1`-`gap-2` sebaris, `gap-3`-`gap-4` antargrup, `gap-6`-`gap-8` antarbagian. Teks `text-sm`, meta `text-xs`, tidak lebih kecil; jangan ubah ukuran `FrameTitle`/`CardTitle`.
-4. Gerak: komponen terpasang sudah beranimasi, jangan diatur ulang. Milik sendiri: hover `transition-colors`; reveal `duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`; hanya `transform` dan `opacity`; tanpa `transition-all`, bounce, atau stagger pada baris tabel/daftar 20+; maksimal 1 animasi masuk per layar; `MotionConfig reducedMotion="user"` dan `motion-reduce:`.
-5. Tiap area data: keadaan kosong dengan aksi, `Skeleton` saat memuat, galat di tempat dengan tombol coba ulang.
-6. Sebelum menulis UI, tulis rencana dari `.agents/skills/reui/SKILL.md`; sebelum selesai, jalankan self-check-nya pada file yang diubah (maksimal 2 putaran). Bila folder itu tidak ada, panggil tool MCP ReUI `get_agent_skill`.
+## Arah visual awal (`ui-ux-pro-max`)
+- Bertugas memberi arah palet, kontras, tipografi, dan aturan gaya di awal sebelum menarik banyak komponen, sehingga komponen lintas library tetap dalam satu kesatuan yang harmonis.
+- Tetap tunduk pada kendala produk: tepat dua mode (`:root` terang, `.dark` gelap), tanpa unduhan font eksternal kecuali di-precache Service Worker, tanpa ilustrasi hero, dan kontras >= 4,5:1.
+- Komponen dan token yang sudah terpasang (seperti `src/components/ui/button.tsx` dan `src/styles/index.css`) ditinjau terhadap keputusan `ui-ux-pro-max` sebelum dipakai di `T-053` (`D-073`).
+
+## Dasar implementasi (aturan `shadcn/ui` & gaya)
+1. Pakai komponen terpasang (`Dialog`/`AlertDialog`, `Sheet`, `Alert`, `Badge`, `Skeleton`, `sonner` tanpa `next-themes`, dll.); gunakan `variant` dan `size` bawaan. Di tempat pemakaian, `className` hanya untuk tata letak (bukan menimpa warna/tipografi komponen).
+2. Warna: selalu token semantik (`bg-background`, `text-foreground`, `text-muted-foreground`, `primary`, `success`, `warning`, `destructive`). Status tidak pernah hanya warna; label teks selalu ada.
+3. Jarak & tipografi: pakai `flex`/`grid` dengan `gap-*` (tanpa `space-x-*`/`space-y-*`): `gap-1`-`gap-2` sebaris, `gap-3`-`gap-4` antargrup, `gap-6`-`gap-8` antarbagian. Teks `text-sm` body, `text-xs` meta, tidak lebih kecil.
+4. Gerak: komponen terpasang sudah beranimasi, jangan diatur ulang. Milik sendiri: hover `transition-colors`; reveal `duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`; hanya `transform` dan `opacity`; tanpa `transition-all`, bounce, atau stagger pada daftar 20+; maksimal 1 animasi masuk per layar; hormati `prefers-reduced-motion` (`motion-reduce:`).
+5. Tiap area data: keadaan kosong dengan aksi (`Empty`), `Skeleton` saat memuat, galat di tempat dengan tombol coba ulang (`Alert`).
 
 ## Target sentuh 44 px
-Ukuran bawaan (`h-8` = 32 px) terlalu kecil. Ubah ukuran **sekali di file komponen** (`src/components/ui`, `src/components/reui`), bukan di tiap layar. Ini satu-satunya pengecualian butir 1. `shadcn add --overwrite` mengembalikan nilai bawaan: periksa `git diff` sesudah menambah komponen.
+Ukuran bawaan komponen (mis. `h-8` = 32 px) terlalu kecil untuk petugas lapangan. Ubah ukuran **sekali di file komponen** (`src/components/ui/`), bukan menambal di tiap layar. `shadcn add --overwrite` mengembalikan nilai bawaan: selalu periksa `git diff` sesudah menambah atau memperbarui komponen.
 
-## Animasi (KokonutUI)
-- Untuk dashboard, atau komponen lain yang butuh animasi dengan alasan tertulis di handoff.
-- Tetap tunduk pada batas gerak butir 4. `motion` (Framer Motion) boleh hanya sebagai dependensi komponen KokonutUI yang dipilih.
-- Paket baru mengikuti aturan instal di `.rules/core.md` (versi exact, rilis >= 14 hari).
-
-## impeccable
-- Skill: `.agents/skills/impeccable/SKILL.md`. Baca `.memory/PRODUCT.md` dan `.memory/DESIGN.md` secara eksplisit (skill mencarinya di root; jangan buat salinan di root).
-- Peran: meninjau (`critique`, `audit`, `polish`). Tidak mengganti pustaka komponen, token, atau arah visual.
-- **Sesudah review, ubah HANYA butir yang menjadi temuan.** Tanpa refactor, desain ulang, atau perapian bagian lain. Temuan di luar lingkup task dilaporkan lewat `inbox send planner`.
+## Peran `impeccable` (`D-073`)
+- Skill: `.agents/skills/impeccable/SKILL.md`. Baca `.memory/PRODUCT.md` dan `.memory/DESIGN.md` secara eksplisit (jangan buat salinan di root).
+- Tugas:
+  1. Merekam sistem visual acuan dari kode nyata (`document` / `init`).
+  2. Menarik pola berulang menjadi komponen/token bersama (`extract`).
+  3. Menormalkan spasi, radius, dan hierarki yang melenceng (`layout` / `polish`).
+  4. Mengaudit dan memoles sisa inkonsistensi visual (`critique` / `audit` / `polish`).
+- **Batas revisi:** saat meninjau task, ubah HANYA butir yang menjadi temuan (tanpa refactor atau perapian bagian lain di luar lingkup; temuan di luar task dilaporkan ke `inbox send planner`).
 - Temuan yang bertentangan dengan urutan acuan di atas ditolak dengan alasan singkat.
 - `document` tidak boleh menimpa `DESIGN.md` tanpa persetujuan user; `live` tidak dijalankan tanpa persetujuan user.
