@@ -1,25 +1,34 @@
-/** Memetakan hasil `syncDatabase` menjadi teks dan kelas varian alert DaisyUI. */
-export function toastSpec(result: { state?: string; updated?: boolean; error?: unknown } | null | undefined) {
+export type ToastVariant = "success" | "warning" | "error";
+
+export interface ToastSpec {
+  text: string;
+  variant: ToastVariant;
+}
+
+/** Memetakan hasil `syncDatabase` menjadi teks dan varian toast. */
+export function toastSpec(
+  result: { state?: string; updated?: boolean; error?: unknown } | null | undefined,
+): ToastSpec {
   switch (result?.state) {
     case "ready":
       return {
         text: result.updated ? "Database diperbarui." : "Database sudah terbaru.",
-        variant: "alert-success",
+        variant: "success",
       };
     case "offline-fallback":
       return {
         text: "Offline: tidak bisa memeriksa pembaruan.",
-        variant: "alert-warning",
+        variant: "warning",
       };
     case "version-mismatch":
       return {
         text: "Versi database belum cocok; muat ulang nanti.",
-        variant: "alert-warning",
+        variant: "warning",
       };
     default:
       return {
         text: `Pembaruan gagal: ${result?.error ?? ""}`,
-        variant: "alert-error",
+        variant: "error",
       };
   }
 }

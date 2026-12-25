@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- PWA shell SPKRT Toolkit (D-059): entri Vite; UI ada di src/. -->
-<html lang="id" data-theme="corporate">
+<!-- PWA shell SPKRT Toolkit (D-059, D-074): entri Vite; UI ada di src/. -->
+<html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,8 +9,26 @@
   <title>SPKRT Toolkit</title>
   <link rel="icon" href="./assets/icons/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
+  <script>
+    (function () {
+      var stored = null;
+      try {
+        stored = localStorage.getItem("spkrt-theme");
+      } catch (e) {}
+      var dark = stored === "dark" || stored === "sunset"
+        ? true
+        : stored === "light" || stored === "corporate"
+          ? false
+          : !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.classList.toggle("dark", dark);
+      var cs = document.querySelector('meta[name="color-scheme"]');
+      if (cs) cs.setAttribute("content", dark ? "dark" : "light");
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute("content", dark ? "#070a0e" : "#ffffff");
+    })();
+  </script>
 </head>
-<body>
+<body class="min-h-screen bg-background text-foreground antialiased">
   <div id="root"></div>
   <script type="module" src="./src/main.tsx"></script>
 </body>

@@ -80,22 +80,22 @@ function makeFakeDoc() {
   return { doc, body, findByRole };
 }
 
-test("toastSpec memetakan hasil cek database ke teks dan varian alert DaisyUI", () => {
+test("toastSpec memetakan hasil cek database ke teks dan varian toast", () => {
   assert.deepEqual(toastSpec({ state: "ready", updated: false }), {
     text: "Database sudah terbaru.",
-    variant: "alert-success",
+    variant: "success",
   });
   assert.deepEqual(toastSpec({ state: "ready", updated: true }), {
     text: "Database diperbarui.",
-    variant: "alert-success",
+    variant: "success",
   });
-  assert.equal(toastSpec({ state: "offline-fallback" }).variant, "alert-warning");
+  assert.equal(toastSpec({ state: "offline-fallback" }).variant, "warning");
   assert.equal(toastSpec({ state: "offline-fallback" }).text, "Offline: tidak bisa memeriksa pembaruan.");
-  assert.equal(toastSpec({ state: "version-mismatch" }).variant, "alert-warning");
+  assert.equal(toastSpec({ state: "version-mismatch" }).variant, "warning");
   assert.equal(toastSpec({ state: "version-mismatch" }).text, "Versi database belum cocok; muat ulang nanti.");
   assert.deepEqual(toastSpec({ state: "error", error: "x" }), {
     text: "Pembaruan gagal: x",
-    variant: "alert-error",
+    variant: "error",
   });
 });
 

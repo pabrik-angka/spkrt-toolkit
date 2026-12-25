@@ -116,7 +116,8 @@ async function withCleanup({ needServer }, fn) {
   const artifactDir = path.join(ROOT, ARTIFACT_REL);
   fs.rmSync(artifactDir, { recursive: true, force: true });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "webcheck-profile-"));
-  const server = needServer ? await startStaticServer(ROOT) : null;
+  const serverRoot = path.resolve(ROOT, process.env.WEBCHECK_ROOT ?? ".");
+  const server = needServer ? await startStaticServer(serverRoot) : null;
   try {
     return await fn({ artifactDir, profile, server });
   } finally {

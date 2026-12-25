@@ -41,13 +41,7 @@ test("search.js loads in Node without a DOM and re-exports the controller", asyn
 });
 
 // 3
-test("search.js builds no markup from data and css/app.css is light-only with the corporate theme", () => {
+test("search.js builds no markup from data", () => {
   const src = fs.readFileSync(path.join(ROOT, "pages/search/search.js"), "utf8");
   assert.doesNotMatch(src, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write/);
-  const css = fs.readFileSync(path.join(ROOT, "css/app.css"), "utf8");
-  assert.match(css, /color-scheme\s*:\s*light/);
-  assert.match(css, /\[data-theme=["']?corporate["']?\]/);
-  assert.doesNotMatch(css, /prefers-color-scheme\s*:\s*dark/);
-  assert.doesNotMatch(css, /\[data-theme=["']?(?!corporate)\w+/);
-  assert.doesNotMatch(css, /theme-controller|@font-face/);
 });
