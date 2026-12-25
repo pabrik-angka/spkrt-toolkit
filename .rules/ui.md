@@ -1,6 +1,6 @@
 # Aturan UI/UX (semua role)
 
-Dibaca saat task menyentuh tampilan, komponen UI, atau PWA. Satu-satunya acuan UI/UX (`D-069`, `D-073`; `AGENTS.md` dihapus). Bila bertentangan dengan skill pihak ketiga, file ini menang.
+Dibaca saat task menyentuh tampilan, komponen UI. Satu-satunya acuan UI/UX (`D-069`, `D-073`; `AGENTS.md` dihapus). Bila bertentangan dengan skill pihak ketiga, file ini menang.
 
 ## Urutan acuan
 1. Aksesibilitas: target sentuh >= 44 px, kontras >= 4,5:1, status tidak hanya lewat warna.
