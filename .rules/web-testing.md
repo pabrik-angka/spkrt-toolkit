@@ -7,7 +7,7 @@ Pada setup **VS Code + LocalBridge**, tool `browser_*` dari MCP `playwright` (`.
 ## Branch `migrasi-vite` (`D-059`)
 
 - Uji hasil build, bukan sumber: `npm run build`, lalu jalankan runner dengan variabel lingkungan `WEBCHECK_ROOT` bernilai `dist`. Dukungan `WEBCHECK_ROOT` ditambahkan di T-053.
-- Target lama `js/db*.js` menjadi `src/services/db/`; `pages/...` menjadi `src/features/*/ui/`. Task menyentuh UI bila mengubah `index.html`, `src/**/*.tsx`, `src/**/*.css`, `src/services/db/`, atau `src/pwa/`.
+- Target lama `js/db*.js` menjadi `src/services/db/`; `pages/...` menjadi `src/features/*/ui/`.
 
 ## Jalur utama: tiga mode `node tools/webcheck.mjs`
 
