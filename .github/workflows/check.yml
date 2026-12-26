@@ -26,3 +26,21 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install -r requirements.txt
       - run: python -B -m unittest discover -s tests -p "test_*.py"
+      - run: npm run build
+      - name: Pasang Playwright di luar repo
+        run: |
+          mkdir -p "$RUNNER_TEMP/spike-runner"
+          cd "$RUNNER_TEMP/spike-runner"
+          npm install playwright@1.52.0
+          npx playwright install --with-deps chromium
+      - name: Uji web terhadap dist/
+        env:
+          WEBCHECK_PW_DIR: ${{ runner.temp }}/spike-runner
+          WEBCHECK_ROOT: dist
+        run: |
+          node tools/webcheck.mjs run tests/browser/shell_scenario.mjs
+          node tools/webcheck.mjs run tests/browser/search_scenario.mjs
+          node tools/webcheck.mjs run tests/browser/scan_scenario.mjs
+          node tools/webcheck.mjs run tests/browser/lembar_scenario.mjs
+          node tools/webcheck.mjs run tests/browser/pwa_scenario.mjs
+          node tools/webcheck.mjs check index.html
