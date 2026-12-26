@@ -328,10 +328,9 @@ function resume(store, role) {
     console.log(`TIDAK ADA entri in-progress atau todo di inbox ${role}`);
   } else {
     print([entry]);
-    console.log(`ENTRI ${entry.id} (${entry.status}, putaran ${entry.putaran}): ${entry.tujuan || ""}`);
-    for (const step of done) console.log(`SELESAI ${step.n}: ${step.teks}`);
+    // Isi entri sudah ada di baris JSON; penanda cukup menyebut nomor step.
     const next = runningStep(entry) || stepsOf(entry).find((s) => s.status === "todo");
-    if (next) console.log(`${next.status === "sedang" ? "SEDANG" : "BERIKUTNYA"} ${next.n}: ${next.teks}`);
+    if (next) console.log(`${next.status === "sedang" ? "SEDANG" : "BERIKUTNYA"} ${next.n}`);
     else if (!stepsOf(entry).length) console.log("BERIKUTNYA: belum ada langkah (tambahkan dengan step add)");
   }
   if (entries.some(runningStep)) return;
@@ -396,7 +395,10 @@ const COMMANDS = {
     print(allRecords(store).filter((r) => strings(r).some((s) => s.toLowerCase().includes(needle))));
   },
   list(store, [kind, role]) {
-    if (kind === "task") return print(activeTasks(store));
+    // Task blocked diringkas agar hemat token; detailnya diambil dengan get.
+    if (kind === "task") {
+      return print(activeTasks(store).map((t) => (t.status === "blocked" ? { id: t.id, status: t.status } : t)));
+    }
     if (kind === "inbox") return print(activeInbox(store, role));
     if (kind === "decision") {
       // ID saja agar hemat token; isinya diambil dengan get.

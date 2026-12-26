@@ -205,7 +205,7 @@ test("entri ditutup dengan step sedang tidak memblokir step start dan tidak munc
   ok(root, "inbox", "status", "coder", "T-1", "blocked");
   ok(root, "inbox", "close", "coder", "T-1", input("diblokir"));
   work(root, "coder", "T-2");
-  assert.match(ok(root, "resume", "coder"), /ENTRI T-2 \(todo/);
+  assert.match(ok(root, "resume", "coder"), /^\{"id":"T-2",.*\nBERIKUTNYA 1\n/);
   ok(root, "step", "start", "coder", "T-2", "1");
   ok(root, "check");
 });
@@ -240,18 +240,42 @@ test("entri tanpa langkah tidak bisa ditutup atau dikirim balik", () => {
   refused(root, sendBack(), /tanpa langkah/);
 });
 
-test("resume menyebut step sedang sesudah step start", () => {
+test("resume mencetak isi entri sekali dan menandai step sedang tanpa teks", () => {
   const root = newRoot();
   work(root, "coder", "T-2");
   work(root, "coder", "T-1");
-  assert.match(ok(root, "resume", "coder"), /ENTRI T-1 \(todo/);
+  assert.match(ok(root, "resume", "coder"), /^\{"id":"T-1",.*\nBERIKUTNYA 1\n$/);
   finish(root, "coder", "T-2", 1);
   ok(root, "step", "start", "coder", "T-2", "2");
   const out = ok(root, "resume", "coder");
-  assert.match(out, /ENTRI T-2 \(in-progress/);
-  assert.match(out, /SELESAI 1: satu/);
-  assert.match(out, /SEDANG 2: dua/);
-  assert.doesNotMatch(out, /PERINGATAN/);
+  const [json, ...rest] = out.trimEnd().split("\n");
+  assert.deepEqual(rest, ["SEDANG 2"]);
+  assert.deepEqual(JSON.parse(json), records(root, inboxPath("coder")).find((e) => e.id === "T-2"));
+  for (const teks of ["satu", "dua", "tiga"]) assert.equal(out.split(`"${teks}"`).length - 1, 1, teks);
+  assert.equal(out.split("dua").length - 1, 1);
+});
+
+test("resume: entri tanpa langkah", () => {
+  const root = newRoot();
+  work(root, "coder", "T-1", []);
+  assert.match(ok(root, "resume", "coder"), /\nBERIKUTNYA: belum ada langkah \(tambahkan dengan step add\)\n$/);
+});
+
+test("list task meringkas task blocked; get dan find tetap lengkap", () => {
+  const root = newRoot();
+  for (const [id, status] of [["T-1", "blocked"], ["T-2", "todo"], ["T-3", "in-progress"], ["T-4", "done"]]) {
+    ok(root, "add", "task", input(task(id, status)));
+  }
+  const before = raw(root, TASKS);
+  assert.deepEqual(lines(ok(root, "list", "task")), [
+    { id: "T-1", status: "blocked" },
+    task("T-2", "todo"),
+    task("T-3", "in-progress"),
+  ]);
+  assert.deepEqual(lines(ok(root, "get", "T-1")), [task("T-1", "blocked")]);
+  assert.deepEqual(lines(ok(root, "find", "tugas T-1")), [task("T-1", "blocked")]);
+  ok(root, "resume", "coder");
+  assert.equal(raw(root, TASKS), before);
 });
 
 function gitRoot() {
