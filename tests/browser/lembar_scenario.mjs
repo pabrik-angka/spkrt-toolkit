@@ -991,16 +991,16 @@ export async function run({ page, context, baseUrl, timeout }) {
   const CONFLICT_ID = "2027-T1-03";
   const CONFLICT_KEY = `spkrt-lembar-rt:${CONFLICT_ID}`;
   // Primer: RT 03 satu baris. localStorage: RT 03 kosong, lebih baru, bertanda tanpaUtama.
-  const openConflict = async (label) => {
+  const openConflict = async (label, row = { k3: 1 }) => {
     await openApp(label, { open: false });
-    await page.evaluate(async (key) => {
+    await page.evaluate(async ([key, art]) => {
       const L = window.__lembar;
       const rt = L.createRt({ tahun: 2027, triwulan: 1, nomorRt: "03" });
-      const filled = L.normalizeRt({ ...rt, art: [{ k3: 1 }] });
+      const filled = L.normalizeRt({ ...rt, art: [art] });
       await (await L.openIdbBackend()).put(filled);
       const copy = { ...rt, diubah: new Date(Date.now() + 60000).toISOString(), tanpaUtama: true };
       localStorage.setItem(key, JSON.stringify(copy));
-    }, CONFLICT_KEY);
+    }, [CONFLICT_KEY, row]);
     await openPanelS();
     await pick(2027, 1);
     await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
@@ -1063,6 +1063,90 @@ export async function run({ page, context, baseUrl, timeout }) {
     const keys = await lsKeys();
     return [[rows === 0 && stored === 0 && boxes === 0 && keys.length === 0, `layar=${rows} idb=${stored} kotak=${boxes} kunci=${JSON.stringify(keys)}`]];
   });
+
+  // ----- Z5 (T-066, D-078): edit RT terkunci selama pilihan versi bentrok diproses -----
+  const editLocked = async () => {
+    const controls = ["s-cell-k3", "s-art-add", "s-art-remove"];
+    const states = await Promise.all(controls.map((value) => at(value).first().isDisabled()));
+    const dismiss = await at("s-finding-dismiss").all();
+    states.push(...(await Promise.all(dismiss.map((button) => button.isDisabled()))));
+    return { all: states.every(Boolean), none: !states.some(Boolean), states };
+  };
+  // Transaksi tulis yang ditahan membuat semua transaksi IndexedDB aplikasi mengantre sampai dilepas.
+  const holdIdb = () =>
+    page.evaluate(
+      () =>
+        new Promise((ready, reject) => {
+          const req = indexedDB.open("spkrt-lembar", 1);
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const db = req.result;
+            const transaction = db.transaction("rt", "readwrite");
+            const store = transaction.objectStore("rt");
+            let release = false;
+            window.__releaseIdb = () => {
+              release = true;
+            };
+            transaction.oncomplete = () => db.close();
+            const spin = () => {
+              store.get("-").onsuccess = () => {
+                ready();
+                if (!release) spin();
+              };
+            };
+            spin();
+          };
+        }),
+    );
+
+  await group(
+    "Z5",
+    [
+      "selama pilih cadangan diproses: sel, tambah dan hapus ART, dan Sudah dicek RT itu nonaktif; RT lain tetap bisa diedit",
+      "versi cadangan bertahan sesudah muat ulang",
+      "pilihan gagal disimpan: kunci dilepas",
+    ],
+    async () => {
+      await openConflict("Z5", { k3: 1, k5: 2, k7: 2 });
+      await addRt("04");
+      await openRtFromList("04");
+      await at("s-art-add").click({ timeout: ACT });
+      await until(async () => !(await beforeUnloadPrevented()));
+      await openRtFromList("03");
+      await at("s-finding-dismiss").first().waitFor({ state: "visible", timeout: ACT });
+      await holdIdb();
+      await twice("s-conflict-cadangan");
+      const locked = await editLocked();
+      // Tanpa kunci, ketukan ini membuat edit yang menimpa versi yang dipilih.
+      if (!locked.states[1]) await at("s-art-add").click({ timeout: ACT });
+      await openRtFromList("04");
+      const other = await editLocked();
+      await page.evaluate(() => window.__releaseIdb());
+      await until(async () => (await at("s-conflict").count()) === 0);
+      await until(async () => !(await beforeUnloadPrevented()));
+      await reloadApp();
+      await openRtFromList("03");
+      const rows = await at("s-art-row").count();
+      const stored = await primaryRows();
+
+      await openConflict("Z5b");
+      await openRtFromList("03");
+      await page.evaluate(() => {
+        IDBObjectStore.prototype.put = () => {
+          throw new DOMException("simulasi: tulis gagal", "UnknownError");
+        };
+      });
+      await twice("s-conflict-cadangan");
+      await at("s-conflict-error").waitFor({ state: "visible", timeout: ACT });
+      const released = await until(async () => (await editLocked()).none);
+
+      return [
+        [locked.all && other.none, `rt03=${JSON.stringify(locked.states)} rt04=${JSON.stringify(other.states)}`],
+        [rows === 0 && stored === 0, `layar=${rows} idb=${stored}`],
+        [released === true, `dilepas=${released}`],
+      ];
+    },
+  );
 
   // ---------- G1: sinyal browser ----------
   record("G1", "tidak ada sinyal browser tak terduga", unexpected.length === 0, unexpected.length ? unexpected.join(" ; ") : "bersih");

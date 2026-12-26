@@ -66,6 +66,8 @@ Satu kolom, mobile-first. Target sentuh `>= 44 px` (diubah sekali di file kompon
 
 Dimuat saat pertama dibuka: pemilih tahun/triwulan, daftar RT dengan ringkasan error/peringatan, tambah RT dengan cek duplikat numerik, tabel ART tersimpan otomatis (13 kolom angka, hapus baris dua ketukan), panel temuan (error di atas; warning dengan "Sudah dicek"), rekap RT (termasuk catatan `?`), status penyimpanan (utama/cadangan/gagal), dan pemulihan gagal simpan (unduh JSON, salin teks, simpan ulang, `beforeunload`).
 
+Kotak bentrok versi RT (`s-conflict`, D-058, D-078) tampil di atas daftar RT bila versi utama dan salinan cadangan berbeda, dengan pilihan versi dan unduh cadangan; kegagalan menyimpan pilihan tampil sebagai `Alert` (`s-conflict-error`). Selama pilihan diproses (sejak ketukan kedua sampai daftar dimuat ulang), edit rincian RT itu nonaktif (sel, tambah dan hapus ART, "Sudah dicek"); RT lain tetap bisa diedit, dan kunci dilepas juga bila penyimpanan gagal.
+
 ### Scan Dokumen (D-032, D-033)
 
 - Dialog layar penuh dari ikon kamera. Alur: foto, crop, pratinjau, kirim, periksa.

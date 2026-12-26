@@ -323,6 +323,8 @@ export function createLocalStorageBackend(
  */
 export function createFallbackBackend(primary: Backend | null, secondary: Backend) {
   let status = primary ? "utama" : "cadangan";
+  // Isi salinan bertanda yang terakhir ditulis instance ini, per id (D-078).
+  const ownCopies = new Map<string, string>();
   const sides = () => [primary, secondary].filter((side): side is Backend => Boolean(side));
 
   async function conflicts(): Promise<Conflict[]> {
@@ -386,10 +388,12 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
       let orphan = false;
       // `keep`: salinan cadangan tidak boleh ditimpa atau dihapus (bentrok, atau tidak bisa dipastikan).
       let keep = false;
+      let unreadable = false;
       if (primary) {
         keep = !copy.ok;
         if (marked) {
           const existing = await settle(() => primary.get(obj.id));
+          unreadable = !existing.ok;
           orphan = existing.ok && !existing.value;
           keep = !existing.ok || Boolean(existing.value && !sameContent(existing.value, copy.value as StoredDoc));
         }
@@ -400,14 +404,21 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
           if (!keep) await settle(() => secondary.delete(obj.id));
           return;
         }
-        if (keep) {
+        // Salinan buatan instance ini boleh diperbarui selama primer tidak bisa dibaca (D-078).
+        const mine = unreadable && ownCopies.get(obj.id) === JSON.stringify(copy.value);
+        if (keep && !mine) {
           status = "gagal";
           throw unavailable("Data tidak bisa disimpan tanpa menimpa salinan cadangan", first.error);
         }
+        // Tulis dan baca sama-sama gagal tanpa salinan: isi primer tidak diketahui, jadi salinan ditandai.
+        if (mine) orphan = true;
+        else if (!copy.value) orphan = !(await settle(() => primary.get(obj.id))).ok;
       }
       const mark = primary ? orphan : !copy.value || marked;
-      const second = await settle(() => secondary.put(mark ? { ...obj, tanpaUtama: true } : unmark(obj)));
+      const next = mark ? { ...obj, tanpaUtama: true } : unmark(obj);
+      const second = await settle(() => secondary.put(next));
       if (second.ok) {
+        if (mark) ownCopies.set(obj.id, JSON.stringify(next));
         status = "cadangan";
         return;
       }

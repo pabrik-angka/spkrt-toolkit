@@ -84,6 +84,9 @@ export function DokumenS({
   const [retrying, setRetrying] = useState(false)
   const [conflicts, setConflicts] = useState<Conflict<RtDoc>[]>([])
   const [conflictError, setConflictError] = useState("")
+  // RT yang pilihan versinya sedang diproses (D-078): ref menolak edit, state menonaktifkan kontrol.
+  const [lockedIds, setLockedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const lockedRef = useRef(new Set<string>())
   const conflictsRef = useRef<Conflict<RtDoc>[]>([])
   const conflictTokenRef = useRef(0)
 
@@ -393,7 +396,7 @@ export function DokumenS({
   const mutateCurrent = useCallback(
     (fn: (rt: RtDoc) => RtDoc) => {
       const id = currentIdRef.current
-      if (!id) return
+      if (!id || lockedRef.current.has(id)) return
       const rt = rtMapRef.current.get(id)
       if (!rt) return
       const next = fn(rt)
@@ -423,20 +426,36 @@ export function DokumenS({
   }
 
   function handleResolve(id: string, pilihan: ConflictChoice) {
+    const unlock = () => {
+      lockedRef.current.delete(id)
+      setLockedIds(new Set(lockedRef.current))
+    }
+    lockedRef.current.add(id)
+    setLockedIds(new Set(lockedRef.current))
     void enqueue(async () => {
-      const store = storeRef.current
-      if (!store || destroyedRef.current || unsavedRef.current.has(id)) return
-      let error = ""
       try {
-        await store.resolve(id, pilihan)
-      } catch (caught) {
-        error = `Pilihan versi gagal disimpan: ${(caught as Error | undefined)?.message ?? caught}`
+        const store = storeRef.current
+        if (!store || destroyedRef.current || unsavedRef.current.has(id)) return
+        let error = ""
+        try {
+          await store.resolve(id, pilihan)
+        } catch (caught) {
+          error = `Pilihan versi gagal disimpan: ${(caught as Error | undefined)?.message ?? caught}`
+        }
+        if (destroyedRef.current) return
+        setConflictError(error)
+        const period = periodRef.current
+        void refreshList(period.tahun, period.triwulan, period.periodOk)
+        // Ganti periode di tengah jalan membuat muat ulang baru: tunggu yang terakhir.
+        let pending: Promise<void>
+        do {
+          pending = refreshPromiseRef.current
+          await pending
+        } while (pending !== refreshPromiseRef.current)
+        refreshStatus()
+      } finally {
+        unlock()
       }
-      if (destroyedRef.current) return
-      setConflictError(error)
-      const period = periodRef.current
-      await refreshList(period.tahun, period.triwulan, period.periodOk)
-      refreshStatus()
     })
   }
 
@@ -560,7 +579,7 @@ export function DokumenS({
         <RtConflict
           key={conflict.id}
           conflict={conflict}
-          disabled={unsavedRef.current.has(conflict.id)}
+          disabled={unsavedRef.current.has(conflict.id) || lockedIds.has(conflict.id)}
           onDownload={handleDownloadConflict}
           onResolve={handleResolve}
         />
@@ -631,21 +650,23 @@ export function DokumenS({
               </AlertDescription>
             </Alert>
 
-            <ArtTable
-              rtId={currentRt.id}
-              rows={currentRt.art}
-              onCellChange={handleCellChange}
-              onRemoveRow={handleRemoveRow}
-            />
+            <fieldset disabled={lockedIds.has(currentRt.id)} className="flex min-w-0 flex-col gap-3">
+              <ArtTable
+                rtId={currentRt.id}
+                rows={currentRt.art}
+                onCellChange={handleCellChange}
+                onRemoveRow={handleRemoveRow}
+              />
 
-            <Button
-              type="button"
-              data-role="s-art-add"
-              className="min-w-11 self-start"
-              onClick={() => mutateCurrent(addArtRow)}
-            >
-              Tambah ART
-            </Button>
+              <Button
+                type="button"
+                data-role="s-art-add"
+                className="min-w-11 self-start"
+                onClick={() => mutateCurrent(addArtRow)}
+              >
+                Tambah ART
+              </Button>
+            </fieldset>
 
             {currentAnalysis ? (
               <>
@@ -696,6 +717,7 @@ export function DokumenS({
                                 type="button"
                                 variant="outline"
                                 data-role="s-finding-dismiss"
+                                disabled={lockedIds.has(currentRt.id)}
                                 className="min-w-11 self-start"
                                 onClick={() =>
                                   mutateCurrent((value) => ({

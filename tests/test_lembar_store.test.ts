@@ -1152,6 +1152,80 @@ test("createRtStore meneruskan conflicts dan resolve dengan hasil dinormalkan", 
   await assert.rejects(newStore().resolve(RT_ID, "utama"), RangeError);
 });
 
+// ---------- primer gagal ditulis dan dibaca (D-078) ----------
+
+/** Primer gagal baca dan tulis, belum ada salinan cadangan. */
+function sickPrimary() {
+  const primary = controllable();
+  const secondary = createMemoryBackend();
+  primary.breakAll();
+  return { primary, secondary, fb: createFallbackBackend(primary, secondary) };
+}
+
+test("D-078: primer gagal tulis dan baca tanpa salinan: salinan bertanda, status cadangan", async () => {
+  const { secondary, fb } = sickPrimary();
+  await fb.put(emptyMarked());
+  assert.equal(await markedOf(secondary, RT_ID), true);
+  assert.equal(fb.status(), "cadangan");
+});
+
+test("D-078: salinan bertanda buatan instance ini bisa diperbarui selama primer gagal", async () => {
+  const { secondary, fb } = sickPrimary();
+  await fb.put(makeRt());
+  await fb.put(filled());
+  assert.equal(fb.status(), "cadangan");
+  assert.equal(await markedOf(secondary, RT_ID), true);
+  assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 1);
+});
+
+test("D-078: salinan bertanda dari sesi lain tidak ditimpa, juga sesudah mengganti salinan sendiri", async () => {
+  const { primary, secondary, fb } = sickPrimary();
+  await fb.put(makeRt());
+  // Instance lain menulis ulang salinan yang sama: bukan lagi milik instance ini.
+  await secondary.put({ ...filled(), tanpaUtama: true } as StoredDoc);
+  await assert.rejects(fb.put(makeRt()), StoreUnavailableError);
+  await assert.rejects(createFallbackBackend(primary, secondary).put(makeRt()), StoreUnavailableError);
+  assert.equal(fb.status(), "gagal");
+  assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 1);
+});
+
+test("D-078: salinan sendiri tetap tidak ditimpa bila primer terbaca dan isinya berbeda", async () => {
+  const { primary, secondary, fb } = sickPrimary();
+  await fb.put(makeRt());
+  await primary.inner.put(filled());
+  primary.flags.get = false;
+  await assert.rejects(fb.put(filled()), StoreUnavailableError);
+  assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 0);
+});
+
+test("D-078: salinan lama tanpa tanda tetap tanpa tanda; tulis gagal dengan baca berhasil tanpa tanda", async () => {
+  const { secondary, fb } = sickPrimary();
+  await secondary.put(filled() as StoredDoc);
+  await fb.put(filled());
+  assert.equal(await markedOf(secondary, RT_ID), undefined);
+
+  const primary = controllable();
+  const other = createMemoryBackend();
+  primary.flags.put = true;
+  await createFallbackBackend(primary, other).put(filled());
+  assert.equal(await markedOf(other, RT_ID), undefined);
+});
+
+test("D-078: RT kosong dari sesi gagal baca dan tulis tidak menimpa RT berisi", async () => {
+  const primary = controllable();
+  const secondary = createMemoryBackend();
+  await primary.inner.put(filled());
+  primary.breakAll();
+  const sick = createRtStore(createFallbackBackend(primary, secondary), { now: fixedNow(T2) });
+  await sick.save(makeRt());
+  await sick.save(makeRt());
+  primary.repairAll();
+  const fb = createFallbackBackend(primary, secondary);
+  assert.equal(await fb.heal(), 0);
+  assert.equal(((await fb.get(RT_ID)) as Marked).art!.length, 1);
+  assert.deepEqual(ids(await fb.conflicts()), [RT_ID]);
+});
+
 test("bertingkat: dipakai lewat createRtStore, RT tersimpan di cadangan tetap terbaca dan terekspor", async () => {
   const primary = controllable();
   const secondary = createMemoryBackend();

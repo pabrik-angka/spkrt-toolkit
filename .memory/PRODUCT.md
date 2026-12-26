@@ -40,6 +40,7 @@ Dipakai di ponsel, di lapangan dengan jaringan lemah atau tanpa jaringan. Databa
 - Sudah diputuskan: hierarki berupa daftar polos tanpa kartu, mode terang/gelap dengan pengalih di header, tanpa ilustrasi hero (D-020, D-069).
 - Versi dan update aplikasi (D-045): kaki drawer menampilkan "SPKRT Toolkit {versi}"; bila rilis terbaru di GitHub berbeda dari versi terpasang, muncul label "Versi {latest} tersedia" dan tombol "Update aplikasi". Batasan yang diterima: update mengambil isi situs saat itu, jadi bisa memuat push yang belum dirilis, dan nomor versi hanyalah label rilis, bukan jaminan isi identik (butir 4); push tanpa Release tidak sampai ke HP yang sudah terpasang kecuali `SHELL_VERSION` naik (butir 5). Update yang terputus di tengah jalan harus meninggalkan shell lama utuh.
 - Lembar Bantu Dokumen S (D-054, D-055, D-057): layar `panel-s` mendukung pengelolaan RT per triwulan, tabel ART tersimpan otomatis (13 kolom angka, tanpa nama/alamat), evaluasi 15 aturan Blok IV.1 + penandaan "Sudah dicek" pada peringatan, rekap RT dengan pelaporan sel `?` belum pasti, status penyimpanan bertingkat (`utama`, `cadangan`, `gagal`), ekspor darurat (unduh/salin JSON RT), dan peringatan `beforeunload` saat ada perubahan belum tersimpan.
+- Bentrok versi RT (D-058, D-078): bila versi utama dan salinan cadangan berbeda, kotak bentrok (`s-conflict`) meminta petugas memilih versi. Edit RT itu terkunci selama pilihan diproses agar tidak menimpa versi yang dipilih.
 
 ## Brand Commitments
 
