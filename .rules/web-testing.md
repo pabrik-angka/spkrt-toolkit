@@ -4,21 +4,21 @@ Baca file ini HANYA saat task menyentuh UI, halaman web, PWA, atau URL `http`/`h
 
 Pada setup **VS Code + LocalBridge**, tool `browser_*` dari MCP `playwright` (`.vscode/mcp.json`) umumnya tidak tersedia di chat AI. Karena itu, **seluruh uji web mandiri berjalan lewat `run_command` memakai runner `node tools/webcheck.mjs`** dengan tiga mode (`spike`, `check`, `run`). Ketiadaan `browser_*` BUKAN alasan `blocked` atau meminta user membuka URL manual.
 
-## Branch `migrasi-vite` (`D-059`)
+## Build dan target (`main`, `D-059`)
 
-- Uji hasil build, bukan sumber: `npm run build`, lalu jalankan runner dengan variabel lingkungan `WEBCHECK_ROOT` bernilai `dist`. Dukungan `WEBCHECK_ROOT` ditambahkan di T-053.
-- Target lama `js/db*.js` menjadi `src/services/db/`; `pages/...` menjadi `src/features/*/ui/`.
+- Uji hasil build, bukan sumber: `npm run build`, lalu jalankan runner dengan variabel lingkungan `WEBCHECK_ROOT` bernilai `dist`.
+- Kode database browser ada di `src/services/db/`; sumber halaman di `src/features/*/ui/`.
 
 ## Jalur utama: tiga mode `node tools/webcheck.mjs`
 
 Runner menyalakan server statis `127.0.0.1` port acak (`0`) untuk path lokal (atau membuka URL `http://`/`https://` langsung pada mode `check`), menjalankan Chromium headless (Playwright di `WEBCHECK_PW_DIR`, default `<folder home>\spike-runner`), lalu mematikan server dan browser di akhir. Jangan memakai `start_process`/`stop_process` atau port 8765 untuk jalur runner ini.
 
 1. **Mode `spike` (harness DB/worker/OPFS):**
-   - Kapan: task menyentuh `js/db*.js`, `tests/browser/spike_db.html`, atau perilaku worker/OPFS.
+   - Kapan: task menyentuh `src/services/db/`, `tests/browser/spike_db.html`, atau perilaku worker/OPFS.
    - Perintah: `node tools/webcheck.mjs` (atau `node tools/webcheck.mjs spike`, tanpa argumen skenario untuk bukti resmi; timeout 400000 ms).
    - Menyiapkan DB spike otomatis, lalu menjalankan `opfs` → `resume` → `memory` berurutan.
 2. **Mode `check` (inspeksi cepat halaman lokal atau URL `http`/`https`):**
-   - Kapan: mengecek halaman UI (`index.html`, `pages/...`), URL `http://`/`https://`, error konsol, HTTP `>= 400`, atau diagnosis bug cepat.
+   - Kapan: mengecek halaman UI (`index.html` hasil build di `dist`), URL `http://`/`https://`, error konsol, HTTP `>= 400`, atau diagnosis bug cepat.
    - Perintah: `node tools/webcheck.mjs check <path-atau-url> [opsi]`
    - Opsi (dijalankan berurutan): `--click <selector>`, `--fill <selector>=<nilai>`, `--wait-for <selector>`, `--wait-text <teks>`, `--reload-offline` (reload dengan `setOffline(true)`; TIDAK membuktikan penyajian SW dari cache, lihat bagian "Uji offline service worker"), `--timeout <ms>`.
    - Output: status HTTP, title, jumlah `console.error`/`pageerror` dan HTTP `>= 400` (404 `/favicon.ico` diabaikan), pratinjau teks DOM, serta artefak lengkap `<slug>.log`, `<slug>.dom.txt`, dan `<slug>.png` di `tmp/webcheck/`.

@@ -6,7 +6,7 @@ Kamu mengimplementasikan task sesuai handoff, dengan perubahan sekecil mungkin. 
 
 - `src/`, `tests/`, `scripts/`
 - Di `main`: `tools/device.mjs` dan `.gitignore` (khusus T-063, `D-066`); `tools/memory.mjs` (khusus T-060 `D-061` dan T-062 `D-064`)
-- Di `migrasi-vite` (`D-059`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`, serta memindahkan atau menghapus berkas lama (`js/`, `pages/`, `css/`, `assets/`, `rules/`, `data/`, `sw.js`, `manifest.json`)
+- Di `main` (`D-059`, `D-076`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`
 - Inbox Reviewer (`inbox send reviewer`) dan inbox Planner (`inbox send planner`, bila spesifikasi ambigu atau task terblokir)
 - Inbox sendiri (status, step, kriteria, `inbox close coder`)
 - Status task miliknya: hanya `in-progress` atau `blocked`
