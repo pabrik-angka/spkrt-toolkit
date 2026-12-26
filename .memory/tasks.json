@@ -17,7 +17,7 @@
 {"id":"T-054","task":"Migrasi (D-059): Fitur Cari Kode (Task 5)","owner":"Coder","status":"done","handoff":"Prasyarat: T-053. Plan `docs/superpowers/plans/2026-12-22-migrasi-vite.md`. Handoff belum dikirim"},
 {"id":"T-057","task":"Migrasi (D-059): PWA, offline, update (Task 8)","owner":"Coder","status":"done","handoff":"Prasyarat: T-054. Plan `docs/superpowers/plans/2026-12-22-migrasi-vite.md`. Handoff belum dikirim"},
 {"id":"T-055","task":"Migrasi (D-059): Fitur Scan Dokumen (Task 6)","owner":"Coder","status":"done","handoff":"Prasyarat: T-057. Plan `docs/superpowers/plans/2026-12-22-migrasi-vite.md`. Handoff belum dikirim"},
-{"id":"T-056","task":"Migrasi (D-059): Fitur Dokumen S (Task 7)","owner":"Coder","status":"todo","handoff":"Prasyarat: T-055. Plan `docs/superpowers/plans/2026-12-22-migrasi-vite.md`. Handoff belum dikirim"},
+{"id":"T-056","task":"Migrasi (D-059): Fitur Dokumen S (Task 7)","owner":"Coder","status":"done","handoff":"Prasyarat: T-055. Plan `docs/superpowers/plans/2026-12-22-migrasi-vite.md`. Handoff belum dikirim"},
 {"id":"T-058","task":"Migrasi (D-059): Deploy dan pindah ke main (Task 9)","owner":"Coder","status":"todo","handoff":"Prasyarat: T-056. Plan `docs/superpowers/plans/2026-12-22-migrasi-vite.md`. Handoff belum dikirim"},
 {"id":"T-061","task":"Memory JSON: pindah data dan aturan (D-061, D-062; Task 4 plan memory JSON)","owner":"Planner","status":"done","handoff":"Plan `docs/superpowers/plans/2026-12-22-memory-json.md`. Commit titik rollback dikirim ke Reviewer"},
 {"id":"T-062","task":"Memory JSON satu berkas per data (D-064): tools/memory.mjs, tests/test_memory.test.js, gabungkan arsip","owner":"Coder","status":"done","handoff":"Handoff di inbox Coder. Sebelum sisa T-061 dan T-050"},

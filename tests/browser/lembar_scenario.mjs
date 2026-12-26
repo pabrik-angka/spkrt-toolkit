@@ -1,13 +1,12 @@
-// Skenario browser T-036 (mode `webcheck run`): bukti nyata penyimpanan bertingkat RT Lembar Bantu
-// (pages/lembar/rt-store.js) pada IndexedDB dan localStorage Chromium (D-054, D-055).
-// Menjalankan: node tools/webcheck.mjs run tests/browser/lembar_scenario.mjs
-// Cek I1-I6 mengikuti Step 5 pada docs/superpowers/plans/2026-12-20-lembar-bantu-blok-iv1.md (Task 2).
-// Skenario ini diperluas oleh T-038 (U1-U10), T-039 (V1-V6), T-040 (W1-W4), T-046 (X1-X14), T-047 (Y1-Y12):
-// tambahkan grup baru sebelum G1 dengan pola `await group(id, [label...], async () => [[ok, detail], ...])`,
-// dan buka sesi dengan `openSession(label, query)`.
+// Skenario browser T-036 + T-038 + T-056 (mode `webcheck run` terhadap dist/ lewat WEBCHECK_ROOT=dist):
+// bukti penyimpanan bertingkat RT Lembar Bantu pada IndexedDB dan localStorage Chromium (D-054, D-055, D-059),
+// layar Dokumen S (U1-U10) dengan Theme Sky (.dark / light), serta baca RT format lama T-038 (U11).
+// Menjalankan: WEBCHECK_ROOT=dist node tools/webcheck.mjs run tests/browser/lembar_scenario.mjs
 export const name = "lembar_scenario";
 
-const HARNESS = "tests/browser/lembar_check.html";
+const HARNESS = "index.html";
+const GITHUB_API = "https://api.github.com/";
+const SQLITE_CDN = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
 
 // Dipasang sebelum skrip halaman mana pun pada SETIAP navigasi. Kegagalan penyimpanan disimulasikan lewat
 // parameter query: `idb=fail` membuat indexedDB.open melempar, `ls=fail` membuat localStorage.setItem melempar.
@@ -63,7 +62,7 @@ async function resetLembarStorage() {
 
 // Menanam satu RT lewat penyimpanan bertingkat yang sama dengan layar (untuk U7/U9/U10 yang butuh data banyak).
 async function seedRt({ tahun, triwulan, nomorRt, art }) {
-  const L = await import("/src/features/lembar/data/rt-store.js");
+  const L = window.__lembar;
   const primary = await L.openIdbBackend();
   const store = L.createRtStore(L.createFallbackBackend(primary, L.createLocalStorageBackend(localStorage)));
   const rt = L.createRt({ tahun, triwulan, nomorRt });
@@ -127,7 +126,7 @@ function installHelpers() {
   window.__t = t;
 }
 
-export async function run({ page, baseUrl, timeout }) {
+export async function run({ page, context, baseUrl, timeout }) {
   const log = [];
   let pass = 0;
   let fail = 0;
@@ -158,13 +157,24 @@ export async function run({ page, baseUrl, timeout }) {
   // disimulasikan harus ditangani kode (StoreUnavailableError), bukan bocor sebagai galat konsol atau halaman.
   const unexpected = [];
   const requests = [];
-  // Fase aplikasi (U1-U10) memuat index.html utuh: CDN, SQLite, dan cek versi GitHub ikut berjalan. Di fase itu
-  // hanya pageerror dan console.error yang dihitung; requestfailed dan HTTP >= 400 pihak lain tidak (dicatat di Bukti).
+  const dbUrl = `${baseUrl}/data/master-komoditas.sqlite`;
   let appPhase = false;
-  page.on("request", (r) => requests.push({ url: r.url(), type: r.resourceType() }));
+
+  await context.route(`${GITHUB_API}**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ tag_name: "v1" }),
+    }),
+  );
+
+  page.on("request", (r) => requests.push({ url: r.url(), type: r.resourceType(), appPhase }));
   page.on("requestfailed", (r) => {
-    if (appPhase) return;
-    unexpected.push(`requestfailed: ${r.url()} ${r.failure()?.errorText ?? ""}`.trim());
+    const err = r.failure()?.errorText ?? "";
+    // Unduhan latar belakang shell (DB dan hierarchy.json) wajar dibatalkan oleh goto/reload skenario.
+    if (err === "net::ERR_ABORTED" && (r.url() === dbUrl || r.url() === `${baseUrl}/data/hierarchy.json`)) return;
+    unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
@@ -173,7 +183,6 @@ export async function run({ page, baseUrl, timeout }) {
   });
   page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
   page.on("response", (res) => {
-    if (appPhase) return;
     if (res.status() < 400) return;
     if (new URL(res.url()).pathname === "/favicon.ico") return;
     unexpected.push(`http: ${res.status()} ${res.url()}`);
@@ -182,7 +191,7 @@ export async function run({ page, baseUrl, timeout }) {
   await page.addInitScript(failureSwitches);
 
   async function readyPage() {
-    await page.waitForFunction(() => window.__ready === true, null, { timeout });
+    await page.waitForFunction(() => window.__ready === true && Boolean(window.__lembar), null, { timeout });
     await page.evaluate(installHelpers);
   }
   async function openSession(label, query = "") {
@@ -403,22 +412,23 @@ export async function run({ page, baseUrl, timeout }) {
     },
   );
 
-  // ---------- I4: tanpa permintaan jaringan selain berkas halaman ----------
+  // ---------- I4: tanpa permintaan jaringan dari penyimpanan RT ----------
   await group(
     "I4",
-    ["selama seluruh skenario hanya ada permintaan same-origin untuk harness dan dua modul (tanpa fetch, XHR, atau pihak ketiga)"],
+    ["selama I1-I6 hanya ada permintaan same-origin/SQLite CDN/GitHub API shell (tanpa fetch rules atau pihak ketiga dari penyimpanan RT)"],
     async () => {
       const origin = new URL(baseUrl).origin;
-      const allowedPaths = new Set(["/tests/browser/lembar_check.html", "/src/features/lembar/data/rt-store.js", "/src/features/lembar/domain/art-model.js"]);
-      const relevant = requests.filter((r) => new URL(r.url).pathname !== "/favicon.ico");
+      const relevant = requests.filter((r) => !r.appPhase && new URL(r.url).pathname !== "/favicon.ico");
       const violations = relevant.filter((r) => {
+        if (r.url.startsWith(SQLITE_CDN) || r.url.startsWith(GITHUB_API)) return false;
         const url = new URL(r.url);
-        return url.origin !== origin || !allowedPaths.has(url.pathname) || !["document", "script"].includes(r.type);
+        if (url.origin !== origin) return true;
+        return url.pathname.includes("/rules/");
       });
-      const uniquePaths = [...new Set(relevant.map((r) => new URL(r.url).pathname))].sort();
+      const uniquePaths = [...new Set(relevant.filter((r) => new URL(r.url).origin === origin).map((r) => new URL(r.url).pathname))].sort();
       return [
         [
-          violations.length === 0 && uniquePaths.length === allowedPaths.size,
+          violations.length === 0 && uniquePaths.includes("/index.html"),
           violations.length ? `pelanggaran=${violations.map((r) => `${r.type} ${r.url}`).join(" ; ")}` : `jalur=${uniquePaths.join(",")} total=${relevant.length}`,
         ],
       ];
@@ -450,11 +460,16 @@ export async function run({ page, baseUrl, timeout }) {
       return /^\d+ error, \d+ peringatan$/.test(text) ? text : "";
     });
   const openPanelS = async () => {
-    await at("nav-s").evaluate((node) => node.click());
+    if (!(await at("nav-s").isVisible().catch(() => false))) {
+      await at("menu-button").click({ timeout: ACT });
+      await at("nav-s").waitFor({ state: "visible", timeout: ACT });
+    }
+    await at("nav-s").click({ timeout: ACT });
     await at("s-triwulan").waitFor({ state: "visible", timeout: ACT });
   };
   const openApp = async (label, { query = "", open = true } = {}) => {
-    await page.goto(`${baseUrl}/index.html?s=${label}${query}`, { waitUntil: "load", timeout });
+    await page.goto(`${baseUrl}/${HARNESS}?s=${label}${query}`, { waitUntil: "load", timeout });
+    await page.waitForFunction(() => window.__ready === true && Boolean(window.__lembar), null, { timeout });
     await page.evaluate(resetLembarStorage);
     if (open) await openPanelS();
   };
@@ -485,9 +500,24 @@ export async function run({ page, baseUrl, timeout }) {
       return event.defaultPrevented;
     });
   const lsKeys = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("spkrt-lembar-rt:")));
-  // Kontras WCAG: kanvas menerjemahkan oklab/oklch ke sRGB (pola scan_scenario).
-  const ratioOf = (locator) =>
-    locator.evaluate((node) => {
+  const drainAnimations = async (locator) => {
+    await locator.evaluate(async (node) => {
+      const waitFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      await waitFrame();
+      await waitFrame();
+      for (let round = 0; round < 30; round += 1) {
+        const active = node
+          .getAnimations({ subtree: true })
+          .filter((a) => a.playState !== "finished" && a.playState !== "idle");
+        if (active.length === 0) break;
+        await Promise.allSettled(active.map((a) => a.finished));
+        await waitFrame();
+      }
+    });
+  };
+  const ratioOf = async (locator) => {
+    await drainAnimations(locator);
+    return locator.evaluate((node) => {
       const style = getComputedStyle(node);
       const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
       const [a, b] = [style.color, style.backgroundColor].map((value) => {
@@ -501,9 +531,20 @@ export async function run({ page, baseUrl, timeout }) {
       });
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     });
-  const box = async (locator) => {
-    const b = await locator.boundingBox();
-    return b ? { w: Math.round(b.width), h: Math.round(b.height) } : null;
+  };
+  // Semua kontrol Dokumen S yang dirender harus >= 44 x 44 px; `required` menjaga cek tidak lulus hampa.
+  const touchCheck = async (required) => {
+    const all = await page.evaluate(() =>
+      [...document.querySelectorAll("#app-dokumen-s :is(button, input, select)")]
+        .map((n) => {
+          const r = n.getBoundingClientRect();
+          return { name: n.getAttribute("data-role") ?? n.tagName, w: Math.round(r.width), h: Math.round(r.height) };
+        })
+        .filter((c) => c.w > 0 || c.h > 0),
+    );
+    const small = all.filter((c) => c.w < 44 || c.h < 44);
+    const missing = required.filter((name) => !all.some((c) => c.name === name));
+    return [small.length === 0 && missing.length === 0, `kontrol=${all.length} kecil=${JSON.stringify(small)} hilang=${JSON.stringify(missing)}`];
   };
 
   // ----- U1: panel terpasang saat dibuka, status penyimpanan tampil, bawaan tahun dan triwulan -----
@@ -685,6 +726,7 @@ export async function run({ page, baseUrl, timeout }) {
       "s-fail-download menghasilkan berkas JSON berisi RT yang ada di layar",
       "s-fail-copy menyalin RT yang sama",
       "peringatan beforeunload hanya selama belum tersimpan; s-fail-retry setelah kegagalan dicabut menyimpan (status 'cadangan') dan melepas peringatan",
+      "saat status gagal semua kontrol, termasuk s-fail-download, s-fail-copy, dan s-fail-retry, >= 44 px",
     ],
     async () => {
       await openApp("U8b", { query: "&idb=fail&ls=fail" });
@@ -699,6 +741,20 @@ export async function run({ page, baseUrl, timeout }) {
       const stillFailed = (await status.getAttribute("data-state")) === "gagal";
       const rtOnScreen = await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 06" }).count();
       const preventedDuring = await beforeUnloadPrevented();
+
+      const failTargets = await touchCheck([
+        "s-fail-download",
+        "s-fail-copy",
+        "s-fail-retry",
+        "s-tahun",
+        "s-triwulan",
+        "s-rt-nomor",
+        "s-rt-add",
+        "s-rt-open",
+        "s-art-add",
+        "s-art-remove",
+        "s-cell-k3",
+      ]);
 
       const [download] = await Promise.all([page.waitForEvent("download", { timeout: ACT }), at("s-fail-download").click({ timeout: ACT })]);
       const { readFile } = await import("node:fs/promises");
@@ -743,6 +799,7 @@ export async function run({ page, baseUrl, timeout }) {
           preventedBefore === false && preventedDuring === true && recovered === "cadangan" && preventedAfter === false && keys.includes("spkrt-lembar-rt:2027-T1-06"),
           `sebelum=${preventedBefore} saatGagal=${preventedDuring} setelahRetry=${preventedAfter} status=${recovered} kunci=${JSON.stringify(keys)}`,
         ],
+        failTargets,
       ];
     },
   );
@@ -800,48 +857,132 @@ export async function run({ page, baseUrl, timeout }) {
   );
   await group(
     "U9",
-    ["kontras teks temuan (error dan warning) >= 4,5:1 di corporate dan sunset", "target sentuh s-art-add, s-rt-add, s-finding-dismiss, dan semua s-cell-* >= 44 px", "tanpa scroll horizontal di 390 px"],
+    ["kontras teks temuan (error dan warning) >= 4,5:1 di mode light dan dark", "target sentuh semua kontrol Dokumen S (termasuk semua s-cell-*) >= 44 px", "tanpa scroll horizontal di 390 px"],
     async () => {
       await fillRow(0, { k5: "2", k7: "2" }); // memastikan ada error dan warning sekaligus
       await until(async () => (await findings("error").count()) > 0 && (await findings("warning").count()) > 0);
       const ratios = {};
-      const previous = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
+      const wasDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
       try {
-        for (const theme of ["corporate", "sunset"]) {
-          await page.evaluate((value) => {
-            document.documentElement.dataset.theme = value;
-          }, theme);
-          await page.waitForTimeout(400);
-          ratios[theme] = {
+        for (const modeName of ["light", "dark"]) {
+          await page.evaluate((dark) => {
+            document.documentElement.classList.toggle("dark", dark);
+          }, modeName === "dark");
+          ratios[modeName] = {
             error: await ratioOf(findings("error").first()),
             warning: await ratioOf(findings("warning").first()),
             tombol: await ratioOf(at("s-finding-dismiss").first()),
           };
         }
       } finally {
-        await page.evaluate((value) => {
-          document.documentElement.dataset.theme = value;
-        }, previous);
+        await page.evaluate((dark) => {
+          document.documentElement.classList.toggle("dark", dark);
+        }, wasDark);
       }
       const contrastOk = Object.values(ratios).every((r) => Object.values(r).every((v) => v >= 4.5));
-      const targets = {
-        artAdd: await box(at("s-art-add")),
-        rtAdd: await box(at("s-rt-add")),
-        dismiss: await box(at("s-finding-dismiss").first()),
-      };
+      const [controlsOk, controlsDetail] = await touchCheck([
+        "s-tahun",
+        "s-triwulan",
+        "s-rt-nomor",
+        "s-rt-add",
+        "s-rt-open",
+        "s-art-add",
+        "s-art-remove",
+        "s-finding-dismiss",
+      ]);
       const cellSizes = await page.evaluate(() =>
         [...document.querySelectorAll('[data-role^="s-cell-"]')].map((n) => {
           const r = n.getBoundingClientRect();
           return [Math.round(r.width), Math.round(r.height)];
         }),
       );
-      const targetsOk =
-        Object.values(targets).every((b) => b && b.w >= 44 && b.h >= 44) && cellSizes.length === 13 * SAMPLE_ART.length && cellSizes.every(([w, h]) => w >= 44 && h >= 44);
+      const targetsOk = controlsOk && cellSizes.length === 13 * SAMPLE_ART.length && cellSizes.every(([w, h]) => w >= 44 && h >= 44);
       const noScroll = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
       return [
         [contrastOk, JSON.stringify(ratios)],
-        [targetsOk, `${JSON.stringify(targets)} sel=${cellSizes.length} terkecil=${JSON.stringify(cellSizes.reduce((m, s) => (s[0] * s[1] < m[0] * m[1] ? s : m), [1e9, 1e9]))}`],
+        [targetsOk, `${controlsDetail} sel=${cellSizes.length} terkecil=${JSON.stringify(cellSizes.reduce((m, s) => (s[0] * s[1] < m[0] * m[1] ? s : m), [1e9, 1e9]))}`],
         [noScroll.scroll <= noScroll.inner, `scrollWidth=${noScroll.scroll} innerWidth=${noScroll.inner}`],
+      ];
+    },
+  );
+
+  // ----- U11 (T-056): baca RT format lama T-038 di IndexedDB spkrt-lembar & cadangan localStorage -----
+  await group(
+    "U11",
+    [
+      "RT format lama T-038 yang ditulis langsung ke IndexedDB spkrt-lembar tampil utuh beserta tanda dicek",
+      "RT format lama di localStorage dipulihkan (heal) ke IndexedDB spkrt-lembar dan terbuka utuh",
+    ],
+    async () => {
+      await openApp("U11", { open: false });
+      await page.evaluate(async () => {
+        const legacyIdbRt = {
+          id: "2027-T2-09",
+          tahun: 2027,
+          triwulan: 2,
+          nomorRt: "09",
+          art: [
+            { k3: 1, k4: 1, k5: 30, k6: 2, k7: 1, k8: null, k9: null, k10: null, k11: null, k12: 2, k13: null, k14: null, k15: null },
+            { k3: 2, k4: 2, k5: 10, k6: 1, k7: 2, k8: 4, k9: 3, k10: 1, k11: 1, k12: 2, k13: null, k14: null, k15: null },
+          ],
+          dicek: ["S4-JENJANG-UMUR#1"],
+          dibuat: "2026-12-18T10:00:00.000Z",
+          diubah: "2026-12-18T10:05:00.000Z",
+        };
+        await new Promise((resolve, reject) => {
+          const req = indexedDB.open("spkrt-lembar", 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains("rt")) req.result.createObjectStore("rt", { keyPath: "id" });
+          };
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction("rt", "readwrite");
+            tx.objectStore("rt").put(legacyIdbRt);
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+          req.onerror = () => reject(req.error);
+        });
+        localStorage.setItem(
+          "spkrt-lembar-rt:2027-T2-10",
+          JSON.stringify({
+            id: "2027-T2-10",
+            tahun: 2027,
+            triwulan: 2,
+            nomorRt: "10",
+            art: [{ k3: 1, k4: 1, k5: 25, k6: 2, k7: 1, k12: 2 }],
+            dicek: [],
+            dibuat: "2026-12-18T10:00:00.000Z",
+            diubah: "2026-12-18T10:06:00.000Z",
+          }),
+        );
+      });
+      await openPanelS();
+      await pick(2027, 2);
+      await at("s-rt-open").filter({ hasText: "RT 09" }).first().waitFor({ state: "visible", timeout: ACT });
+      await openRtFromList("09");
+      const summary09 = await summaryText();
+      const rows09 = await at("s-art-row").count();
+      const k5Row0 = await cell(0, "k5").inputValue();
+      const k8Row1 = await cell(1, "k8").inputValue();
+      const findings09 = await at("s-finding").count();
+
+      await openRtFromList("10");
+      const summary10 = await summaryText();
+      const k5Rt10 = await cell(0, "k5").inputValue();
+      const keysAfterHeal = await lsKeys();
+      return [
+        [
+          rows09 === 2 && k5Row0 === "30" && k8Row1 === "4" && summary09 === "0 error, 0 peringatan" && findings09 === 0,
+          `rows=${rows09} k5=${k5Row0} k8=${k8Row1} summary="${summary09}" findings=${findings09}`,
+        ],
+        [
+          k5Rt10 === "25" && summary10 === "0 error, 0 peringatan" && keysAfterHeal.length === 0,
+          `k5=${k5Rt10} summary="${summary10}" lsKeys=${JSON.stringify(keysAfterHeal)}`,
+        ],
       ];
     },
   );

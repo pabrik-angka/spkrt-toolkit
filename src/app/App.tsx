@@ -5,6 +5,15 @@ import { AppHeader } from "@/app/AppHeader"
 import { AppProviders, useServices } from "@/app/providers"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  createFallbackBackend,
+  createLocalStorageBackend,
+  createRt,
+  createRtStore,
+  DokumenS,
+  normalizeRt,
+  openIdbBackend,
+} from "@/features/lembar"
 import { ScanDialog } from "@/features/scan"
 import { SearchPage, type PickChoice } from "@/features/search"
 import { cn } from "@/lib/utils"
@@ -25,6 +34,14 @@ declare global {
       stop: () => void
       dbClient: ReturnType<typeof createDbClient> | null
     }
+    __lembar?: {
+      createRtStore: typeof createRtStore
+      openIdbBackend: typeof openIdbBackend
+      createLocalStorageBackend: typeof createLocalStorageBackend
+      createFallbackBackend: typeof createFallbackBackend
+      createRt: typeof createRt
+      normalizeRt: typeof normalizeRt
+    }
   }
 }
 
@@ -43,6 +60,7 @@ function AppShell() {
   const { dbClient, syncManager, ensureDb } = useServices()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [activePanel, setActivePanel] = useState<PanelId>("cari")
+  const [sMounted, setSMounted] = useState(false)
   const [scanOpen, setScanOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
@@ -122,10 +140,19 @@ function AppShell() {
     }
 
     window.__search = { start, stop, dbClient: activeDbRef.current }
+    window.__lembar = {
+      createRtStore,
+      openIdbBackend,
+      createLocalStorageBackend,
+      createFallbackBackend,
+      createRt,
+      normalizeRt,
+    }
     window.__ready = true
 
     return () => {
       delete window.__search
+      delete window.__lembar
       delete window.__ready
     }
   }, [])
@@ -149,6 +176,7 @@ function AppShell() {
   }, [])
 
   function handleSelectPanel(panel: PanelId) {
+    if (panel === "s") setSMounted(true)
     setActivePanel(panel)
     setDrawerOpen(false)
   }
@@ -201,8 +229,7 @@ function AppShell() {
           hidden={activePanel !== "s"}
         >
           <div id="app-dokumen-s" className="px-3 pb-3">
-            <h2 className="font-heading text-base font-semibold">Dokumen S</h2>
-            <p className="text-sm text-muted-foreground">Modul lembar bantu dimigrasi pada tahap berikutnya.</p>
+            {sMounted ? <DokumenS /> : null}
           </div>
         </section>
       </main>
