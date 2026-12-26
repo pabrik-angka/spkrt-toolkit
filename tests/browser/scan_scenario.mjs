@@ -1,4 +1,4 @@
-// T-018: layar Scan Dokumen. node tools/webcheck.mjs run tests/browser/scan_scenario.mjs
+// T-018 + T-055: layar Scan Dokumen. WEBCHECK_ROOT=dist node tools/webcheck.mjs run tests/browser/scan_scenario.mjs
 export const name = "scan_scenario";
 
 const ACT = 5000;
@@ -40,7 +40,7 @@ export async function run({ page, context, baseUrl }) {
       () => {
         const status = document.querySelector('[data-role="scan-status"]');
         const skeleton = document.querySelector('[data-role="scan-skeleton"]');
-        return status?.textContent === "" && skeleton?.hidden === true;
+        return status?.textContent === "" && (!skeleton || skeleton.hidden === true);
       },
       null,
       { timeout: ACT },
@@ -95,6 +95,7 @@ export async function run({ page, context, baseUrl }) {
     };
   });
   await page.goto(`${baseUrl}/index.html`);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
   const photo = Buffer.from(
     await page.evaluate(() => {
       const canvas = Object.assign(document.createElement("canvas"), { width: 3000, height: 4000 });
@@ -114,15 +115,15 @@ export async function run({ page, context, baseUrl }) {
 
   await check("S1", async () => {
     await tap("scan-button");
+    await see("scan-dialog");
     await pick();
     await see("crop-send");
     const privacy = at("scan-privacy");
     const note = (await privacy.count()) === 1 &&
       (await privacy.evaluate((el) => {
-        const classes = el.className.split(/\s+/);
         return el.getAttribute("role") === "alert" &&
-          classes.includes("alert") &&
-          classes.includes("alert-warning") &&
+          el.getAttribute("data-slot") === "alert" &&
+          el.getAttribute("data-variant") === "warning" &&
           Boolean(el.querySelector("svg")) &&
           el.textContent.trim() === "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." &&
           el.previousElementSibling.contains(document.querySelector('[data-role="scan-file"]'));
@@ -173,15 +174,20 @@ export async function run({ page, context, baseUrl }) {
     await page.waitForFunction(
       () => {
         const skeleton = document.querySelector('[data-role="scan-skeleton"]');
-        return Boolean(skeleton) && skeleton.hidden === false && skeleton.textContent.includes("Membaca tabel");
+        return Boolean(skeleton) &&
+          skeleton.hidden === false &&
+          Boolean(skeleton.querySelector('[data-slot="skeleton"]')) &&
+          skeleton.textContent.includes("Membaca tabel");
       },
       null,
       { timeout: ACT },
     );
     await tap("scan-close");
+    await at("scan-dialog").waitFor({ state: "detached", timeout: ACT });
     mode = "ok";
     release();
     await tap("scan-button");
+    await see("scan-dialog");
     await idle(again + 1);
     await see("scan-row");
     return [message.includes("Periksa internet"), `galat="${message}" baris=${await at("scan-row").count()}`];
@@ -211,10 +217,12 @@ export async function run({ page, context, baseUrl }) {
       null,
       { timeout: 30000 },
     );
-  const reopen = async () => {
+  const reopen = async (waitRow = true) => {
     await page.reload();
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
     await tap("scan-button");
-    await see("scan-row");
+    await see("scan-dialog");
+    if (waitRow) await see("scan-row");
   };
 
   await check("S3", async () => {
@@ -223,11 +231,26 @@ export async function run({ page, context, baseUrl }) {
     return [warn.includes("Perlu dicek"), `alpukat=${await code(1)} teh=${await code(2)}`];
   });
 
-  const classesOf = async (i) => (await at("row-kode").nth(i).getAttribute("class")).split(/\s+/);
+  const variantOf = (i) => at("row-kode").nth(i).getAttribute("data-variant");
+  const drainAnimations = async (target) => {
+    await target.evaluate(async (node) => {
+      const raf = () => new Promise((r) => requestAnimationFrame(r));
+      for (let pass = 0; pass < 4; pass++) {
+        await raf();
+        await raf();
+        const anims = node
+          .getAnimations({ subtree: true })
+          .filter((a) => a.playState !== "finished" && a.playState !== "idle");
+        if (!anims.length) break;
+        await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+      }
+    });
+  };
   // Kontras WCAG warna teks `text` terhadap latar `surface`; kanvas menerjemahkan oklab/oklch ke sRGB.
   const contrast = async (text, surface = text) => {
     await page.mouse.move(0, 0);
-    await page.waitForTimeout(400); // hover dan transisi warna tombol selesai dulu
+    await drainAnimations(surface);
+    await drainAnimations(text);
     const colors = [
       await text.evaluate((n) => getComputedStyle(n).color),
       await surface.evaluate((n) => getComputedStyle(n).backgroundColor),
@@ -248,40 +271,38 @@ export async function run({ page, context, baseUrl }) {
   };
 
   await check("warna", async () => {
-    const [hijau, biru] = [await classesOf(1), await classesOf(2)];
-    const prevTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
+    const [hijau, biru] = [await variantOf(1), await variantOf(2)];
+    const wasDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
     const hasilTema = {};
     try {
-      for (const theme of ["corporate", "sunset"]) {
-        await page.evaluate((t) => {
-          document.documentElement.dataset.theme = t;
-        }, theme);
-        const putih = [];
+      for (const modeName of ["light", "dark"]) {
+        await page.evaluate((dark) => {
+          document.documentElement.classList.toggle("dark", dark);
+        }, modeName === "dark");
+        const tombol = [];
         for (const i of [1, 2]) {
           const button = at("row-kode").nth(i);
           const color = await button.evaluate((n) => getComputedStyle(n).color);
-          putih.push({ color, rasio: await contrast(button) });
+          tombol.push({ color, rasio: await contrast(button) });
         }
-        hasilTema[theme] = putih;
+        hasilTema[modeName] = tombol;
       }
     } finally {
-      await page.evaluate((t) => {
-        document.documentElement.dataset.theme = t;
-      }, prevTheme);
+      await page.evaluate((dark) => {
+        document.documentElement.classList.toggle("dark", dark);
+      }, wasDark);
     }
     const semuaLolos = Object.values(hasilTema).every((arr) => arr.every((p) => p.rasio >= 4.5));
     return [
-      hijau.includes("btn-success") &&
-        hijau.includes("btn-scan-success") &&
-        biru.includes("btn-primary") &&
-        biru.includes("btn-scan-primary") &&
+      hijau === "success" &&
+        biru === "default" &&
         semuaLolos,
       `kode=${hijau} kosong=${biru} kontras=${JSON.stringify(hasilTema)}`,
     ];
   });
 
   await check("S10", async () => {
-    const fits = await at("scan-dialog").locator(".modal-box").evaluate((n) => n.scrollWidth <= n.clientWidth);
+    const fits = await at("scan-dialog").evaluate((n) => n.scrollWidth <= n.clientWidth);
     const heights = [];
     for (const value of ["row-toggle", "row-kode"]) heights.push(Math.round((await at(value).first().boundingBox()).height));
     const text = await at("scan-row").nth(1).innerText();
@@ -322,6 +343,50 @@ export async function run({ page, context, baseUrl }) {
     return [(await at("scan-row").count()) === 1 && (await at("row-warn").isVisible()), "draf [{}]"];
   });
 
+  await check("S12b", async () => {
+    await page.evaluate(() => localStorage.setItem("spkrt-scan-draft", "{}"));
+    await reopen(false);
+    const rowCount = await at("scan-row").count();
+    const errCount = await at("scan-error").count();
+    return [rowCount === 0 && errCount === 0, `draf {} baris=${rowCount} galat=${errCount}`];
+  });
+
+  await check("S12c", async () => {
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "spkrt-scan-draft",
+        JSON.stringify([
+          {
+            no: "1",
+            jenis: "BERAS",
+            kualitas: "LAHAP",
+            jumlah: "2 KG",
+            nilai: "25000",
+            cara: "1",
+            pasar: "1",
+            kode: "0111001236",
+            lk: { badge: "exact", label: "Hal. 1" },
+            s: { badge: "exact", label: "Hal. 2" },
+          },
+        ]),
+      );
+    });
+    await reopen();
+    const rowCount = await at("scan-row").count();
+    const kodeText = await code(0);
+    const lkText = await at("scan-row").nth(0).locator(role("row-lk")).textContent();
+    const sText = await at("scan-row").nth(0).locator(role("row-s")).textContent();
+    const jenisVal = await at("detail-jenis").nth(0).inputValue();
+    return [
+      rowCount === 1 &&
+        kodeText === "0111001236" &&
+        lkText.includes("Hal. 1") &&
+        sText.includes("Hal. 2") &&
+        jenisVal === "BERAS",
+      `baris=${rowCount} kode=${kodeText} lk=${lkText} s=${sText} jenis=${jenisVal}`,
+    ];
+  });
+
   await check("S16", async () => {
     // Kosongkan OPFS, cache, dan localStorage agar database harus diunduh ulang.
     await page.goto("about:blank");
@@ -334,17 +399,20 @@ export async function run({ page, context, baseUrl }) {
     await context.route("**/master-komoditas.sqlite", hold);
     try {
       await page.goto(`${baseUrl}/index.html`);
+      await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
       await tap("scan-button");
+      await see("scan-dialog");
       await pick();
       await tap("crop-send");
       await at("scan-key-input").fill("k-uji", { timeout: ACT });
       await tap("scan-key-save");
       await at("scan-row").nth(3).waitFor({ timeout: ACT });
       const before = await code(1);
-      const netral = (await classesOf(1)).every((c) => c !== "btn-success" && c !== "btn-primary");
+      const variantBefore = await variantOf(1);
+      const netral = variantBefore !== "success" && variantBefore !== "default";
       open();
       await matched();
-      return [before === "Mencocokkan…" && netral, `sebelum=${before} netral=${netral}`];
+      return [before === "Mencocokkan…" && netral, `sebelum=${before} variant=${variantBefore} netral=${netral}`];
     } finally {
       open();
       await context.unroute("**/master-komoditas.sqlite", hold);
@@ -372,31 +440,27 @@ export async function run({ page, context, baseUrl }) {
     const candNama = spans[1]?.trim() ?? "";
     const candNamaKual = spans[2]?.trim() ?? "";
     const kodeClass = await kode.getAttribute("class");
-    const prevTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? "corporate");
-    let kodeKontrasCorporate = 0;
-    let kodeKontrasSunset = 0;
+    const wasDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+    let kodeKontrasLight = 0;
+    let kodeKontrasDark = 0;
     try {
       await page.evaluate(() => {
-        document.documentElement.dataset.theme = "corporate";
+        document.documentElement.classList.remove("dark");
       });
-      kodeKontrasCorporate = await contrast(kode, option);
+      kodeKontrasLight = await contrast(kode, option);
       await page.evaluate(() => {
-        document.documentElement.dataset.theme = "sunset";
+        document.documentElement.classList.add("dark");
       });
-      kodeKontrasSunset = await contrast(kode, option);
+      kodeKontrasDark = await contrast(kode, option);
     } finally {
-      await page.evaluate((t) => {
-        document.documentElement.dataset.theme = t;
-      }, prevTheme);
+      await page.evaluate((dark) => {
+        document.documentElement.classList.toggle("dark", dark);
+      }, wasDark);
     }
-    const kodeTokens = kodeClass.split(/\s+/);
-    const gelap = !kodeTokens.includes("text-primary") &&
-      kodeTokens.includes("cand-kode-text") &&
-      kodeKontrasCorporate >= 4.5 &&
-      kodeKontrasSunset >= 4.5;
+    const bagus = kodeKontrasLight >= 4.5 && kodeKontrasDark >= 4.5;
     const text = await option.innerText();
-    const badges = await option.locator(".badge").count();
-    const view = /^\d{10}$/.test(candKode) && candNama.length > 0 && candNamaKual.length > 0 && /\bfont-mono\b/.test(kodeClass) && gelap &&
+    const badges = await option.locator('[data-slot="badge"]').count();
+    const view = /^\d{10}$/.test(candKode) && candNama.length > 0 && candNamaKual.length > 0 && /\bfont-mono\b/.test(kodeClass) && bagus &&
       text.includes(candNama) && text.includes(candNamaKual) && /\bLK\b/.test(text) && /\bS\b/.test(text) && badges === 2;
     await option.click({ timeout: ACT });
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
@@ -406,18 +470,28 @@ export async function run({ page, context, baseUrl }) {
     const full = ["lk", "s"].every((side, n) => row[side].badge === "none" || pages[n].includes(row[side].label));
     return [
       options > 5 && height >= 44 && view && (await code(2)) === candKode && row.kode === candKode && full,
-      `calon=${options} tinggi=${height} butir2=${view} kontrasCorporate=${kodeKontrasCorporate.toFixed(2)} kontrasSunset=${kodeKontrasSunset.toFixed(2)} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
+      `calon=${options} tinggi=${height} butir2=${view} kontrasLight=${kodeKontrasLight.toFixed(2)} kontrasDark=${kodeKontrasDark.toFixed(2)} badge=${badges} kode=${await code(2)} hal=${pages.join(" | ")}`,
     ];
   });
 
   await check("butir8", async () => {
     await openSheet(3);
-    const classes = (await at("cand-sheet").getAttribute("class")).split(/\s+/);
-    const handle = await at("cand-sheet").locator('.modal-box > [aria-hidden="true"]').count();
-    const manual = (await at("cand-manual").getAttribute("class")).split(/\s+/);
+    const meta = await at("cand-sheet").evaluate((n) => {
+      const handleEl = n.querySelector(':scope > [aria-hidden="true"]');
+      return {
+        side: n.getAttribute("data-side"),
+        slot: n.getAttribute("data-slot"),
+        handleCount: n.querySelectorAll(':scope > [aria-hidden="true"]').length,
+        handleSmHidden: Boolean(handleEl?.className.split(/\s+/).includes("sm:hidden")),
+      };
+    });
+    const manualVariant = await at("cand-manual").getAttribute("data-variant");
     await page.keyboard.press("Escape");
     await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
-    return [["modal", "modal-bottom", "sm:modal-middle"].every((c) => classes.includes(c)) && handle === 1 && manual.includes("btn-primary") && manual.includes("btn-scan-primary"), `kelas=${classes} pegangan=${handle} manual=${manual}`];
+    return [
+      meta.slot === "sheet-content" && meta.side === "bottom" && meta.handleCount === 1 && meta.handleSmHidden && manualVariant === "default",
+      `meta=${JSON.stringify(meta)} manual=${manualVariant}`,
+    ];
   });
 
   await check("S5", async () => {
@@ -436,10 +510,10 @@ export async function run({ page, context, baseUrl }) {
     const pickerInputPr = await inPicker("search-input").evaluate((n) => parseFloat(getComputedStyle(n).paddingRight) || 0);
     await inPicker("search-input").fill("kelapa muda", { timeout: ACT });
     await inPicker("komoditas-row").first().click({ timeout: 15000 });
-    const row = inPicker("kualitas-row").first();
+    const row = at("kualitas-modal").locator(role("kualitas-row")).first();
     await row.waitFor({ timeout: ACT });
-    const kom = await inPicker("kualitas-modal").locator(role("komoditas-code")).textContent();
-    const kual = await row.locator(".kode-text").textContent();
+    const kom = await at("kualitas-modal").locator(role("komoditas-code")).textContent();
+    const kual = await row.locator(role("kualitas-kode")).textContent();
     await row.locator(role("pick-kualitas")).click({ timeout: ACT });
     await gone();
     const picked = await code(3);
@@ -451,7 +525,7 @@ export async function run({ page, context, baseUrl }) {
     await page.keyboard.press("Escape");
     await gone();
     const escaped = await code(3);
-    const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
+    const scanOpen = await at("scan-dialog").evaluate((d) => d.hasAttribute("data-open"));
     return [
       pickerScanCount === 0 &&
         pickerMicCount === 1 &&
@@ -491,7 +565,7 @@ export async function run({ page, context, baseUrl }) {
     await pickBtn.click({ timeout: ACT });
     await gone();
     const picked = await code(3);
-    const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
+    const scanOpen = await at("scan-dialog").evaluate((d) => d.hasAttribute("data-open"));
     return [
       pickerScanCount === 0 &&
         pickMeta.text === "Pilih" &&
@@ -517,28 +591,27 @@ export async function run({ page, context, baseUrl }) {
     const baseIdx = await page.evaluate(() => window.__voiceMock.instances.length);
     await inPicker("mic-button").click({ timeout: ACT });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT },
     );
-    // Sheet bawah masih naik saat `open` baru true: ukur sesudah animasinya selesai.
+    // Sheet bawah masih naik saat `data-open` baru dipasang: ukur sesudah animasinya selesai.
     await page.waitForFunction(
       () => {
-        const box = document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"] .modal-box');
-        return Boolean(box) && box.getAnimations().length === 0 && box.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
+        const dlg = document.querySelector('[data-role="voice-dialog"]');
+        return Boolean(dlg) && dlg.getAnimations().length === 0 && dlg.getBoundingClientRect().bottom <= window.innerHeight + 0.5;
       },
       null,
       { timeout: ACT },
     );
     const dialogMeta = await page.evaluate(() => {
-      const dlg = document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]');
-      const box = dlg?.querySelector(".modal-box");
-      const rect = box?.getBoundingClientRect();
+      const dlg = document.querySelector('[data-role="voice-dialog"]');
+      const rect = dlg?.getBoundingClientRect();
       const midX = rect ? rect.left + rect.width / 2 : -1;
       const midY = rect ? rect.top + rect.height / 2 : -1;
       const hit = rect && rect.height > 0 ? document.elementFromPoint(midX, midY) : null;
       return {
-        open: Boolean(dlg?.open),
+        open: Boolean(dlg?.hasAttribute("data-open")),
         height: rect?.height ?? 0,
         hitInside: Boolean(dlg && hit && dlg.contains(hit)),
         auraCount: dlg?.querySelectorAll('[data-role="voice-aura"]').length ?? 0,
@@ -548,15 +621,15 @@ export async function run({ page, context, baseUrl }) {
     const qualBtn = at("picker-dialog").locator('[data-role="hasil-kualitas"][data-kode="0117171028"]');
     await qualBtn.waitFor({ state: "visible", timeout: 15000 });
     const afterFinal = await page.evaluate(() => ({
-      voiceOpen: Boolean(document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open),
-      pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.open),
+      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
+      pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.hasAttribute("data-open")),
       inputVal: document.querySelector('[data-role="picker-dialog"] [data-role="search-input"]')?.value ?? null,
     }));
     const pickBtn = qualBtn.locator("..").locator(role("pick-hasil"));
     await pickBtn.click({ timeout: ACT });
     await gone();
     const picked = await code(3);
-    const scanOpen = await at("scan-dialog").evaluate((d) => d.open);
+    const scanOpen = await at("scan-dialog").evaluate((d) => d.hasAttribute("data-open"));
     return [
       dialogMeta.open &&
         dialogMeta.height > 0 &&
@@ -584,20 +657,18 @@ export async function run({ page, context, baseUrl }) {
     const idx1 = await page.evaluate(() => window.__voiceMock.instances.length);
     await inPicker("mic-button").click({ timeout: ACT });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === true,
+      () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
       null,
       { timeout: ACT },
     );
     await page.keyboard.press("Escape");
     await page
       .waitForFunction(
-        () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === false,
+        () => !document.querySelector('[data-role="voice-dialog"]'),
         null,
         { timeout: ACT },
       )
       .catch(() => {});
-    // `dialog.open` menjadi false sinkron saat Escape, tetapi event `close` (yang memanggil abort())
-    // berjalan sebagai task terpisah; tunggu abort nyata supaya snapshot tidak berlomba dengan event itu.
     await page
       .waitForFunction(
         (i) => window.__voiceMock.instances[i]?.aborted === true,
@@ -606,8 +677,8 @@ export async function run({ page, context, baseUrl }) {
       )
       .catch(() => {});
     const afterEsc = await page.evaluate((i) => ({
-      voiceOpen: Boolean(document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open),
-      pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.open),
+      voiceOpen: Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
+      pickerOpen: Boolean(document.querySelector('[data-role="picker-dialog"]')?.hasAttribute("data-open")),
       aborted: window.__voiceMock.instances[i]?.aborted ?? false,
     }), idx1);
 
@@ -616,12 +687,10 @@ export async function run({ page, context, baseUrl }) {
       const idx2 = await page.evaluate(() => window.__voiceMock.instances.length);
       await inPicker("mic-button").click({ timeout: ACT });
       await page.waitForFunction(
-        () => document.querySelector('[data-role="picker-dialog"] [data-role="voice-dialog"]')?.open === true,
+        () => Boolean(document.querySelector('[data-role="voice-dialog"]')?.hasAttribute("data-open")),
         null,
         { timeout: ACT },
       );
-      // Backdrop modal `voice-dialog` menutup seluruh layar sehingga klik nyata pada `picker-close`
-      // mustahil (pengguna pun tidak bisa); klik programatik tetap menjalankan jalur destroy().
       await page.evaluate(() => document.querySelector('[data-role="picker-close"]').click());
       await gone();
       afterClose = await page.evaluate((i) => ({
@@ -669,6 +738,7 @@ export async function run({ page, context, baseUrl }) {
     await openSheet(1);
     await see("cand-option");
     await see("cand-filter");
+    await drainAnimations(at("cand-sheet"));
     const initialCount = await at("cand-option").count();
     const filter = at("cand-filter");
     const filterMeta = await filter.evaluate((el) => {
@@ -682,9 +752,9 @@ export async function run({ page, context, baseUrl }) {
       };
     });
     const listY = await at("cand-option").first().evaluate((el) => el.getBoundingClientRect().y);
-    const scrollCheck = await at("cand-sheet").locator(".modal-box").evaluate((modalBox) => {
+    const scrollCheck = await at("cand-sheet").evaluate((modalBox) => {
       const list = modalBox.querySelector(".overflow-y-auto");
-      const heading = modalBox.querySelector("h3");
+      const heading = modalBox.querySelector('[data-slot="sheet-title"], h2, h3');
       const filterEl = modalBox.querySelector('[data-role="cand-filter"]');
       const manual = modalBox.querySelector('[data-role="cand-manual"]');
       if (!list) return { hasList: false };
@@ -753,7 +823,9 @@ export async function run({ page, context, baseUrl }) {
     await context.route("**/master-komoditas.sqlite", block);
     try {
       await page.goto(`${baseUrl}/index.html`);
+      await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
       await tap("scan-button");
+      await see("scan-dialog");
       await pick();
       await tap("crop-send");
       await at("scan-key-input").fill("k-uji", { timeout: ACT });

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { AppDrawer, type PanelId } from "@/app/AppDrawer"
 import { AppHeader } from "@/app/AppHeader"
 import { AppProviders, useServices } from "@/app/providers"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ScanDialog } from "@/features/scan"
 import { SearchPage, type PickChoice } from "@/features/search"
 import { cn } from "@/lib/utils"
 import { createDbClient } from "@/services/db/db"
@@ -37,16 +40,49 @@ interface SearchSessionState {
 }
 
 function AppShell() {
-  const { dbClient, syncManager } = useServices()
+  const { dbClient, syncManager, ensureDb } = useServices()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [activePanel, setActivePanel] = useState<PanelId>("cari")
+  const [scanOpen, setScanOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerKey, setPickerKey] = useState(0)
+  const pickerResolverRef = useRef<((choice: PickChoice | null) => void) | null>(null)
+  const defaultOnScan = useCallback(() => setScanOpen(true), [])
   const [searchSession, setSearchSession] = useState<SearchSessionState>(() => ({
     key: 0,
     active: true,
     dbClient,
     syncManager,
+    onScan: defaultOnScan,
   }))
   const activeDbRef = useRef<ReturnType<typeof createDbClient> | null>(dbClient)
+
+  const closePicker = useCallback((choice: PickChoice | null = null) => {
+    const resolve = pickerResolverRef.current
+    pickerResolverRef.current = null
+    setPickerOpen(false)
+    resolve?.(choice)
+  }, [])
+
+  const openPicker = useCallback((): Promise<PickChoice | null> => {
+    if (pickerResolverRef.current) {
+      pickerResolverRef.current(null)
+    }
+    return new Promise((resolve) => {
+      pickerResolverRef.current = resolve
+      setPickerKey((k) => k + 1)
+      setPickerOpen(true)
+    })
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (pickerResolverRef.current) {
+        pickerResolverRef.current(null)
+        pickerResolverRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const stop = () => {
@@ -177,6 +213,44 @@ function AppShell() {
         activePanel={activePanel}
         onSelectPanel={handleSelectPanel}
       />
+
+      <ScanDialog
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        openPicker={openPicker}
+        dbClient={dbClient}
+        ensureDb={ensureDb}
+      >
+        <Dialog
+          open={pickerOpen}
+          onOpenChange={(next) => {
+            if (!next) closePicker(null)
+          }}
+        >
+          <DialogContent
+            data-role="picker-dialog"
+            showCloseButton={false}
+            className="inset-0 top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-3 overflow-y-auto rounded-none p-4 ring-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[90dvh] sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:ring-1"
+          >
+            <DialogHeader className="flex-row items-center justify-between gap-2">
+              <DialogTitle className="font-heading text-base font-semibold">Pilih kode manual</DialogTitle>
+              <Button type="button" variant="outline" data-role="picker-close" onClick={() => closePicker(null)}>
+                Tutup
+              </Button>
+            </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {pickerOpen ? (
+                <SearchPage
+                  key={pickerKey}
+                  syncManager={syncManager}
+                  dbClient={dbClient}
+                  onPick={(choice) => closePicker(choice)}
+                />
+              ) : null}
+            </div>
+          </DialogContent>
+        </Dialog>
+      </ScanDialog>
     </div>
   )
 }

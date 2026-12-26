@@ -24,4 +24,5 @@ export type MatchDb = {
   getKualitas(komoditasId: number): Promise<Pick<KualitasItem, "kode_kual" | "nama_kual">[]>;
 };
 
-export type CropRect = { left: number; top: number; right: number; bottom: number };
+import type { CropRect } from "../../../lib/crop-math.ts";
+export type { CropRect };
