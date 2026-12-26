@@ -1017,6 +1017,141 @@ test("bertingkat: dipakai lewat createRtStore, galat simpan 'gagal' sampai ke pe
   assert.equal(store.status(), "gagal");
 });
 
+// ---------- bentrok salinan cadangan (D-058) ----------
+
+const T1 = "2027-02-01T00:00:00.000Z";
+const T2 = "2027-03-01T00:00:00.000Z";
+const RT_ID = "2027-T1-03";
+type Marked = Doc & { tanpaUtama?: boolean; art?: unknown[]; dicek?: string[] };
+
+const filled = () => makeRt({ art: [{ ...createArtRow(), k3: 1 }], diubah: T1 });
+const emptyMarked = () => ({ ...makeRt({ diubah: T2 }), tanpaUtama: true });
+const markedOf = async (backend: Backend, id: string) => ((await backend.get(id)) as Marked | null)?.tanpaUtama;
+
+/** Primer berisi RT 03 satu baris, sekunder berisi salinan bertanda RT 03 kosong yang lebih baru. */
+async function conflicted() {
+  const primary = controllable();
+  const secondary = controllable();
+  await primary.inner.put(filled());
+  await secondary.inner.put(emptyMarked());
+  return { primary, secondary, fb: createFallbackBackend(primary, secondary) };
+}
+
+test("bentrok: sesi tanpa primer membuat RT 03 kosong, heal = 0 dan data utama utuh", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put(filled());
+  await createRtStore(createFallbackBackend(null, secondary), { now: fixedNow(T2) }).save(makeRt());
+  assert.equal(await markedOf(secondary, RT_ID), true);
+  const fb = createFallbackBackend(primary, secondary);
+  assert.equal(await fb.heal(), 0);
+  assert.equal(((await primary.get(RT_ID)) as Marked).art!.length, 1);
+  assert.equal(await markedOf(secondary, RT_ID), true);
+});
+
+test("tanda: salinan bertanda tetap bertanda; salinan lama tanpa tanda tetap tanpa tanda", async () => {
+  const secondary = createMemoryBackend();
+  await secondary.put(doc("lama", T1));
+  const fb = createFallbackBackend(null, secondary);
+  await fb.put(doc("lama", T2));
+  await fb.put(doc("baru", T1));
+  await fb.put(doc("baru", T2));
+  assert.equal(await markedOf(secondary, "lama"), undefined);
+  assert.equal(await markedOf(secondary, "baru"), true);
+});
+
+test("bentrok: get dan getAll memakai primer walau salinan lebih baru", async () => {
+  const { fb } = await conflicted();
+  assert.equal(((await fb.get(RT_ID)) as Marked).art!.length, 1);
+  assert.equal(((await fb.getAll()) as Marked[])[0].art!.length, 1);
+});
+
+test("bentrok: put sukses ke primer tidak menghapus salinan", async () => {
+  const { secondary, fb } = await conflicted();
+  await fb.put(filled());
+  assert.equal(await markedOf(secondary, RT_ID), true);
+});
+
+test("bentrok: put gagal ke primer tidak menulis ke sekunder, status gagal", async () => {
+  const { primary, secondary, fb } = await conflicted();
+  primary.flags.put = true;
+  await assert.rejects(fb.put(filled()), StoreUnavailableError);
+  assert.equal(fb.status(), "gagal");
+  assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 0);
+});
+
+test("bentrok: primer gagal dibaca, put tidak menimpa salinan bertanda", async () => {
+  const { primary, secondary, fb } = await conflicted();
+  primary.breakAll();
+  await assert.rejects(fb.put(filled()), StoreUnavailableError);
+  assert.equal(fb.status(), "gagal");
+  assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 0);
+});
+
+test("salinan bertanda tanpa pasangan primer dipulihkan heal tanpa bidang tanpaUtama", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await secondary.put(emptyMarked());
+  assert.equal(await createFallbackBackend(primary, secondary).heal(), 1);
+  assert.equal("tanpaUtama" in (await primary.get(RT_ID))!, false);
+  assert.equal(await secondary.get(RT_ID), null);
+});
+
+test("art dan dicek sama bukan bentrok: salinan boleh dibuang", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put(filled());
+  await secondary.put({ ...filled(), diubah: T2, tanpaUtama: true } as StoredDoc);
+  const fb = createFallbackBackend(primary, secondary);
+  assert.deepEqual(await fb.conflicts(), []);
+  assert.equal(await fb.heal(), 0);
+  assert.equal(await secondary.get(RT_ID), null);
+});
+
+test("conflicts dan resolve 'utama' menghapus salinan", async () => {
+  const { primary, secondary, fb } = await conflicted();
+  const list = await fb.conflicts();
+  assert.deepEqual(ids(list), [RT_ID]);
+  assert.equal((list[0].utama as Marked).art!.length, 1);
+  assert.equal((list[0].cadangan as Marked).art!.length, 0);
+  await fb.resolve(RT_ID, "utama");
+  assert.equal(await secondary.get(RT_ID), null);
+  assert.equal(((await primary.get(RT_ID)) as Marked).art!.length, 1);
+});
+
+test("resolve 'cadangan' menulis ke primer tanpa tanda lalu menghapus salinan", async () => {
+  const { primary, secondary, fb } = await conflicted();
+  await fb.resolve(RT_ID, "cadangan");
+  const stored = (await primary.get(RT_ID)) as Marked;
+  assert.equal(stored.art!.length, 0);
+  assert.equal("tanpaUtama" in stored, false);
+  assert.equal(await secondary.get(RT_ID), null);
+});
+
+test("resolve 'cadangan' gagal tulis: salinan tetap dan galat diteruskan", async () => {
+  const { primary, secondary, fb } = await conflicted();
+  primary.flags.put = true;
+  await assert.rejects(fb.resolve(RT_ID, "cadangan"), StoreUnavailableError);
+  assert.equal(await markedOf(secondary, RT_ID), true);
+});
+
+test("resolve id yang tidak bentrok melempar RangeError", async () => {
+  const fb = createFallbackBackend(createMemoryBackend(), createMemoryBackend());
+  await assert.rejects(fb.resolve(RT_ID, "utama"), RangeError);
+});
+
+test("createRtStore meneruskan conflicts dan resolve dengan hasil dinormalkan", async () => {
+  const { secondary, fb } = await conflicted();
+  const store = createRtStore(fb);
+  const list = await store.conflicts();
+  assert.equal(list[0].id, RT_ID);
+  assert.equal("tanpaUtama" in list[0].cadangan, false);
+  await store.resolve(RT_ID, "utama");
+  assert.equal(await secondary.get(RT_ID), null);
+  assert.deepEqual(await newStore().conflicts(), []);
+  await assert.rejects(newStore().resolve(RT_ID, "utama"), RangeError);
+});
+
 test("bertingkat: dipakai lewat createRtStore, RT tersimpan di cadangan tetap terbaca dan terekspor", async () => {
   const primary = controllable();
   const secondary = createMemoryBackend();

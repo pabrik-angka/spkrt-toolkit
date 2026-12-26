@@ -7,7 +7,11 @@
 import { ART_COLUMNS, createArtRow, normalizeArtRow } from "../domain/art-model.ts";
 import type { ArtCell, ArtColumn, ArtRow, RtDoc } from "../domain/types.ts";
 
-type StoredDoc = { id: string; diubah?: string };
+/** `tanpaUtama` menandai salinan cadangan yang dibuat saat penyimpanan utama tidak bisa dibuka (D-058). */
+type StoredDoc = { id: string; diubah?: string; art?: unknown; dicek?: unknown; tanpaUtama?: boolean };
+
+export type ConflictChoice = "utama" | "cadangan";
+export type Conflict<T = StoredDoc> = { id: string; utama: T; cadangan: T };
 
 export interface Backend {
   getAll(): Promise<StoredDoc[]>;
@@ -16,7 +20,11 @@ export interface Backend {
   delete(id: string): Promise<void>;
 }
 
-type TieredBackend = Backend & { status?: () => string };
+type TieredBackend = Backend & {
+  status?: () => string;
+  conflicts?: () => Promise<Conflict[]>;
+  resolve?: (id: string, pilihan: ConflictChoice) => Promise<void>;
+};
 type Clock = () => Date;
 
 const DB_NAME = "spkrt-lembar";
@@ -79,6 +87,17 @@ async function settle<T>(fn: () => T | Promise<T>): Promise<Settled<T>> {
 
 /** Dokumen yang `diubah`-nya lebih baru; seri memilih `a`. */
 const newer = (a: StoredDoc, b: StoredDoc) => (timeOf(b?.diubah) > timeOf(a?.diubah) ? b : a);
+
+/** Gabungan baca utama (`a`) dan cadangan (`b`): salinan bertanda tidak pernah mengalahkan versi utama. */
+const prefer = (a: StoredDoc, b: StoredDoc) => (b.tanpaUtama ? a : newer(a, b));
+
+const sameContent = (a: StoredDoc, b: StoredDoc) => JSON.stringify([a.art, a.dicek]) === JSON.stringify([b.art, b.dicek]);
+
+const unmark = (item: StoredDoc) => {
+  const clean = { ...item };
+  delete clean.tanpaUtama;
+  return clean;
+};
 
 const compareRt = (a: RtDoc, b: RtDoc) =>
   a.tahun - b.tahun ||
@@ -298,14 +317,38 @@ export function createLocalStorageBackend(
  * Backend bertingkat: tulis ke `primary`; bila gagal, tulis ke `secondary`; bila keduanya gagal, tolak.
  * `primary` boleh null (IndexedDB tidak bisa dibuka). Penulisan primer yang berhasil menghapus salinan
  * sekunder dengan id sama. Baca dari kedua sisi dan pilih `diubah` terbaru (seri: primer).
+ * Kecuali salinan bertanda yang id-nya juga ada di primer dengan `art`/`dicek` berbeda (bentrok, D-058):
+ * versi primer yang dipakai, salinan tidak ditimpa atau dihapus, dan petugas memilih lewat `resolve()`.
  * `status()` mengikuti hasil penulisan terakhir; `heal()` memulihkan salinan sekunder ke primer.
  */
 export function createFallbackBackend(primary: Backend | null, secondary: Backend) {
   let status = primary ? "utama" : "cadangan";
   const sides = () => [primary, secondary].filter((side): side is Backend => Boolean(side));
 
+  async function conflicts(): Promise<Conflict[]> {
+    if (!primary) return [];
+    const [fromPrimary, fromSecondary] = await Promise.all([primary.getAll(), secondary.getAll()]);
+    const inPrimary = new Map(fromPrimary.map((item) => [item.id, item]));
+    return fromSecondary.flatMap((cadangan) => {
+      const utama = inPrimary.get(cadangan.id);
+      return cadangan.tanpaUtama && utama && !sameContent(utama, cadangan) ? [{ id: cadangan.id, utama, cadangan }] : [];
+    });
+  }
+
   return {
     status: () => status,
+    conflicts,
+
+    async resolve(id: string, pilihan: ConflictChoice) {
+      if (pilihan !== "utama" && pilihan !== "cadangan") throw new RangeError("Pilihan versi tidak dikenal.");
+      const found = (await conflicts()).find((item) => item.id === id);
+      if (!primary || !found) throw new RangeError(`RT ${id} tidak sedang bentrok.`);
+      if (pilihan === "cadangan") {
+        await primary.put(unmark(found.cadangan));
+        status = "utama";
+      }
+      await secondary.delete(id);
+    },
 
     async getAll() {
       const results = await Promise.all(sides().map((side) => settle(() => side.getAll())));
@@ -318,7 +361,7 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
         for (const item of result.value as StoredDoc[]) {
           if (typeof item?.id !== "string") continue;
           const current = merged.get(item.id);
-          merged.set(item.id, current ? newer(current, item) : item);
+          merged.set(item.id, current ? prefer(current, item) : item);
         }
       }
       return [...merged.values()];
@@ -333,20 +376,37 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
       return healthy
         .map((result) => result.value)
         .filter((value): value is StoredDoc => Boolean(value))
-        .reduce<StoredDoc | null>((best, item) => (best ? newer(best, item) : item), null);
+        .reduce<StoredDoc | null>((best, item) => (best ? prefer(best, item) : item), null);
     },
 
     async put(obj: StoredDoc) {
+      // Dibaca sebelum menulis: sesudah primer tertimpa, bentrok tidak lagi bisa dikenali.
+      const copy = await settle(() => secondary.get(obj.id));
+      const marked = Boolean(copy.value?.tanpaUtama);
+      let orphan = false;
+      // `keep`: salinan cadangan tidak boleh ditimpa atau dihapus (bentrok, atau tidak bisa dipastikan).
+      let keep = false;
       if (primary) {
+        keep = !copy.ok;
+        if (marked) {
+          const existing = await settle(() => primary.get(obj.id));
+          orphan = existing.ok && !existing.value;
+          keep = !existing.ok || Boolean(existing.value && !sameContent(existing.value, copy.value as StoredDoc));
+        }
         const first = await settle(() => primary.put(obj));
         if (first.ok) {
           status = "utama";
           // Salinan cadangan yang lama dibuang; galatnya tidak membatalkan simpan yang sudah berhasil.
-          await settle(() => secondary.delete(obj.id));
+          if (!keep) await settle(() => secondary.delete(obj.id));
           return;
         }
+        if (keep) {
+          status = "gagal";
+          throw unavailable("Data tidak bisa disimpan tanpa menimpa salinan cadangan", first.error);
+        }
       }
-      const second = await settle(() => secondary.put(obj));
+      const mark = primary ? orphan : !copy.value || marked;
+      const second = await settle(() => secondary.put(mark ? { ...obj, tanpaUtama: true } : unmark(obj)));
       if (second.ok) {
         status = "cadangan";
         return;
@@ -371,8 +431,13 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
       for (const item of fromSecondary.value) {
         if (typeof item?.id !== "string") continue;
         const existing = inPrimary.get(item.id);
+        if (existing && item.tanpaUtama) {
+          // Isi sama: salinan boleh dibuang. Isi beda: bentrok, menunggu pilihan petugas.
+          if (sameContent(existing, item)) await settle(() => secondary.delete(item.id));
+          continue;
+        }
         if (existing && timeOf(item.diubah) <= timeOf(existing.diubah)) continue;
-        const copied = await settle(() => primary.put(item));
+        const copied = await settle(() => primary.put(unmark(item)));
         if (!copied.ok) continue;
         await settle(() => secondary.delete(item.id));
         healed += 1;
@@ -481,6 +546,19 @@ export function createRtStore(backend: TieredBackend, { now = () => new Date() }
     },
 
     status: () => (typeof backend.status === "function" ? backend.status() : "utama"),
+
+    async conflicts(): Promise<Conflict<RtDoc>[]> {
+      return ((await backend.conflicts?.()) ?? []).flatMap((item) => {
+        const utama = normalizeRt(item.utama);
+        const cadangan = normalizeRt(item.cadangan);
+        return utama && cadangan ? [{ id: item.id, utama, cadangan }] : [];
+      });
+    },
+
+    async resolve(id: string, pilihan: ConflictChoice) {
+      if (!backend.resolve) throw new RangeError(`RT ${id} tidak sedang bentrok.`);
+      await backend.resolve(id, pilihan);
+    },
   };
 }
 

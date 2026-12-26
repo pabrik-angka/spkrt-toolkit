@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils"
 import {
   addArtRow,
   buildExport,
+  type Conflict,
+  type ConflictChoice,
   createFallbackBackend,
   createLocalStorageBackend,
   createRt,
@@ -22,6 +24,7 @@ import { copyText, downloadText } from "../data/transfer"
 import { applyDismissed, computeRekap, evaluate, loadRuleSet, summarize } from "../domain/rules"
 import type { ArtCell, ArtColumn, RtDoc, RuleSet } from "../domain/types"
 import { ArtTable } from "./ArtTable"
+import { RtConflict } from "./RtConflict"
 import { SaveStatus, type StorageState } from "./SaveStatus"
 
 const LEVEL_LABEL: Record<string, string> = { error: "Error", warning: "Peringatan" }
@@ -79,6 +82,10 @@ export function DokumenS({
   const [storageState, setStorageState] = useState<StorageState | null>(null)
   const [failNote, setFailNote] = useState("")
   const [retrying, setRetrying] = useState(false)
+  const [conflicts, setConflicts] = useState<Conflict<RtDoc>[]>([])
+  const [conflictError, setConflictError] = useState("")
+  const conflictsRef = useRef<Conflict<RtDoc>[]>([])
+  const conflictTokenRef = useRef(0)
 
   const openIdbRef = useRef(openIdb)
   const loadRulesRef = useRef(loadRules)
@@ -142,6 +149,21 @@ export function DokumenS({
     setStorageState(computeStorageState())
   }, [computeStorageState])
 
+  const loadConflicts = useCallback(async () => {
+    const store = storeRef.current
+    if (!store) return
+    const token = ++conflictTokenRef.current
+    try {
+      const found = await store.conflicts()
+      if (token !== conflictTokenRef.current || destroyedRef.current) return
+      conflictsRef.current = found
+      setConflicts(found)
+    } catch (caught) {
+      if (token !== conflictTokenRef.current || destroyedRef.current) return
+      setConflictError(`Salinan cadangan tidak bisa diperiksa: ${(caught as Error | undefined)?.message ?? caught}`)
+    }
+  }, [])
+
   const runSave = useCallback(
     async (id: string) => {
       const rt = rtMapRef.current.get(id)
@@ -163,13 +185,15 @@ export function DokumenS({
         if ((revRef.current.get(id) ?? 0) === startRev) {
           unsavedRef.current.delete(id)
         }
+        // Kotak bentrok menampilkan jumlah baris dan waktu versi utama: segarkan sesudah disimpan.
+        if (conflictsRef.current.some((item) => item.id === id)) await loadConflicts()
       } catch {
         failedRef.current.add(id)
       }
       syncUnloadGuard()
       refreshStatus()
     },
-    [refreshStatus, syncRtsFromRef, syncUnloadGuard],
+    [loadConflicts, refreshStatus, syncRtsFromRef, syncUnloadGuard],
   )
 
   const enqueue = useCallback((task: () => Promise<void>) => {
@@ -217,11 +241,12 @@ export function DokumenS({
           }
         }
         syncRtsFromRef()
+        await loadConflicts()
       })()
       refreshPromiseRef.current = promise
       return promise
     },
-    [syncRtsFromRef],
+    [loadConflicts, syncRtsFromRef],
   )
 
   useEffect(() => {
@@ -320,6 +345,7 @@ export function DokumenS({
   }
 
   function handlePeriodChange(nextTahunText: string, nextTriwulanValue: number) {
+    setConflictError("")
     setTahunText(nextTahunText)
     const trimmed = nextTahunText.trim()
     const year = Number(trimmed)
@@ -392,6 +418,28 @@ export function DokumenS({
     [mutateCurrent],
   )
 
+  function handleDownloadConflict(rt: RtDoc) {
+    downloadText(`lembar-bantu-cadangan-${rt.id}.json`, buildExport([rt], now))
+  }
+
+  function handleResolve(id: string, pilihan: ConflictChoice) {
+    void enqueue(async () => {
+      const store = storeRef.current
+      if (!store || destroyedRef.current || unsavedRef.current.has(id)) return
+      let error = ""
+      try {
+        await store.resolve(id, pilihan)
+      } catch (caught) {
+        error = `Pilihan versi gagal disimpan: ${(caught as Error | undefined)?.message ?? caught}`
+      }
+      if (destroyedRef.current) return
+      setConflictError(error)
+      const period = periodRef.current
+      await refreshList(period.tahun, period.triwulan, period.periodOk)
+      refreshStatus()
+    })
+  }
+
   const visibleRts = useMemo(
     () =>
       periodOk
@@ -401,6 +449,9 @@ export function DokumenS({
   )
 
   const currentRt = currentId ? (rtSnapshot.find((rt) => rt.id === currentId) ?? null) : null
+  const visibleConflicts = periodOk
+    ? conflicts.filter(({ utama }) => utama.tahun === tahun && utama.triwulan === triwulan)
+    : []
   const currentAnalysis = currentRt ? analyze(currentRt) : null
   const openFindings = currentAnalysis ? currentAnalysis.findings.filter((f) => !f.dicek) : []
   const orderedFindings = [
@@ -498,6 +549,22 @@ export function DokumenS({
       >
         <AlertDescription>{listError}</AlertDescription>
       </Alert>
+
+      {conflictError ? (
+        <Alert data-role="s-conflict-error" role="alert" variant="destructive">
+          <AlertDescription>{conflictError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {visibleConflicts.map((conflict) => (
+        <RtConflict
+          key={conflict.id}
+          conflict={conflict}
+          disabled={unsavedRef.current.has(conflict.id)}
+          onDownload={handleDownloadConflict}
+          onResolve={handleResolve}
+        />
+      ))}
 
       <ul data-role="s-rt-list" className="flex flex-col gap-2">
         {visibleRts.map((rt) => {

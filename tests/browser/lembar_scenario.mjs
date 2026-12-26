@@ -987,6 +987,83 @@ export async function run({ page, context, baseUrl, timeout }) {
     },
   );
 
+  // ----- Z1-Z4 (T-049, D-058): salinan cadangan yang bentrok -----
+  const CONFLICT_ID = "2027-T1-03";
+  const CONFLICT_KEY = `spkrt-lembar-rt:${CONFLICT_ID}`;
+  // Primer: RT 03 satu baris. localStorage: RT 03 kosong, lebih baru, bertanda tanpaUtama.
+  const openConflict = async (label) => {
+    await openApp(label, { open: false });
+    await page.evaluate(async (key) => {
+      const L = window.__lembar;
+      const rt = L.createRt({ tahun: 2027, triwulan: 1, nomorRt: "03" });
+      const filled = L.normalizeRt({ ...rt, art: [{ k3: 1 }] });
+      await (await L.openIdbBackend()).put(filled);
+      const copy = { ...rt, diubah: new Date(Date.now() + 60000).toISOString(), tanpaUtama: true };
+      localStorage.setItem(key, JSON.stringify(copy));
+    }, CONFLICT_KEY);
+    await openPanelS();
+    await pick(2027, 1);
+    await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
+  };
+  const primaryRows = () =>
+    page.evaluate(async (id) => (await (await window.__lembar.openIdbBackend()).get(id))?.art.length, CONFLICT_ID);
+  const twice = async (value) => {
+    await at(value).click({ timeout: ACT });
+    await at(value).click({ timeout: ACT });
+  };
+
+  await group("Z1", ["kotak bentrok RT 03 tampil dan salinannya bisa diunduh", "data utama utuh: 1 baris di IndexedDB dan di layar, salinan tetap ada"], async () => {
+    await openConflict("Z1");
+    const id = await at("s-conflict").getAttribute("data-id");
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: ACT }), at("s-conflict-download").click({ timeout: ACT })]);
+    const { readFile } = await import("node:fs/promises");
+    const file = JSON.parse(await readFile(await download.path(), "utf8"));
+    await openRtFromList("03");
+    const rows = await at("s-art-row").count();
+    const stored = await primaryRows();
+    const keys = await lsKeys();
+    return [
+      [id === CONFLICT_ID && file.rts.length === 1 && file.rts[0].art.length === 0, `id=${id} unduhan=${file.rts[0]?.art.length}`],
+      [rows === 1 && stored === 1 && keys.includes(CONFLICT_KEY), `layar=${rows} idb=${stored} kunci=${JSON.stringify(keys)}`],
+    ];
+  });
+
+  await group("Z4", ["satu ketukan pada tombol pilihan tidak mengubah data", "tombol kotak bentrok >= 44 px"], async () => {
+    await openConflict("Z4");
+    await at("s-conflict-utama").click({ timeout: ACT });
+    await at("s-conflict-cadangan").click({ timeout: ACT });
+    const stored = await primaryRows();
+    const keys = await lsKeys();
+    const boxes = await at("s-conflict").count();
+    return [
+      [stored === 1 && keys.includes(CONFLICT_KEY) && boxes === 1, `idb=${stored} kunci=${JSON.stringify(keys)} kotak=${boxes}`],
+      await touchCheck(["s-conflict-download", "s-conflict-utama", "s-conflict-cadangan"]),
+    ];
+  });
+
+  await group("Z2", ["pilih utama: kotak hilang, salinan terhapus, data utama tetap"], async () => {
+    await openConflict("Z2");
+    await twice("s-conflict-utama");
+    await until(async () => (await at("s-conflict").count()) === 0);
+    const boxes = await at("s-conflict").count();
+    const stored = await primaryRows();
+    const keys = await lsKeys();
+    return [[boxes === 0 && stored === 1 && keys.length === 0, `kotak=${boxes} idb=${stored} kunci=${JSON.stringify(keys)}`]];
+  });
+
+  await group("Z3", ["pilih cadangan: versi cadangan dipakai dan bertahan sesudah muat ulang"], async () => {
+    await openConflict("Z3");
+    await twice("s-conflict-cadangan");
+    await until(async () => (await at("s-conflict").count()) === 0);
+    await reloadApp();
+    await openRtFromList("03");
+    const rows = await at("s-art-row").count();
+    const stored = await primaryRows();
+    const boxes = await at("s-conflict").count();
+    const keys = await lsKeys();
+    return [[rows === 0 && stored === 0 && boxes === 0 && keys.length === 0, `layar=${rows} idb=${stored} kotak=${boxes} kunci=${JSON.stringify(keys)}`]];
+  });
+
   // ---------- G1: sinyal browser ----------
   record("G1", "tidak ada sinyal browser tak terduga", unexpected.length === 0, unexpected.length ? unexpected.join(" ; ") : "bersih");
   log.push(`RESULT lembar_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);
