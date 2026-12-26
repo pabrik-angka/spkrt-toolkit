@@ -6,12 +6,12 @@
 
 - **Nama:** SPKRT Toolkit
 - **Tujuan:** PWA pencarian kode komoditas (kata kunci / scan kamera) dan validasi konsistensi data kuesioner SPKRT 2027 berbasis rule .json, deploy di GitHub Pages, database dan rule tersimpan lokal.
-- **Stack:** TypeScript + Vite + React + Tailwind 4 + shadcn/ui (Base UI) + PWA di branch `migrasi-vite` (`D-059`, `D-073`); `main` masih HTML + JS + DaisyUI tanpa build. File aturan stack: tidak ada.
+- **Stack:** TypeScript + Vite + React + Tailwind 4 + shadcn/ui (Base UI) + PWA di branch `main` (`D-059`, `D-073`, `D-076`). File aturan stack: tidak ada.
 - **Status (satu-satunya sumber status, maks 5 baris pendek, hanya Planner yang mengubah; rincian task lewat `list task`):**
-  - Fitur di `main` selesai: pencarian, scan dokumen, pencarian suara, Lembar Bantu (`T-001`-`T-038`, `T-048`).
-  - Migrasi (`D-059`): `T-050`-`T-055`, `T-057`, dan `T-059` selesai; `T-056` dikirim ke Coder; berikutnya `T-058`.
-  - `T-039`-`T-047` dan `T-049` `blocked`; Memory JSON dan pindah device selesai (`T-060`-`T-063`).
-  - Belum terbukti: uji HP `T-028`, `T-033`, `T-034`, teks sementara suara; jalur update `T-029` (`D-049`); CI `T-059`; skenario `lembar` (`T-056`).
+  - Fitur selesai: pencarian, scan dokumen, pencarian suara, Lembar Bantu (`T-001`-`T-038`, `T-048`).
+  - Migrasi (`D-059`) masuk `origin/main` lewat PR #1 (`1e6f3e2`); deploy sudah dicek user; tag `v*` dan Release belum dikonfirmasi.
+  - Kerja di `main` (`D-076`); `T-060`-`T-065` selesai (`T-064`: `ee19f42`, belum di-push); `T-039`-`T-047` dan `T-049` `blocked`.
+  - Belum terbukti: uji HP `T-028`, `T-033`, `T-034`, teks sementara suara; jalur update `T-029` (`D-049`); workflow `T-058` dan CI `T-059`.
 
 ## Protokol (WAJIB)
 

@@ -56,13 +56,13 @@ Semua aksi teknis dilakukan dengan memanggil langsung tool MCP **LocalBridge**.
 - **Menulis:** `edit_file` atau `apply_patch` untuk perubahan kecil, `create_file` untuk file baru, `write_file` hanya untuk menimpa seluruh file milik sendiri (butuh persetujuan user di VS Code). `undo_edit` membatalkan edit terakhir.
 - **Git (baca-saja):** `git_status`, `git_diff`, `git_staged_diff`, `git_log` (`maxCount`), `git_show`, `git_branch`. Tidak ada `git_add`/`git_commit`: pakai `run_command` dengan `shell` `powershell.exe` (`git add -- <path>`, `git commit -m "..."`).
 - **Menjalankan:** `run_command` untuk perintah yang selesai sendiri; argumen berspasi butuh `shell` `powershell.exe`. `run_tests` SELALU dengan parameter `command`. Proses yang terus berjalan hanya lewat `start_process` (pantau dengan `read_process_output`, `list_processes`, `list_local_servers`) dan WAJIB dimatikan dengan `stop_process`.
-- **Branch `migrasi-vite` (`D-059`):** ada `package.json`. Tanpa konfirmasi: `npm ci`, `npm run typecheck` (sesudah Task 2b), `npm test`, `npm run build`, `npm run preview` (lewat `start_process`). `npm install <paket>@<versi-exact>` dan `npx shadcn@<versi-exact>` tanpa konfirmasi HANYA untuk paket dan komponen yang disebut plan atau handoff, rilis berumur minimal 14 hari.
-- **Branch `main`:** tidak ada `package.json`. Test Node: `node --test` (tanpa argumen). Test Python: `C:\DevTools\WinPython\python\python.exe -B -m unittest discover -s tests -p test_*.py` (pola TANPA tanda kutip).
+- **Branch `main` (`D-059`, `D-076`):** ada `package.json`. Tanpa konfirmasi: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm run preview` (lewat `start_process`). `npm install <paket>@<versi-exact>` dan `npx shadcn@<versi-exact>` tanpa konfirmasi HANYA untuk paket dan komponen yang disebut plan atau handoff, rilis berumur minimal 14 hari.
+- **Test:** Node lewat `npm test` (bukan `node --test` tanpa argumen: ikut memungut salinan di `tmp/`). Test Python: `C:\DevTools\WinPython\python\python.exe -B -m unittest discover -s tests -p test_*.py` (pola TANPA tanda kutip).
 - **Debugging:** `get_diagnostics`, `read_terminal`, `read_process_output`, `http_request` (hanya localhost), `get_environment`, `get_workspace_info`.
 
 ## Pengujian web
 
-Task menyentuh UI bila File disentuh memuat `*.html`, `*.css`, modul yang dipanggil langsung oleh halaman, atau kode database di browser (`js/db*.js`; di `migrasi-vite` juga `src/**/*.tsx`, `src/**/*.css`, `src/services/db/`, `src/pwa/`), atau Kriteria selesai menyebut tampilan atau interaksi di browser. Task seperti itu wajib diuji mandiri dengan `node tools/webcheck.mjs` mengikuti `.rules/web-testing.md` (baca hanya saat itu); tidak adanya tool `browser_*` bukan alasan menunda. Selain itu cukup `run_tests`.
+Task menyentuh UI bila File disentuh memuat `*.html`, `*.css`, modul yang dipanggil langsung oleh halaman, atau kode database di browser (`js/db*.js`, `src/**/*.tsx`, `src/**/*.css`, `src/services/db/`, `src/pwa/`), atau Kriteria selesai menyebut tampilan atau interaksi di browser. Task seperti itu wajib diuji mandiri dengan `node tools/webcheck.mjs` mengikuti `.rules/web-testing.md` (baca hanya saat itu); tidak adanya tool `browser_*` bukan alasan menunda. Selain itu cukup `run_tests`.
 
 ## Keamanan Perintah
 
