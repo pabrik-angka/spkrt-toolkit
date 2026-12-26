@@ -9,9 +9,9 @@
 - **Stack:** TypeScript + Vite + React + Tailwind 4 + shadcn/ui (Base UI) + PWA di branch `main` (`D-059`, `D-073`, `D-076`). File aturan stack: tidak ada.
 - **Status (satu-satunya sumber status, maks 5 baris pendek, hanya Planner yang mengubah; rincian task lewat `list task`):**
   - Fitur selesai: pencarian, scan dokumen, pencarian suara, Lembar Bantu (`T-001`-`T-038`, `T-048`).
-  - Migrasi (`D-059`) masuk `origin/main` lewat PR #1 (`1e6f3e2`); deploy sudah dicek user; tag `v*` dan Release belum dikonfirmasi.
-  - Kerja di `main` (`D-076`); `T-060`-`T-065` selesai (`T-064`: `ee19f42`, `c2de3bc`, belum di-push); `T-039`-`T-047` `blocked`; `T-049` ter-commit (`459ae46`); `T-066` (`D-078`) selesai (`59e035d`); `T-067` (`D-079`) selesai (`c1574f6`).
-  - Belum terbukti: uji HP `T-028`, `T-033`, `T-034`, teks sementara suara; jalur update `T-029` (`D-049`); workflow `T-058` dan CI `T-059`.
+  - Migrasi (`D-059`) masuk `origin/main` lewat PR #1 (`1e6f3e2`); deploy sudah dicek user; Release aplikasi sekarang `v7` (dikonfirmasi user).
+  - Kerja di `main` (`D-076`); `T-060`-`T-065` selesai (`T-064`: `ee19f42`, `c2de3bc`, belum di-push); `T-039` `todo` (handoff di inbox Coder), `T-040`-`T-047` `blocked`; `T-049` ter-commit (`459ae46`); `T-066` (`D-078`) selesai (`59e035d`); `T-067` (`D-079`) selesai (`c1574f6`).
+  - Lulus uji user: `T-028`, `T-033`, `T-034`, `T-029`. Belum terbukti: uji HP teks sementara suara; workflow `T-058` dan CI `T-059`.
 
 ## Protokol (WAJIB)
 
