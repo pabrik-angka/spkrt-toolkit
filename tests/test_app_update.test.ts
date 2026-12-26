@@ -375,3 +375,35 @@ test("15 refresh-shell tanpa balasan berakhir false sesudah batas waktu; update(
   assert.equal(stuck, false);
   assert.equal(reload.count, 0);
 });
+
+test("16 versi tertanam sama dengan rilis -> available false walau simpanan lama", async () => {
+  const { checkVersion } = await load();
+  const storage = makeStorage({ "spkrt-app-version": "v1" });
+  const now = makeClock();
+  const fetchImpl = makeFetch(release("v2"));
+  const result = await checkVersion({ fetchImpl, storage, now, installed: "v2" } as CheckOptions & { installed?: string | null });
+  assert.deepEqual(result, { installed: "v2", latest: "v2", available: false });
+});
+
+test("17 versi tertanam berbeda dari rilis -> available true dengan installed tertanam", async () => {
+  const { checkVersion } = await load();
+  const storage = makeStorage({ "spkrt-app-version": "v2" });
+  const now = makeClock();
+  const fetchImpl = makeFetch(release("v2"));
+  const result = await checkVersion({ fetchImpl, storage, now, installed: "v1" } as CheckOptions & { installed?: string | null });
+  assert.deepEqual(result, { installed: "v1", latest: "v2", available: true });
+});
+
+test("18 versi tertanam kosong atau null memakai spkrt-app-version dari storage", async () => {
+  const { checkVersion } = await load();
+  for (const installed of ["", "   ", null, undefined]) {
+    const storage = makeStorage({ "spkrt-app-version": "v1" });
+    const result = await checkVersion({
+      fetchImpl: makeFetch(release("v2")),
+      storage,
+      now: makeClock(),
+      installed,
+    } as CheckOptions & { installed?: string | null });
+    assert.deepEqual(result, { installed: "v1", latest: "v2", available: true });
+  }
+});

@@ -1,3 +1,11 @@
+/// <reference types="vite/client" />
+
+declare const __APP_VERSION__: string;
+
+interface Window {
+  __WB_MANIFEST?: Array<string | { url: string; revision: string | null }>;
+}
+
 // Deklarasi tipe untuk sqlite-wasm yang dimuat dari CDN (dipakai src/services/db/db-worker.ts).
 // Hanya bagian API yang dipakai; versi harus sama dengan URL di worker.
 declare module "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/sqlite3.mjs" {

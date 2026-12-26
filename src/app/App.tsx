@@ -25,6 +25,8 @@ declare global {
   }
 }
 
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+
 interface SearchSessionState {
   key: number
   active: boolean
@@ -92,14 +94,40 @@ function AppShell() {
     }
   }, [])
 
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return
+    const swAllowed =
+      !LOCAL_HOSTS.includes(location.hostname) || new URLSearchParams(location.search).get("sw") === "1"
+    if (!swAllowed) return
+    const register = () => {
+      navigator.serviceWorker
+        .register("./sw.js", { updateViaCache: "none" })
+        .catch((error) => console.warn("Registrasi service worker gagal:", error))
+    }
+    if (document.readyState === "complete") {
+      register()
+      return
+    }
+    window.addEventListener("load", register, { once: true })
+    return () => window.removeEventListener("load", register)
+  }, [])
+
   function handleSelectPanel(panel: PanelId) {
     setActivePanel(panel)
     setDrawerOpen(false)
   }
 
+  function handleDbUpdated() {
+    setSearchSession((prev) => ({ ...prev, key: prev.key + 1 }))
+  }
+
   return (
     <div className="mx-auto max-w-xl">
-      <AppHeader drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} />
+      <AppHeader
+        drawerOpen={drawerOpen}
+        onOpenDrawer={() => setDrawerOpen(true)}
+        onDbUpdated={handleDbUpdated}
+      />
 
       <main>
         <section

@@ -1,7 +1,6 @@
-// Skenario browser T-010/T-015 (mode `webcheck run`): PWA shell, service worker, dan offline (23 cek).
-// Menjalankan: node tools/webcheck.mjs run tests/browser/pwa_scenario.mjs
-// Spec: D-026, D-027, D-028 dan docs/superpowers/plans/2026-12-13-pwa-shell-offline.md (Step 3),
-// docs/superpowers/plans/2026-12-14-ikon-pwa-png.md (Step 3).
+// Skenario browser T-057 (mode `webcheck run` terhadap dist/ lewat WEBCHECK_ROOT=dist):
+// PWA shell, service worker VitePWA (injectManifest), penghapusan cache spkrt-shell-v14,
+// sajian offline halaman + ikon + rules/blok-iv1.json (teknik D-028), dan alur update versi (D-045).
 export const name = "pwa_scenario";
 
 // Playwright baru meneruskan request milik service worker ke context.route() (Request.serviceWorker())
@@ -11,45 +10,19 @@ process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = "1";
 
 const DB_PATH = "/data/master-komoditas.sqlite";
 const HIERARCHY_PATH = "/data/hierarchy.json";
+const PROBE_PATH = "/__sw_probe_nonexistent__";
 const ACT_MS = 5000;
 const RELEASE_MS = 500;
 const DATA_CACHE = "spkrt-data-v1";
+const OLD_SHELL_CACHE = "spkrt-shell-v14";
 const SHELL_PREFIX = "spkrt-shell-";
 const GITHUB_API = "https://api.github.com/";
 const SQLITE_DIR = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/";
 
-const LOCAL_ASSETS = [
+const REQUIRED_LOCAL_ASSETS = [
   "index.html",
   "manifest.json",
-  "css/app.css",
-  "js/app.js",
-  "js/theme.js",
-  "js/toast.js",
-  "js/app-update.js",
-  "js/db.js",
-  "js/db-worker.js",
-  "js/db-queries.js",
-  "js/sync.js",
-  "pages/search/search.js",
-  "pages/search/controller.js",
-  "pages/search/format.js",
-  "pages/search/drilldown.js",
-  "pages/search/highlight.js",
-  "pages/search/rank.js",
-  "pages/search/voice.js",
-  "pages/scan/match.js",
-  "pages/scan/gemini.js",
-  "pages/scan/rows.js",
-  "pages/scan/store.js",
-  "pages/scan/crop-math.js",
-  "pages/scan/crop.js",
-  "pages/scan/scan.js",
   "rules/blok-iv1.json",
-  "pages/lembar/art-model.js",
-  "pages/lembar/rules.js",
-  "pages/lembar/rt-store.js",
-  "pages/lembar/transfer.js",
-  "pages/lembar/dokumen-s.js",
   "assets/icons/camera.png",
   "assets/icons/search.png",
   "assets/icons/mic.png",
@@ -60,9 +33,6 @@ const LOCAL_ASSETS = [
   "assets/icons/favicon.ico",
 ];
 const CDN_ASSETS = [
-  "https://cdn.jsdelivr.net/npm/daisyui@5",
-  "https://cdn.jsdelivr.net/npm/daisyui@5/themes.css",
-  "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4",
   `${SQLITE_DIR}sqlite3.mjs`,
   `${SQLITE_DIR}sqlite3.wasm`,
 ];
@@ -81,7 +51,6 @@ export async function run({ page, context, baseUrl, timeout }) {
     log.push(`${ok ? "PASS" : "FAIL"} ${id} ${label}${detail !== undefined ? ` | ${detail}` : ""}`);
   }
 
-  // Setiap cek mensyaratkan elemen shell agar tidak lulus hampa.
   async function check(id, label, fn) {
     try {
       await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
@@ -95,12 +64,10 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   // --- Sinyal browser. ---
   let offline = false;
-  // Hanya tiga sinyal yang diizinkan (D-028 butir 4): ERR_ABORTED pada .sqlite, dan dua sinyal
-  // hierarchy.json saat offline. Tidak ada izin ikon: seluruh ikon PNG/ICO harus termuat tanpa galat.
-  const ignored = { aborted: 0, offline: 0, releaseConsole: 0, releaseHttp: 0 };
-  // Tiruan api.github.com (T-029, D-045). Awalnya 404 (repo tanpa release): satu-satunya sinyal tambahan
-  // yang diizinkan adalah 404 pada URL api.github.com selama status tiruan 404 (console + HTTP).
+  let probeActive = false;
+  const ignored = { aborted: 0, offline: 0, probe: 0, releaseConsole: 0, releaseHttp: 0 };
   const releaseState = { status: 404, tag: null, calls: 0 };
+
   await context.route(`${GITHUB_API}**`, (route) => {
     releaseState.calls++;
     const headers = { "access-control-allow-origin": "*" };
@@ -119,10 +86,12 @@ export async function run({ page, context, baseUrl, timeout }) {
       body: JSON.stringify({ message: "Not Found" }),
     });
   });
+
   const unexpected = [];
+  const inflightRequests = new Set();
   const dbUrl = `${baseUrl}${DB_PATH}`;
   const hierarchyUrl = `${baseUrl}${HIERARCHY_PATH}`;
-  // Pengecualian /favicon.ico hanya untuk jalur akar persis; assets/icons/favicon.ico yang gagal TIDAK tertutup.
+  const probeUrl = `${baseUrl}${PROBE_PATH}`;
   const isRootFavicon = (value) => {
     try {
       return new URL(value).pathname === "/favicon.ico";
@@ -131,10 +100,18 @@ export async function run({ page, context, baseUrl, timeout }) {
     }
   };
 
+  page.on("request", (r) => {
+    inflightRequests.add(r);
+  });
+  page.on("requestfinished", (r) => {
+    inflightRequests.delete(r);
+  });
   page.on("requestfailed", (r) => {
+    inflightRequests.delete(r);
     const err = r.failure()?.errorText ?? "";
     if (err === "net::ERR_ABORTED" && r.url() === dbUrl) ignored.aborted++;
     else if (offline && err === "net::ERR_INTERNET_DISCONNECTED" && r.url() === hierarchyUrl) ignored.offline++;
+    else if (probeActive && r.url() === probeUrl) ignored.probe++;
     else unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
@@ -147,6 +124,10 @@ export async function run({ page, context, baseUrl, timeout }) {
     }
     if (offline && url === hierarchyUrl && /Failed to load resource.*ERR_INTERNET_DISCONNECTED/.test(msg.text())) {
       ignored.offline++;
+      return;
+    }
+    if (probeActive && (url === probeUrl || /ERR_FAILED|ERR_INTERNET_DISCONNECTED/i.test(msg.text()))) {
+      ignored.probe++;
       return;
     }
     unexpected.push(`console.error: ${msg.text()} ${url}`);
@@ -163,8 +144,6 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   // --- Unduhan ikon manifest (D-029 opsi B). ---
-  // Chromium mengunduh ikon manifest di latar belakang; navigasi di tengah unduhan membatalkannya
-  // (net::ERR_ABORTED). Karena itu setiap goto/reload didahului tunggu sampai unduhan reda. G1 tetap ketat.
   const manifestIconUrls = new Set(
     ["icon-192.png", "icon-512.png", "icon-maskable-512.png"].map((file) => `${baseUrl}/assets/icons/${file}`),
   );
@@ -182,7 +161,6 @@ export async function run({ page, context, baseUrl, timeout }) {
   };
   page.on("requestfinished", iconSettled);
   page.on("requestfailed", iconSettled);
-  // Reda = tidak ada unduhan berjalan dan tidak ada aktivitas ikon selama quietMs; dibatasi maxMs.
   const settleIcons = async (quietMs = 1500, maxMs = 10000) => {
     const start = Date.now();
     while (Date.now() - start < maxMs) {
@@ -190,6 +168,31 @@ export async function run({ page, context, baseUrl, timeout }) {
       await page.waitForTimeout(100);
     }
   };
+
+  async function waitForSearchSettled() {
+    await page.waitForFunction(
+      () =>
+        Boolean(window.__search?.dbClient?.isReady()) &&
+        !document.querySelector('[data-role="sync-banner"]'),
+      null,
+      { timeout },
+    );
+    const deadline = Date.now() + timeout;
+    let quietRounds = 0;
+    while (Date.now() < deadline) {
+      const state = await page.evaluate(() => ({
+        ready: Boolean(window.__search?.dbClient?.isReady()),
+        banner: Boolean(document.querySelector('[data-role="sync-banner"]')),
+      }));
+      if (state.ready && !state.banner && inflightRequests.size === 0) {
+        quietRounds += 1;
+        if (quietRounds >= 3) return;
+      } else {
+        quietRounds = 0;
+      }
+      await page.waitForTimeout(50);
+    }
+  }
 
   // --- Bantuan halaman. ---
   const count = (value) => page.locator(role(value)).count();
@@ -206,6 +209,14 @@ export async function run({ page, context, baseUrl, timeout }) {
       [role(value), min],
       { timeout: ms },
     );
+  const openDrawer = async () => {
+    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
+  };
+  const closeDrawer = async () => {
+    await page.keyboard.press("Escape");
+    await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
+  };
   const searchBeras = async () => {
     await page.locator(role("search-input")).fill("beras", { timeout: ACT_MS });
     await waitRows("komoditas-row", 1, timeout);
@@ -217,17 +228,18 @@ export async function run({ page, context, baseUrl, timeout }) {
     });
   const readMarker = () => page.locator(role("search-input")).evaluate((el) => el.dataset.marker ?? null);
 
+  try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
 
   // ---------- Fase A: online, tanpa ?sw=1 ----------
   await page.goto(`${baseUrl}/index.html`, { waitUntil: "load", timeout }).catch(() => {});
 
-  await check("A1", "judul dan tema default sunset (mengikuti dark), toggle ke corporate bertahan sesudah reload, toggle kembali ke sunset", async () => {
+  await check("A1", "judul dan tema default dark (mengikuti media dark), toggle ke light bertahan sesudah reload, toggle kembali ke dark", async () => {
     const snap = () =>
       page.evaluate(() => ({
         title: document.title,
-        theme: document.documentElement.dataset.theme,
+        dark: document.documentElement.classList.contains("dark"),
         scheme: getComputedStyle(document.documentElement).colorScheme,
         stored: localStorage.getItem("spkrt-theme"),
       }));
@@ -235,6 +247,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const heading = await text("app-title");
     await page.locator(role("theme-toggle")).click({ timeout: ACT_MS });
     const afterFirstClick = await snap();
+    await waitForSearchSettled();
     await settleIcons();
     await page.reload({ waitUntil: "load", timeout }).catch(() => {});
     await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
@@ -244,45 +257,45 @@ export async function run({ page, context, baseUrl, timeout }) {
     const ok =
       initial.title === "SPKRT Toolkit" &&
       heading === "SPKRT Toolkit" &&
-      initial.theme === "sunset" &&
+      initial.dark === true &&
       initial.scheme.includes("dark") &&
-      afterFirstClick.theme === "corporate" &&
+      afterFirstClick.dark === false &&
       afterFirstClick.scheme.includes("light") &&
-      afterFirstClick.stored === "corporate" &&
-      afterReload.theme === "corporate" &&
+      afterFirstClick.stored === "light" &&
+      afterReload.dark === false &&
       afterReload.scheme.includes("light") &&
-      afterSecondClick.theme === "sunset" &&
+      afterSecondClick.dark === true &&
       afterSecondClick.scheme.includes("dark") &&
-      afterSecondClick.stored === "sunset";
+      afterSecondClick.stored === "dark";
     return [
       ok,
       JSON.stringify({ initial, afterFirstClick, afterReload, afterSecondClick, heading }),
     ];
   });
 
-  await check("A2", "header >= 44 px, drawer brand + menu tanpa padding/radius + collapse Lembar Bantu, panel cari aktif, footer SPKRT Toolkit", async () => {
+  await check("A2", "header >= 44 px, drawer brand + menu tanpa radius + collapse Lembar Bantu, panel cari aktif, footer SPKRT Toolkit", async () => {
     const headerBoxes = {};
     for (const value of ["menu-button", "update-button", "theme-toggle"]) {
       const box = await page.locator(role(value)).boundingBox();
       headerBoxes[value] = { w: box?.width ?? 0, h: box?.height ?? 0 };
     }
     const headerOk = Object.values(headerBoxes).every((b) => Math.round(b.w) >= 44 && Math.round(b.h) >= 44);
-    const drawerClosed = !(await page.locator(role("app-drawer")).isChecked());
-    const navCariActive = await page.locator(role("nav-cari")).evaluate(
-      (el) => el.classList.contains("menu-active") && el.getAttribute("aria-current") === "page",
-    );
-    const navLkInactive = await page.locator(role("nav-lk")).evaluate(
-      (el) => !el.classList.contains("menu-active") && el.getAttribute("aria-current") === null,
-    );
-    const navSInactive = await page.locator(role("nav-s")).evaluate(
-      (el) => !el.classList.contains("menu-active") && el.getAttribute("aria-current") === null,
-    );
+    const drawerClosedInitially = !(await page.locator(role("nav-cari")).isVisible());
     const panelCari = await page.locator(role("panel-cari")).isVisible();
     const panelLk = await page.locator(role("panel-lk")).isVisible();
     const panelS = await page.locator(role("panel-s")).isVisible();
+
+    await openDrawer();
+    const navCariActive = await page.locator(role("nav-cari")).evaluate(
+      (el) => el.getAttribute("aria-current") === "page",
+    );
+    const navLkInactive = await page.locator(role("nav-lk")).evaluate(
+      (el) => el.getAttribute("aria-current") === null,
+    );
+    const navSInactive = await page.locator(role("nav-s")).evaluate(
+      (el) => el.getAttribute("aria-current") === null,
+    );
     const footerText = await text("app-version");
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
-    await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
     const menuHeights = {};
     for (const value of ["nav-cari", "nav-lembar", "nav-lk", "nav-s"]) {
       menuHeights[value] = (await page.locator(role(value)).boundingBox())?.height ?? 0;
@@ -290,14 +303,13 @@ export async function run({ page, context, baseUrl, timeout }) {
     const drawerStructure = await page.evaluate(() => {
       const brand = document.querySelector('[data-role="drawer-brand"]');
       const brandImg = brand?.querySelector("img");
-      const menu = document.querySelector("aside ul.menu");
+      const menu = document.querySelector('nav[aria-label="Menu utama"]');
       const navCari = document.querySelector('[data-role="nav-cari"]');
       const lembar = document.querySelector('[data-role="nav-lembar"]');
       const navLk = document.querySelector('[data-role="nav-lk"]');
       const navS = document.querySelector('[data-role="nav-s"]');
       const details = lembar?.parentElement;
       const brandStyle = brand ? getComputedStyle(brand) : null;
-      const menuStyle = menu ? getComputedStyle(menu) : null;
       const navCariRect = navCari?.querySelector("span")?.getBoundingClientRect();
       const navLkRect = navLk?.querySelector("span")?.getBoundingClientRect();
       const navSRect = navS?.querySelector("span")?.getBoundingClientRect();
@@ -310,7 +322,6 @@ export async function run({ page, context, baseUrl, timeout }) {
         brandImgSize: brandImg ? Math.round(brandImg.getBoundingClientRect().width) : 0,
         brandDivider: brandStyle ? parseFloat(brandStyle.borderBottomWidth) > 0 : false,
         brandAboveMenu: Boolean(brandRect && menuRect && brandRect.bottom <= menuRect.top),
-        menuPadding: menuStyle?.padding ?? null,
         navCariRadius: navCari ? getComputedStyle(navCari).borderRadius : null,
         lembarRadius: lembar ? getComputedStyle(lembar).borderRadius : null,
         navLkRadius: navLk ? getComputedStyle(navLk).borderRadius : null,
@@ -319,7 +330,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         detailsTag: details?.tagName ?? null,
         detailsOpen: details?.open ?? false,
         lembarHasSvg: Boolean(lembar?.querySelector("svg")),
-        subButtonCount: details?.querySelectorAll(":scope > ul button").length ?? 0,
+        subButtonCount: details?.querySelectorAll(":scope > div button").length ?? 0,
         navLkHasSvg: Boolean(navLk?.querySelector("svg")),
         navSHasSvg: Boolean(navS?.querySelector("svg")),
         navLkIndented: Boolean(navLkRect && navCariRect && navLkRect.x > navCariRect.x),
@@ -338,13 +349,12 @@ export async function run({ page, context, baseUrl, timeout }) {
       const lembar = document.querySelector('[data-role="nav-lembar"]');
       const lk = document.querySelector('[data-role="nav-lk"]');
       const s = document.querySelector('[data-role="nav-s"]');
-      const drawer = document.querySelector('[data-role="app-drawer"]');
       const panelCariEl = document.querySelector('[data-role="panel-cari"]');
       return {
         detailsClosed: lembar?.parentElement?.open === false,
         lkHidden: lk?.checkVisibility?.() === false,
         sHidden: s?.checkVisibility?.() === false,
-        drawerOpen: drawer?.checked === true,
+        drawerOpen: document.querySelector('[data-role="nav-cari"]')?.checkVisibility?.() === true,
         panelCariVisible: panelCariEl?.checkVisibility?.() === true,
       };
     });
@@ -360,16 +370,15 @@ export async function run({ page, context, baseUrl, timeout }) {
       const lembar = document.querySelector('[data-role="nav-lembar"]');
       const lk = document.querySelector('[data-role="nav-lk"]');
       const s = document.querySelector('[data-role="nav-s"]');
-      const drawer = document.querySelector('[data-role="app-drawer"]');
       return {
         detailsOpen: lembar?.parentElement?.open === true,
         lkVisible: lk?.checkVisibility?.() === true,
         sVisible: s?.checkVisibility?.() === true,
-        drawerOpen: drawer?.checked === true,
+        drawerOpen: document.querySelector('[data-role="nav-cari"]')?.checkVisibility?.() === true,
       };
     });
-    await page.keyboard.press("Escape");
-    const closedAfterEsc = !(await page.locator(role("app-drawer")).isChecked());
+    await closeDrawer();
+    const closedAfterEsc = !(await page.locator(role("nav-cari")).isVisible());
     const structureOk =
       drawerStructure.brandText === "SPKRT Toolkit" &&
       drawerStructure.brandImgComplete &&
@@ -377,7 +386,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       drawerStructure.brandImgSize === 32 &&
       drawerStructure.brandDivider &&
       drawerStructure.brandAboveMenu &&
-      drawerStructure.menuPadding === "0px" &&
       drawerStructure.navCariRadius === "0px" &&
       drawerStructure.lembarRadius === "0px" &&
       drawerStructure.navLkRadius === "0px" &&
@@ -393,7 +401,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       drawerStructure.navSIndented;
     return [
       headerOk &&
-        drawerClosed &&
+        drawerClosedInitially &&
         navCariActive &&
         navLkInactive &&
         navSInactive &&
@@ -413,15 +421,12 @@ export async function run({ page, context, baseUrl, timeout }) {
         afterExpand.sVisible &&
         afterExpand.drawerOpen &&
         closedAfterEsc,
-      `header=${JSON.stringify(headerBoxes)} menuH=${JSON.stringify(menuHeights)} structure=${JSON.stringify(drawerStructure)} collapse=${JSON.stringify(afterCollapse)} expand=${JSON.stringify(afterExpand)} drawer=${drawerClosed}/${closedAfterEsc}`,
+      `header=${JSON.stringify(headerBoxes)} menuH=${JSON.stringify(menuHeights)} structure=${JSON.stringify(drawerStructure)} collapse=${JSON.stringify(afterCollapse)} expand=${JSON.stringify(afterExpand)} drawer=${drawerClosedInitially}/${closedAfterEsc}`,
     ];
   });
 
-  // T-032, D-050: teks tiap item menu drawer berada di tengah vertikal item (|pusatY(item) - pusatY(span teks)| <= 1 px)
-  // tanpa menyusutkan tinggi item (>= 44 px). Drawer dibuka lalu ditutup lagi agar keadaan awal cek berikutnya tetap sama.
   await check("menuTengah", "teks item menu drawer rata tengah vertikal (selisih pusat <= 1 px, tinggi >= 44 px)", async () => {
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
-    await page.locator(role("nav-cari")).waitFor({ state: "visible", timeout: ACT_MS });
+    await openDrawer();
     await page.waitForFunction(
       () =>
         document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === true &&
@@ -452,8 +457,8 @@ export async function run({ page, context, baseUrl, timeout }) {
       }
       return out;
     });
-    await page.keyboard.press("Escape");
-    const closed = !(await page.locator(role("app-drawer")).isChecked());
+    await closeDrawer();
+    const closed = !(await page.locator(role("nav-cari")).isVisible());
     const entries = Object.entries(measured);
     const centered = entries.every(([, m]) => m !== null && m.gap <= 1);
     const tallEnough = entries.every(([, m]) => m !== null && Math.round(m.height) >= 44);
@@ -472,31 +477,34 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   await check("A4", "drawer beralih panel tanpa membongkar state dan Escape menutup drawer", async () => {
     const before = await count("komoditas-row");
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await openDrawer();
     await page.locator(role("nav-lk")).click({ timeout: ACT_MS });
-    const drawerClosedLk = !(await page.locator(role("app-drawer")).isChecked());
+    await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
+    const drawerClosedLk = !(await page.locator(role("nav-cari")).isVisible());
     const lkVisible = await page.locator(role("panel-lk")).isVisible();
     const lkText = await text("panel-lk");
     const cariHidden = !(await page.locator(role("panel-cari")).isVisible());
     const cariAttached = (await count("panel-cari")) === 1;
-    const navLkActive = await page.locator(role("nav-lk")).evaluate(
-      (el) => el.classList.contains("menu-active") && el.getAttribute("aria-current") === "page",
-    );
 
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await openDrawer();
+    const navLkActive = await page.locator(role("nav-lk")).evaluate(
+      (el) => el.getAttribute("aria-current") === "page",
+    );
     await page.locator(role("nav-s")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
     const sVisible = await page.locator(role("panel-s")).isVisible();
     const sText = await text("panel-s");
 
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
-    const opened = await page.locator(role("app-drawer")).isChecked();
-    await page.keyboard.press("Escape");
-    const closedEsc = !(await page.locator(role("app-drawer")).isChecked());
+    await openDrawer();
+    const opened = await page.locator(role("nav-cari")).isVisible();
+    await closeDrawer();
+    const closedEsc = !(await page.locator(role("nav-cari")).isVisible());
     const sStillVisible = await page.locator(role("panel-s")).isVisible();
 
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await openDrawer();
     await page.locator(role("nav-cari")).click({ timeout: ACT_MS });
-    const drawerClosedCari = !(await page.locator(role("app-drawer")).isChecked());
+    await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
+    const drawerClosedCari = !(await page.locator(role("nav-cari")).isVisible());
     const cariVisible = await page.locator(role("panel-cari")).isVisible();
     const value = await page.locator(role("search-input")).inputValue({ timeout: ACT_MS });
     const after = await count("komoditas-row");
@@ -508,7 +516,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         cariAttached &&
         navLkActive &&
         sVisible &&
-        sText.includes("Dokumen S: Keterangan ART") &&
+        sText.includes("Dokumen S") &&
         opened &&
         closedEsc &&
         sStillVisible &&
@@ -535,7 +543,6 @@ export async function run({ page, context, baseUrl, timeout }) {
   await check("A7", "bilah cari tetap menempel sesudah digulir", async () => {
     await page.locator(role("search-input")).fill("", { timeout: ACT_MS });
     await waitRows("hierarchy-row", 12, ACT_MS);
-    // Viewport dipendekkan agar 12 baris pasti bisa digulir melewati header (bukan lulus hampa).
     await page.setViewportSize({ width: 390, height: 480 });
     try {
       const r = await page.evaluate(async () => {
@@ -556,9 +563,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       icon: document.querySelector('link[rel="icon"]')?.href ?? null,
       apple: document.querySelector('link[rel="apple-touch-icon"]')?.href ?? null,
     }));
-    // Diambil lewat page.request, bukan fetch halaman: sejak context.route tiruan api.github.com dipasang di
-    // awal (T-029), fetch halaman ke favicon.ico (yang juga diminta Chromium sendiri) gagal "Failed to fetch";
-    // page.request tidak lewat intersepsi route dan tetap membuktikan berkas bisa diambil dari server.
     const sizeOf = async (url) => {
       if (!url) return { ok: false, bytes: 0 };
       const res = await page.request.get(url);
@@ -588,17 +592,18 @@ export async function run({ page, context, baseUrl, timeout }) {
       installed: localStorage.getItem("spkrt-app-version"),
     }));
   const reloadClean = async () => {
+    await waitForSearchSettled();
     await settleIcons();
     await page.reload({ waitUntil: "load", timeout }).catch(() => {});
     await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
   };
-  // Rasio kontras dihitung dari piksel kanvas agar warna oklch/color-mix DaisyUI ikut terbaca.
   const measureContrast = () =>
     page.evaluate(() => {
+      const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
       const rgb = (css) => {
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 1;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, 1, 1);
         ctx.fillStyle = css;
         ctx.fillRect(0, 0, 1, 1);
         const d = ctx.getImageData(0, 0, 1, 1).data;
@@ -614,17 +619,19 @@ export async function run({ page, context, baseUrl, timeout }) {
       };
       const label = document.querySelector('[data-role="update-label"]');
       const button = document.querySelector('[data-role="app-update-button"]');
-      const aside = document.querySelector("aside");
+      const sheet = document.querySelector('[data-slot="sheet-content"]');
       const labelStyle = getComputedStyle(label);
       const buttonStyle = getComputedStyle(button);
       return {
-        label: ratio(rgb(labelStyle.color), rgb(getComputedStyle(aside).backgroundColor)),
+        label: ratio(rgb(labelStyle.color), rgb(getComputedStyle(sheet).backgroundColor)),
         button: ratio(rgb(buttonStyle.color), rgb(buttonStyle.backgroundColor)),
       };
     });
 
   await check("A9", "repo tanpa release (404): label, tombol, dan nomor versi tersembunyi; 404 teramati tanpa galat lain", async () => {
+    await openDrawer();
     const ui = await versionUi();
+    await closeDrawer();
     return [
       releaseState.calls >= 1 &&
         ignored.releaseHttp >= 1 &&
@@ -644,43 +651,49 @@ export async function run({ page, context, baseUrl, timeout }) {
       localStorage.removeItem("spkrt-app-version");
     });
     await reloadClean();
+    await openDrawer();
     await waitText("app-version", "SPKRT Toolkit v1", timeout);
     const ui = await versionUi();
+    await closeDrawer();
     return [ui.labelHidden && ui.buttonHidden && ui.installed === "v1", JSON.stringify(ui)];
   });
 
-  await check("A11", "release v2: label 'Versi v2 tersedia' dan tombol 'Update aplikasi' muncul (44 px, kontras >= 4,5:1 di dua tema)", async () => {
+  await check("A11", "release v2: label 'Versi v2 tersedia' dan tombol 'Update aplikasi' muncul (44 px, kontras >= 4,5:1 di terang & gelap)", async () => {
     releaseState.tag = "v2";
     const callsBefore = releaseState.calls;
     await page.evaluate(() => {
       localStorage.setItem("spkrt-release-check", JSON.stringify({ tag: "v1", at: 0 }));
       window.dispatchEvent(new Event("online"));
     });
-    await page.waitForFunction(
-      () => document.querySelector('[data-role="update-label"]')?.hidden === false,
-      null,
-      { timeout },
-    );
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
-    await page.locator(role("app-update-button")).waitFor({ state: "visible", timeout: ACT_MS });
+    await openDrawer();
+    await page.locator(role("app-update-button")).waitFor({ state: "visible", timeout });
     const ui = await versionUi();
     const buttonInfo = await page.locator(role("app-update-button")).evaluate((el) => ({
       text: el.textContent.trim(),
       hasSvg: Boolean(el.querySelector("svg")),
       height: el.getBoundingClientRect().height,
     }));
-    const original = await page.evaluate(() => document.documentElement.dataset.theme);
+    const originallyDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
     const ratios = {};
-    for (const theme of ["corporate", "sunset"]) {
-      await page.evaluate((value) => {
-        document.documentElement.dataset.theme = value;
-      }, theme);
-      ratios[theme] = await measureContrast();
+    for (const dark of [false, true]) {
+      await page.evaluate(async (value) => {
+        document.documentElement.classList.toggle("dark", value);
+        const raf = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        await raf();
+        await raf();
+        for (let i = 0; i < 6; i++) {
+          const active = document.getAnimations({ subtree: true }).filter((a) => a.playState === "running");
+          if (active.length === 0) break;
+          await Promise.allSettled(active.map((a) => a.finished));
+          await raf();
+        }
+      }, dark);
+      ratios[dark ? "dark" : "light"] = await measureContrast();
     }
     await page.evaluate((value) => {
-      document.documentElement.dataset.theme = value;
-    }, original);
-    await page.keyboard.press("Escape");
+      document.documentElement.classList.toggle("dark", value);
+    }, originallyDark);
+    await closeDrawer();
     const contrastOk = Object.values(ratios).every((r) => r.label >= 4.5 && r.button >= 4.5);
     return [
       releaseState.calls === callsBefore + 1 &&
@@ -695,20 +708,30 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   await check("A12", "tombol update: memuat ulang, versi v2 tersimpan, label dan tombol hilang", async () => {
+    await waitForSearchSettled();
     await settleIcons();
-    await page.locator(role("menu-button")).click({ timeout: ACT_MS });
+    await openDrawer();
     await page.locator(role("app-update-button")).waitFor({ state: "visible", timeout: ACT_MS });
     const loaded = page.waitForEvent("load", { timeout });
     await page.locator(role("app-update-button")).click({ timeout: ACT_MS });
     await loaded;
     await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
+    await openDrawer();
     await waitText("app-version", "SPKRT Toolkit v2", timeout);
     const ui = await versionUi();
+    await closeDrawer();
     return [ui.labelHidden && ui.buttonHidden && ui.installed === "v2", JSON.stringify(ui)];
   });
 
   // ---------- Fase B: ?sw=1 ----------
+  await waitForSearchSettled();
   await settleIcons();
+  // Tanam cache spkrt-shell-v14 sebelum SW baru aktif untuk menguji pembersihan cache lama (Task 8).
+  await page.evaluate(async (oldName) => {
+    const cache = await caches.open(oldName);
+    await cache.put("./index.html", new Response("old"));
+  }, OLD_SHELL_CACHE);
+
   await page.goto(`${baseUrl}/index.html?sw=1`, { waitUntil: "load", timeout }).catch(() => {});
 
   await check("B1", "service worker terdaftar, aktif, dan mengendalikan halaman", async () => {
@@ -742,19 +765,33 @@ export async function run({ page, context, baseUrl, timeout }) {
         }
         return { keys, shells, missing, paths };
       },
-      [SHELL_PREFIX, [...LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
+      [SHELL_PREFIX, [...REQUIRED_LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
     );
 
-  await check("B2", "satu cache shell berisi 33 berkas lokal dan 5 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi aset build, rules, ikon, dan 2 URL CDN", async () => {
     const r = await inspectShell();
-    return [r.shells.length === 1 && r.missing.length === 0, `shells=${r.shells} missing=${r.missing}`];
+    const hasAppJs = r.paths.some((p) => /^\/assets\/index-[^/]+\.js$/.test(p));
+    const hasAppCss = r.paths.some((p) => /^\/assets\/index-[^/]+\.css$/.test(p));
+    const hasWorkerJs = r.paths.some((p) => /^\/assets\/db-worker-[^/]+\.js$/.test(p));
+    return [
+      r.shells.length === 1 &&
+        r.shells[0] !== OLD_SHELL_CACHE &&
+        r.missing.length === 0 &&
+        hasAppJs &&
+        hasAppCss &&
+        hasWorkerJs,
+      `shells=${r.shells} missing=${r.missing} js=${hasAppJs} css=${hasAppCss} worker=${hasWorkerJs} entri=${r.paths.length}`,
+    ];
   });
 
-  await check("B3", "cache data selamat dan cache shell tanpa /data/", async () => {
+  await check("B3", "cache spkrt-shell-v14 terhapus saat aktivasi, spkrt-data-v1 selamat, dan cache shell tanpa /data/", async () => {
     const r = await inspectShell();
     const data = r.paths.filter((p) => p.startsWith("/data/"));
     return [
-      r.shells.length === 1 && r.keys.includes(DATA_CACHE) && data.length === 0,
+      r.shells.length === 1 &&
+        !r.keys.includes(OLD_SHELL_CACHE) &&
+        r.keys.includes(DATA_CACHE) &&
+        data.length === 0,
       `keys=${r.keys} data=${data}`,
     ];
   });
@@ -771,7 +808,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       const m = await session.send("Page.getAppManifest");
       const icons = JSON.parse(m.data || "{}").icons ?? [];
       const purposes = icons.map((icon) => icon.purpose);
-      // Informasi saja, tanpa ditegaskan: galat lingkungan (mis. in-incognito) mungkin muncul di Playwright.
       const install = await session.send("Page.getInstallabilityErrors").catch(() => ({ installabilityErrors: [] }));
       log.push(`info installability errorId=${JSON.stringify((install.installabilityErrors ?? []).map((e) => e.errorId))}`);
       return [
@@ -787,12 +823,6 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   // ---------- Fase C: reload offline ----------
-  // context.setOffline(true) hanya memutus request halaman; request yang dikirim service worker tetap
-  // lolos ke jaringan, sehingga SW yang meneruskan ke jaringan juga akan lulus reload offline. Karena itu
-  // request milik SW digagalkan lewat route dan dihitung: reload hanya bisa lulus bila SW melayani dari
-  // cache. Request lain diteruskan (fallback) ke setOffline. Sejak D-045 SW tidak lagi merevalidasi shell di
-  // latar belakang, jadi melayani dari cache tidak menyentuh jaringan sama sekali: penghitung itu tidak lagi
-  // naik sendiri di C1 dan dibuktikan efektif oleh C8, yang sengaja memancing request SW.
   let swBlocked = 0;
   const blockServiceWorkerNetwork = (route) => {
     if (route.request().serviceWorker()) {
@@ -801,9 +831,11 @@ export async function run({ page, context, baseUrl, timeout }) {
     }
     return route.fallback();
   };
+  await waitForSearchSettled();
   await settleIcons();
   await page.reload({ waitUntil: "load", timeout }).catch(() => {});
   await waitRows("hierarchy-row", 12, timeout).catch(() => {});
+  await waitForSearchSettled();
   await settleIcons();
   await context.route("**/*", blockServiceWorkerNetwork);
   offline = true;
@@ -820,7 +852,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  await check("C2", "gaya DaisyUI dan Tailwind dari cache", async () => {
+  await check("C2", "gaya Tailwind, Theme Sky, dan Montserrat lokal tersaji dari cache", async () => {
     await page.waitForFunction(
       () => {
         const input = document.querySelector('[data-role="search-input"]');
@@ -831,7 +863,16 @@ export async function run({ page, context, baseUrl, timeout }) {
       null,
       { timeout: ACT_MS },
     );
-    return [true, "border=1px height=44px"];
+    const r = await page.evaluate(() => {
+      const titleEl = document.querySelector('[data-role="app-title"]');
+      return {
+        dark: document.documentElement.classList.contains("dark"),
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        titleFont: titleEl ? getComputedStyle(titleEl).fontFamily : "",
+        montserratLoaded: document.fonts.check('700 18px "Montserrat"') || document.fonts.check("700 18px Montserrat"),
+      };
+    });
+    return [r.dark && /Montserrat/i.test(r.titleFont) && r.montserratLoaded, JSON.stringify(r)];
   });
 
   await check("C3", "12 hierarchy-row dan badge Offline", async () => {
@@ -861,48 +902,67 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   await check("C6", "Cek Pembaruan offline memunculkan toast peringatan", async () => {
     await page.locator(role("update-button")).click({ timeout: ACT_MS });
+    await page.mouse.move(1, 400);
     await waitText("app-toast", "Offline: tidak bisa memeriksa pembaruan.", timeout);
-    const toastMeta = await page.locator(role("app-toast")).evaluate((el) => ({
-      role: el.getAttribute("role"),
-      warning: el.classList.contains("alert-warning"),
-    }));
+    const toastMeta = await page.locator(role("app-toast")).evaluate((el) => {
+      const item = el.closest("[data-sonner-toast]");
+      return {
+        type: item?.getAttribute("data-type") ?? null,
+        visible: item !== null,
+      };
+    });
     const enabled = await page.locator(role("update-button")).isEnabled();
     return [
-      enabled && toastMeta.role === "status" && toastMeta.warning,
+      enabled && toastMeta.visible && toastMeta.type === "warning",
       `enabled=${enabled} toast=${JSON.stringify(toastMeta)}`,
     ];
   });
 
   // C7 harus berada sebelum context.unroute: request SW ke jaringan masih digagalkan, jadi fetch berikut
-  // hanya lulus bila SW melayani keempat ikon dari cache (D-028 butir 3).
-  await check("C7", "ikon aplikasi tersaji offline dari cache service worker", async () => {
+  // hanya lulus bila SW melayani keempat ikon dan rules/blok-iv1.json dari cache (D-028, Task 8).
+  await check("C7", "ikon aplikasi dan rules/blok-iv1.json tersaji offline dari cache service worker", async () => {
     const urls = [
       "./assets/icons/icon-192.png",
       "./assets/icons/icon-maskable-512.png",
       "./assets/icons/apple-touch-icon.png",
       "./assets/icons/favicon.ico",
+      "./rules/blok-iv1.json",
     ];
     const r = await page.evaluate(async (list) => {
       const out = [];
       for (const url of list) {
         try {
           const res = await fetch(url);
-          out.push({ url, ok: res.ok, bytes: (await res.arrayBuffer()).byteLength });
+          const buf = await res.arrayBuffer();
+          let validJson = true;
+          if (url.endsWith(".json")) {
+            const parsed = JSON.parse(new TextDecoder().decode(buf));
+            validJson = Boolean(parsed && typeof parsed === "object");
+          }
+          out.push({ url, ok: res.ok && validJson, bytes: buf.byteLength });
         } catch (error) {
           out.push({ url, ok: false, bytes: 0, error: String(error) });
         }
       }
       return out;
     }, urls);
-    return [r.length === 4 && r.every((x) => x.ok && x.bytes > 0), JSON.stringify(r)];
+    return [r.length === 5 && r.every((x) => x.ok && x.bytes > 0), JSON.stringify(r)];
   });
 
-  // C8 (T-029, D-045; Review Focus plan): update aplikasi yang jaringannya putus di tengah jalan harus
-  // meninggalkan shell lama utuh. Karena SW tidak lagi menyentuh jaringan saat melayani dari cache, ini
-  // juga satu-satunya bukti bahwa pemblokiran request SW efektif (swBlocked naik), sehingga C1-C7 tidak
-  // lulus hampa. Harus sebelum context.unroute dan tanpa reload agar penanda halaman untuk D1 tetap ada.
-  await check("C8", "refresh-shell saat jaringan SW putus membalas ok false dan shell lama tetap utuh", async () => {
+  // C8: refresh-shell membalas { ok: false } dan probe cache-miss membuktikan pemblokiran jaringan SW aktif (swBlocked > before).
+  await check("C8", "refresh-shell membalas ok false, shell lama utuh, dan probe cache-miss membuktikan pemblokiran SW aktif", async () => {
     const before = swBlocked;
+    probeActive = true;
+    const probeFailed = await page.evaluate(async (path) => {
+      try {
+        await fetch(path);
+        return false;
+      } catch {
+        return true;
+      }
+    }, `.${PROBE_PATH}`);
+    probeActive = false;
+
     const reply = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.ready;
       return await new Promise((resolve) => {
@@ -917,8 +977,8 @@ export async function run({ page, context, baseUrl, timeout }) {
     });
     const r = await inspectShell();
     return [
-      reply?.ok === false && swBlocked > before && r.shells.length === 1 && r.missing.length === 0,
-      `balasan=${JSON.stringify(reply)} request SW yang digagalkan=${swBlocked - before} shells=${r.shells} missing=${r.missing}`,
+      probeFailed && swBlocked > before && reply?.ok === false && r.shells.length === 1 && r.missing.length === 0,
+      `probeFailed=${probeFailed} balasan=${JSON.stringify(reply)} request SW yang digagalkan=${swBlocked - before} shells=${r.shells} missing=${r.missing}`,
     ];
   });
 
@@ -926,18 +986,24 @@ export async function run({ page, context, baseUrl, timeout }) {
   await context.unroute("**/*", blockServiceWorkerNetwork).catch(() => {});
   await context.setOffline(false);
   offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
 
   await check("D1", "database sudah terbaru memunculkan toast sukses dan halaman cari tidak dipasang ulang", async () => {
     await page.locator(role("net-badge")).waitFor({ state: "hidden", timeout: ACT_MS });
+    await page.locator(role("app-toast")).waitFor({ state: "hidden", timeout: ACT_MS });
     await setMarker();
     await page.locator(role("update-button")).click({ timeout: ACT_MS });
+    await page.mouse.move(1, 400);
     await waitText("app-toast", "Database sudah terbaru.", timeout);
-    const success = await page.locator(role("app-toast")).evaluate((el) => el.classList.contains("alert-success"));
+    const toastType = await page.locator(role("app-toast")).evaluate((el) =>
+      el.closest("[data-sonner-toast]")?.getAttribute("data-type") ?? null,
+    );
     const marker = await readMarker();
-    return [success && marker === "lama", `success=${success} marker=${marker}`];
+    return [toastType === "success" && marker === "lama", `toastType=${toastType} marker=${marker}`];
   });
 
   await check("D2", "database diperbarui: spinner saat cek, toast peringatan, halaman cari dipasang ulang", async () => {
+    await page.locator(role("app-toast")).waitFor({ state: "hidden", timeout: ACT_MS });
     await page.route("**/data/hierarchy.json", async (route) => {
       const response = await route.fetch();
       const json = await response.json();
@@ -946,22 +1012,32 @@ export async function run({ page, context, baseUrl, timeout }) {
     });
     await setMarker();
     await page.locator(role("update-button")).click({ timeout: ACT_MS });
+    await page.mouse.move(1, 400);
     const duringCheck = await page.evaluate(() => {
       const btn = document.querySelector('[data-role="update-button"]');
       return {
         disabled: btn?.disabled === true,
-        spinner: Boolean(btn?.querySelector(".loading.loading-spinner")),
+        ariaBusy: btn?.getAttribute("aria-busy") === "true",
+        spinner: Boolean(btn?.querySelector("svg.animate-spin")),
       };
     });
     await waitText("app-toast", "Versi database belum cocok; muat ulang nanti.", timeout);
-    const warning = await page.locator(role("app-toast")).evaluate((el) => el.classList.contains("alert-warning"));
+    const toastType = await page.locator(role("app-toast")).evaluate((el) =>
+      el.closest("[data-sonner-toast]")?.getAttribute("data-type") ?? null,
+    );
     const marker = await readMarker();
     await waitRows("hierarchy-row", 12, timeout);
     const rows = await count("hierarchy-row");
     const found = await searchBeras();
     return [
-      duringCheck.disabled && duringCheck.spinner && warning && marker === null && rows === 12 && found >= 1,
-      `during=${JSON.stringify(duringCheck)} warning=${warning} marker=${marker} rows=${rows} komoditas=${found}`,
+      duringCheck.disabled &&
+        duringCheck.ariaBusy &&
+        duringCheck.spinner &&
+        toastType === "warning" &&
+        marker === null &&
+        rows === 12 &&
+        found >= 1,
+      `during=${JSON.stringify(duringCheck)} toastType=${toastType} marker=${marker} rows=${rows} komoditas=${found}`,
     ];
   });
 
@@ -978,13 +1054,18 @@ export async function run({ page, context, baseUrl, timeout }) {
   await page.waitForTimeout(RELEASE_MS);
 
   log.push(`info unduhan ikon manifest teramati=${iconRequests} belum selesai=${pendingIcons.size}`);
-  log.push(`sinyal diizinkan: ERR_ABORTED .sqlite=${ignored.aborted} offline hierarchy=${ignored.offline}`);
+  log.push(
+    `sinyal diizinkan: ERR_ABORTED .sqlite=${ignored.aborted} offline hierarchy=${ignored.offline} probe=${ignored.probe}`,
+  );
   record(
     "G1",
     "tidak ada sinyal browser tak terduga",
     shellSeen && unexpected.length === 0,
     unexpected.length ? unexpected.join(" ; ") : `shellSeen=${shellSeen}`,
   );
+  } catch (error) {
+    record("FATAL", "skenario berhenti sebelum selesai", false, String(error?.stack ?? error));
+  }
   log.push(`RESULT pwa_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);
   return { pass, fail, logText: log.join("\n") + "\n", allowBrowserErrors: true };
 }

@@ -24,6 +24,7 @@ export interface CheckOptions {
     Promise<{ ok: boolean; json(): Promise<unknown> } | null | undefined>;
   storage?: VersionStorage | null;
   now?: () => number;
+  installed?: string | null;
 }
 export interface WorkerLike {
   state: string;
@@ -49,7 +50,8 @@ export interface ApplyOptions {
 }
 
 const NO_VERSION: Readonly<VersionInfo> = Object.freeze({ installed: null, latest: null, available: false });
-const emptyResult = (): VersionInfo => ({ ...NO_VERSION });
+const emptyResult = (embedded: string | null = null): VersionInfo =>
+  embedded !== null ? { installed: embedded, latest: null, available: false } : { ...NO_VERSION };
 
 // Akses storage bisa melempar (diblokir, kuota); semuanya ditelan.
 function readItem(storage: VersionStorage | null | undefined, key: string) {
@@ -89,8 +91,11 @@ function readLastCheck(storage: VersionStorage | null | undefined) {
   }
 }
 
-/** Gabungkan tag terbaru dengan tag terpasang; cek pertama menjadikan tag terbaru sebagai terpasang. */
-function resolveResult(storage: VersionStorage | null | undefined, latest: string): VersionInfo {
+/** Gabungkan tag terbaru dengan tag terpasang; versi tertanam mengalahkan simpanan, cek pertama menjadikan tag terbaru sebagai terpasang. */
+function resolveResult(storage: VersionStorage | null | undefined, latest: string, embedded: string | null): VersionInfo {
+  if (embedded !== null) {
+    return { installed: embedded, latest, available: embedded !== latest };
+  }
   let installed = validTag(readItem(storage, VERSION_KEY));
   if (installed === null) {
     installed = latest;
@@ -105,15 +110,16 @@ function resolveResult(storage: VersionStorage | null | undefined, latest: strin
  * galat jaringan tidak dicatat agar cek bisa jalan segera saat tersambung kembali.
  */
 export async function checkVersion(
-  { fetchImpl = globalThis.fetch?.bind(globalThis), storage, now = Date.now }: CheckOptions = {},
+  { fetchImpl = globalThis.fetch?.bind(globalThis), storage, now = Date.now, installed }: CheckOptions = {},
 ): Promise<VersionInfo> {
+  const embedded = validTag(installed);
   try {
     const current = now();
     const last = readLastCheck(storage);
     if (last) {
       const elapsed = current - last.at;
       if (elapsed >= 0 && elapsed < CHECK_INTERVAL_MS) {
-        return last.tag === null ? emptyResult() : resolveResult(storage, last.tag);
+        return last.tag === null ? emptyResult(embedded) : resolveResult(storage, last.tag, embedded);
       }
     }
 
@@ -121,7 +127,7 @@ export async function checkVersion(
     try {
       response = await fetchImpl!(RELEASE_URL, { headers: { Accept: "application/vnd.github+json" } });
     } catch {
-      return emptyResult();
+      return emptyResult(embedded);
     }
 
     let tag = null;
@@ -133,9 +139,9 @@ export async function checkVersion(
       }
     }
     writeItem(storage, CHECK_KEY, JSON.stringify({ tag, at: current }));
-    return tag === null ? emptyResult() : resolveResult(storage, tag);
+    return tag === null ? emptyResult(embedded) : resolveResult(storage, tag, embedded);
   } catch {
-    return emptyResult();
+    return emptyResult(embedded);
   }
 }
 

@@ -11,9 +11,10 @@ import { cn } from "@/lib/utils"
 interface AppHeaderProps {
   drawerOpen: boolean
   onOpenDrawer: () => void
+  onDbUpdated?: () => void
 }
 
-export function AppHeader({ drawerOpen, onOpenDrawer }: AppHeaderProps) {
+export function AppHeader({ drawerOpen, onOpenDrawer, onDbUpdated }: AppHeaderProps) {
   const { dbClient, syncManager, ensureDb } = useServices()
   const [online, setOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true,
@@ -38,6 +39,9 @@ export function AppHeader({ drawerOpen, onOpenDrawer }: AppHeaderProps) {
         await ensureDb()
       }
       const result = await syncManager.syncDatabase(dbClient)
+      if (result.updated === true) {
+        onDbUpdated?.()
+      }
       showAppToast(toastSpec(result))
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error ?? "")

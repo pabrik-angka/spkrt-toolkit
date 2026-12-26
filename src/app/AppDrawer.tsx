@@ -18,17 +18,18 @@ interface AppDrawerProps {
 
 export function AppDrawer({ open, onOpenChange, activePanel, onSelectPanel }: AppDrawerProps) {
   const { storage } = useServices()
+  const embeddedVersion = typeof __APP_VERSION__ === "string" && __APP_VERSION__.trim() ? __APP_VERSION__.trim() : null
   const [versionInfo, setVersionInfo] = useState<VersionInfo>({
-    installed: null,
+    installed: embeddedVersion,
     latest: null,
     available: false,
   })
   const [updating, setUpdating] = useState(false)
 
   const refreshVersion = useCallback(async () => {
-    const result = await checkVersion({ storage })
+    const result = await checkVersion({ storage, installed: embeddedVersion })
     setVersionInfo(result)
-  }, [storage])
+  }, [storage, embeddedVersion])
 
   useEffect(() => {
     if (typeof navigator === "undefined" || navigator.onLine !== false) {
