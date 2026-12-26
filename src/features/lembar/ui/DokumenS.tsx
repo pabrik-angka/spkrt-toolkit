@@ -154,65 +154,20 @@ export function DokumenS({
 
   const loadConflicts = useCallback(async () => {
     const store = storeRef.current
-    if (!store) return
+    if (!store) return []
     const token = ++conflictTokenRef.current
     try {
       const found = await store.conflicts()
-      if (token !== conflictTokenRef.current || destroyedRef.current) return
+      if (token !== conflictTokenRef.current || destroyedRef.current) return []
       conflictsRef.current = found
       setConflicts(found)
+      return found
     } catch (caught) {
-      if (token !== conflictTokenRef.current || destroyedRef.current) return
+      if (token !== conflictTokenRef.current || destroyedRef.current) return []
       setConflictError(`Salinan cadangan tidak bisa diperiksa: ${(caught as Error | undefined)?.message ?? caught}`)
+      return []
     }
   }, [])
-
-  const runSave = useCallback(
-    async (id: string) => {
-      const rt = rtMapRef.current.get(id)
-      const store = storeRef.current
-      if (!rt || !store || destroyedRef.current) return
-      const startRev = revRef.current.get(id) ?? 0
-      if (!persistAskedRef.current) {
-        persistAskedRef.current = true
-        void requestPersistence()
-      }
-      try {
-        const saved = await store.save(rt)
-        const latest = rtMapRef.current.get(id)
-        if (latest) {
-          rtMapRef.current.set(id, { ...latest, dibuat: saved.dibuat, diubah: saved.diubah })
-          syncRtsFromRef()
-        }
-        failedRef.current.delete(id)
-        if ((revRef.current.get(id) ?? 0) === startRev) {
-          unsavedRef.current.delete(id)
-        }
-        // Kotak bentrok menampilkan jumlah baris dan waktu versi utama: segarkan sesudah disimpan.
-        if (conflictsRef.current.some((item) => item.id === id)) await loadConflicts()
-      } catch {
-        failedRef.current.add(id)
-      }
-      syncUnloadGuard()
-      refreshStatus()
-    },
-    [loadConflicts, refreshStatus, syncRtsFromRef, syncUnloadGuard],
-  )
-
-  const enqueue = useCallback((task: () => Promise<void>) => {
-    queueRef.current = queueRef.current.then(task, task)
-    return queueRef.current
-  }, [])
-
-  const touch = useCallback(
-    (id: string) => {
-      revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1)
-      unsavedRef.current.add(id)
-      syncUnloadGuard()
-      void enqueue(() => runSave(id))
-    },
-    [enqueue, runSave, syncUnloadGuard],
-  )
 
   const refreshList = useCallback(
     (nextTahun: number, nextTriwulan: number, nextOk: boolean) => {
@@ -244,12 +199,105 @@ export function DokumenS({
           }
         }
         syncRtsFromRef()
-        await loadConflicts()
+        const found = await loadConflicts()
+        if (token !== listTokenRef.current || destroyedRef.current || !nextOk || !store) return
+        // Id diakui hanya bila versi utama memang tampil bersama kotak bentrok (D-079).
+        for (const { id, utama } of found) {
+          const shown = rtMapRef.current.get(id)
+          if (!shown || unsavedRef.current.has(id)) continue
+          if (utama.tahun !== nextTahun || utama.triwulan !== nextTriwulan) continue
+          if (JSON.stringify([shown.art, shown.dicek]) === JSON.stringify([utama.art, utama.dicek])) {
+            store.acknowledge(id)
+          }
+        }
       })()
       refreshPromiseRef.current = promise
       return promise
     },
     [loadConflicts, syncRtsFromRef],
+  )
+
+  const reloadPeriod = useCallback(async () => {
+    const period = periodRef.current
+    void refreshList(period.tahun, period.triwulan, period.periodOk)
+    // Ganti periode di tengah jalan membuat muat ulang baru: tunggu yang terakhir.
+    let pending: Promise<void>
+    do {
+      pending = refreshPromiseRef.current
+      await pending
+    } while (pending !== refreshPromiseRef.current)
+  }, [refreshList])
+
+  const setLocked = useCallback((id: string, locked: boolean) => {
+    if (locked) lockedRef.current.add(id)
+    else lockedRef.current.delete(id)
+    setLockedIds(new Set(lockedRef.current))
+  }, [])
+
+  // Simpan yang berakhir di cadangan bisa berarti IndexedDB sudah pulih dengan isi berbeda (D-079):
+  // tampilkan versi utama dan kotak bentrok tanpa muat ulang halaman.
+  const showHeldConflict = useCallback(
+    async (id: string) => {
+      const found = await storeRef.current?.conflicts().catch(() => [])
+      if (destroyedRef.current || unsavedRef.current.has(id) || !found?.some((item) => item.id === id)) return false
+      setLocked(id, true)
+      try {
+        setConflictError("")
+        await reloadPeriod()
+      } finally {
+        setLocked(id, false)
+      }
+      return true
+    },
+    [reloadPeriod, setLocked],
+  )
+
+  const runSave = useCallback(
+    async (id: string) => {
+      const rt = rtMapRef.current.get(id)
+      const store = storeRef.current
+      if (!rt || !store || destroyedRef.current) return
+      const startRev = revRef.current.get(id) ?? 0
+      if (!persistAskedRef.current) {
+        persistAskedRef.current = true
+        void requestPersistence()
+      }
+      try {
+        const saved = await store.save(rt)
+        const latest = rtMapRef.current.get(id)
+        if (latest) {
+          rtMapRef.current.set(id, { ...latest, dibuat: saved.dibuat, diubah: saved.diubah })
+          syncRtsFromRef()
+        }
+        failedRef.current.delete(id)
+        if ((revRef.current.get(id) ?? 0) === startRev) {
+          unsavedRef.current.delete(id)
+        }
+        const shown = backendRef.current?.status() === "cadangan" && (await showHeldConflict(id))
+        // Kotak bentrok menampilkan jumlah baris dan waktu versi utama: segarkan sesudah disimpan.
+        if (!shown && conflictsRef.current.some((item) => item.id === id)) await loadConflicts()
+      } catch {
+        failedRef.current.add(id)
+      }
+      syncUnloadGuard()
+      refreshStatus()
+    },
+    [loadConflicts, refreshStatus, showHeldConflict, syncRtsFromRef, syncUnloadGuard],
+  )
+
+  const enqueue = useCallback((task: () => Promise<void>) => {
+    queueRef.current = queueRef.current.then(task, task)
+    return queueRef.current
+  }, [])
+
+  const touch = useCallback(
+    (id: string) => {
+      revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1)
+      unsavedRef.current.add(id)
+      syncUnloadGuard()
+      void enqueue(() => runSave(id))
+    },
+    [enqueue, runSave, syncUnloadGuard],
   )
 
   useEffect(() => {
@@ -426,12 +474,7 @@ export function DokumenS({
   }
 
   function handleResolve(id: string, pilihan: ConflictChoice) {
-    const unlock = () => {
-      lockedRef.current.delete(id)
-      setLockedIds(new Set(lockedRef.current))
-    }
-    lockedRef.current.add(id)
-    setLockedIds(new Set(lockedRef.current))
+    setLocked(id, true)
     void enqueue(async () => {
       try {
         const store = storeRef.current
@@ -444,17 +487,10 @@ export function DokumenS({
         }
         if (destroyedRef.current) return
         setConflictError(error)
-        const period = periodRef.current
-        void refreshList(period.tahun, period.triwulan, period.periodOk)
-        // Ganti periode di tengah jalan membuat muat ulang baru: tunggu yang terakhir.
-        let pending: Promise<void>
-        do {
-          pending = refreshPromiseRef.current
-          await pending
-        } while (pending !== refreshPromiseRef.current)
+        await reloadPeriod()
         refreshStatus()
       } finally {
-        unlock()
+        setLocked(id, false)
       }
     })
   }

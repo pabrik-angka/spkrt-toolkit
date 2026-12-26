@@ -24,6 +24,7 @@ type TieredBackend = Backend & {
   status?: () => string;
   conflicts?: () => Promise<Conflict[]>;
   resolve?: (id: string, pilihan: ConflictChoice) => Promise<void>;
+  acknowledge?: (id: string) => void;
 };
 type Clock = () => Date;
 
@@ -341,6 +342,11 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
     status: () => status,
     conflicts,
 
+    /** Versi utama RT ini sudah tampil bersama kotak bentrok: simpan berikutnya boleh ke primer (D-079). */
+    acknowledge(id: string) {
+      ownCopies.delete(id);
+    },
+
     async resolve(id: string, pilihan: ConflictChoice) {
       if (pilihan !== "utama" && pilihan !== "cadangan") throw new RangeError("Pilihan versi tidak dikenal.");
       const found = (await conflicts()).find((item) => item.id === id);
@@ -388,30 +394,31 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
       let orphan = false;
       // `keep`: salinan cadangan tidak boleh ditimpa atau dihapus (bentrok, atau tidak bisa dipastikan).
       let keep = false;
-      let unreadable = false;
+      // `held`: salinan sesi ini belum ditampilkan sebagai bentrok, jadi primer tidak disentuh (D-079).
+      let held = false;
       if (primary) {
         keep = !copy.ok;
         if (marked) {
           const existing = await settle(() => primary.get(obj.id));
-          unreadable = !existing.ok;
           orphan = existing.ok && !existing.value;
           keep = !existing.ok || Boolean(existing.value && !sameContent(existing.value, copy.value as StoredDoc));
+          held = keep && ownCopies.get(obj.id) === JSON.stringify(copy.value);
         }
-        const first = await settle(() => primary.put(obj));
-        if (first.ok) {
-          status = "utama";
-          // Salinan cadangan yang lama dibuang; galatnya tidak membatalkan simpan yang sudah berhasil.
-          if (!keep) await settle(() => secondary.delete(obj.id));
-          return;
-        }
-        // Salinan buatan instance ini boleh diperbarui selama primer tidak bisa dibaca (D-078).
-        const mine = unreadable && ownCopies.get(obj.id) === JSON.stringify(copy.value);
-        if (keep && !mine) {
-          status = "gagal";
-          throw unavailable("Data tidak bisa disimpan tanpa menimpa salinan cadangan", first.error);
+        if (!held) {
+          const first = await settle(() => primary.put(obj));
+          if (first.ok) {
+            status = "utama";
+            // Salinan cadangan yang lama dibuang; galatnya tidak membatalkan simpan yang sudah berhasil.
+            if (!keep) await settle(() => secondary.delete(obj.id));
+            return;
+          }
+          if (keep) {
+            status = "gagal";
+            throw unavailable("Data tidak bisa disimpan tanpa menimpa salinan cadangan", first.error);
+          }
         }
         // Tulis dan baca sama-sama gagal tanpa salinan: isi primer tidak diketahui, jadi salinan ditandai.
-        if (mine) orphan = true;
+        if (held) orphan = true;
         else if (!copy.value) orphan = !(await settle(() => primary.get(obj.id))).ok;
       }
       const mark = primary ? orphan : !copy.value || marked;
@@ -569,6 +576,10 @@ export function createRtStore(backend: TieredBackend, { now = () => new Date() }
     async resolve(id: string, pilihan: ConflictChoice) {
       if (!backend.resolve) throw new RangeError(`RT ${id} tidak sedang bentrok.`);
       await backend.resolve(id, pilihan);
+    },
+
+    acknowledge(id: string) {
+      backend.acknowledge?.(id);
     },
   };
 }

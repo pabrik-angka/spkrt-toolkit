@@ -1148,6 +1148,101 @@ export async function run({ page, context, baseUrl, timeout }) {
     },
   );
 
+  // ----- Z6-Z7 (T-067, D-079): IndexedDB gagal baca dan tulis lalu pulih dalam satu sesi -----
+  const primaryK3 = () =>
+    page.evaluate(async (id) => (await (await window.__lembar.openIdbBackend()).get(id))?.art.map((row) => row.k3), CONFLICT_ID);
+  const copyRows = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null")?.art.length ?? null, CONFLICT_KEY);
+  const saved = () => until(async () => !(await beforeUnloadPrevented()));
+  // Primer: RT 03 satu baris yang tidak pernah dibaca sesi ini. Saat IndexedDB gagal, RT 03 dibuat kosong.
+  const openSick = async (label) => {
+    await openApp(label, { open: false });
+    await page.evaluate(async () => {
+      const L = window.__lembar;
+      const rt = L.createRt({ tahun: 2027, triwulan: 1, nomorRt: "03" });
+      await (await L.openIdbBackend()).put(L.normalizeRt({ ...rt, art: [{ k3: 1 }] }));
+    });
+    await openPanelS();
+    await pick(2027, 2);
+    await page.evaluate(() => {
+      const proto = IDBObjectStore.prototype;
+      const original = { get: proto.get, getAll: proto.getAll, put: proto.put };
+      for (const key of Object.keys(original)) {
+        proto[key] = () => {
+          throw new DOMException("simulasi: IndexedDB sakit", "UnknownError");
+        };
+      }
+      window.__healIdb = () => Object.assign(proto, original);
+      window.__noReload = true;
+    });
+    await pick(2027, 1);
+    await addRt("03");
+    await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+    await saved();
+    await page.evaluate(() => window.__healIdb());
+  };
+
+  await group(
+    "Z6",
+    [
+      "simpan sesudah pulih: isi primer tidak berubah dan salinan sesi tetap ada",
+      "kotak bentrok tampil dan layar memuat versi utama tanpa muat ulang halaman; kunci dilepas",
+      "edit berikutnya ditulis ke IndexedDB dan salinan dipertahankan",
+    ],
+    async () => {
+      await openSick("Z6");
+      await at("s-art-add").click({ timeout: ACT });
+      await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
+      await until(async () => !(await at("s-art-add").isDisabled()));
+      const k3 = await primaryK3();
+      const copy = await copyRows();
+      const rows = await at("s-art-row").count();
+      const screenK3 = await cell(0, "k3").inputValue();
+      const sameDocument = await page.evaluate(() => window.__noReload === true);
+      const errors = await at("s-conflict-error").count();
+      const unlocked = !(await at("s-art-add").isDisabled());
+      await fillRow(0, { k4: "2" });
+      await saved();
+      const k4 = await page.evaluate(async (id) => (await (await window.__lembar.openIdbBackend()).get(id))?.art[0]?.k4, CONFLICT_ID);
+      const copyAfter = await copyRows();
+      return [
+        [JSON.stringify(k3) === "[1]" && copy === 1, `primerK3=${JSON.stringify(k3)} salinanBaris=${copy}`],
+        [
+          rows === 1 && screenK3 === "1" && sameDocument && errors === 0 && unlocked,
+          `baris=${rows} k3=${screenK3} tanpaMuatUlang=${sameDocument} galat=${errors} terbuka=${unlocked}`,
+        ],
+        [k4 === 2 && copyAfter === 1, `k4=${k4} salinanBaris=${copyAfter}`],
+      ];
+    },
+  );
+
+  await group(
+    "Z7",
+    ["edit tertunda dan ganti periode: id tidak diakui, simpan ulang tidak menimpa primer"],
+    async () => {
+      await openSick("Z7");
+      await page.evaluate(() => {
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {
+          throw new DOMException("simulasi: kuota penuh", "QuotaExceededError");
+        };
+        window.__restoreLs = () => {
+          Storage.prototype.setItem = original;
+        };
+      });
+      await at("s-art-add").click({ timeout: ACT });
+      await at("s-fail-retry").waitFor({ state: "visible", timeout: ACT });
+      await pick(2027, 2);
+      await pick(2027, 1);
+      await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
+      await page.evaluate(() => window.__restoreLs());
+      await at("s-fail-retry").click({ timeout: ACT });
+      await saved();
+      const k3 = await primaryK3();
+      const copy = await copyRows();
+      return [[JSON.stringify(k3) === "[1]" && copy === 1, `primerK3=${JSON.stringify(k3)} salinanBaris=${copy}`]];
+    },
+  );
+
   // ---------- G1: sinyal browser ----------
   record("G1", "tidak ada sinyal browser tak terduga", unexpected.length === 0, unexpected.length ? unexpected.join(" ; ") : "bersih");
   log.push(`RESULT lembar_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);

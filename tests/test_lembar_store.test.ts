@@ -1189,13 +1189,70 @@ test("D-078: salinan bertanda dari sesi lain tidak ditimpa, juga sesudah menggan
   assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 1);
 });
 
-test("D-078: salinan sendiri tetap tidak ditimpa bila primer terbaca dan isinya berbeda", async () => {
+// ---------- primer pulih di sesi yang sama (D-079) ----------
+
+const artRows = async (backend: Backend) => ((await backend.get(RT_ID)) as Marked | null)?.art?.length ?? null;
+const rtRows = (n: number, diubah = T2) => makeRt({ art: Array.from({ length: n }, () => ({ ...createArtRow(), k3: 1 })), diubah });
+
+/** Primer berisi RT 03 satu baris; sesi ini menulis salinan `n` baris saat primer sakit, lalu primer pulih. */
+async function recovered(n: number) {
   const { primary, secondary, fb } = sickPrimary();
-  await fb.put(makeRt());
   await primary.inner.put(filled());
-  primary.flags.get = false;
-  await assert.rejects(fb.put(filled()), StoreUnavailableError);
-  assert.equal(((await secondary.get(RT_ID)) as Marked).art!.length, 0);
+  await fb.put(rtRows(n));
+  primary.repairAll();
+  return { primary, secondary, fb };
+}
+
+test("D-079: RT kosong tidak menimpa primer sesudah pulih; RT 03 masuk bentrok", async () => {
+  const { primary, secondary, fb } = await recovered(0);
+  await fb.put(rtRows(0));
+  assert.equal(await artRows(primary.inner), 1);
+  assert.equal(await markedOf(secondary, RT_ID), true);
+  assert.equal(fb.status(), "cadangan");
+  assert.deepEqual(ids(await fb.conflicts()), [RT_ID]);
+});
+
+test("D-079: edit lanjutan masuk salinan; pilih cadangan menghasilkan isi terakhir", async () => {
+  const { primary, secondary, fb } = await recovered(2);
+  await fb.put(rtRows(3));
+  assert.equal(await artRows(primary.inner), 1);
+  assert.equal(await artRows(secondary), 3);
+  await fb.resolve(RT_ID, "cadangan");
+  assert.equal(await artRows(primary.inner), 3);
+});
+
+test("D-079: primer bisa ditulis tetapi tidak bisa dibaca: salinan sendiri diperbarui, primer tidak disentuh", async () => {
+  const { primary, secondary, fb } = sickPrimary();
+  await primary.inner.put(filled());
+  await fb.put(rtRows(0));
+  primary.flags.put = false;
+  await fb.put(rtRows(2));
+  assert.equal(await artRows(primary.inner), 1);
+  assert.equal(await artRows(secondary), 2);
+  assert.equal(fb.status(), "cadangan");
+});
+
+test("D-079: isi primer sama atau RT belum ada di primer: tulis primer dan buang salinan", async () => {
+  const same = await recovered(1);
+  await same.fb.put(rtRows(1));
+  assert.equal(await same.secondary.get(RT_ID), null);
+  assert.equal(same.fb.status(), "utama");
+
+  const absent = sickPrimary();
+  await absent.fb.put(rtRows(2));
+  absent.primary.repairAll();
+  await absent.fb.put(rtRows(3));
+  assert.equal(await artRows(absent.primary.inner), 3);
+  assert.equal(await absent.secondary.get(RT_ID), null);
+});
+
+test("D-079: sesudah diakui, put menulis primer dan salinan dipertahankan", async () => {
+  const { primary, secondary, fb } = await recovered(2);
+  createRtStore(fb).acknowledge(RT_ID);
+  await fb.put(rtRows(3));
+  assert.equal(await artRows(primary.inner), 3);
+  assert.equal(await artRows(secondary), 2);
+  assert.equal(fb.status(), "utama");
 });
 
 test("D-078: salinan lama tanpa tanda tetap tanpa tanda; tulis gagal dengan baca berhasil tanpa tanda", async () => {

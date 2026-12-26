@@ -68,6 +68,8 @@ Dimuat saat pertama dibuka: pemilih tahun/triwulan, daftar RT dengan ringkasan e
 
 Kotak bentrok versi RT (`s-conflict`, D-058, D-078) tampil di atas daftar RT bila versi utama dan salinan cadangan berbeda, dengan pilihan versi dan unduh cadangan; kegagalan menyimpan pilihan tampil sebagai `Alert` (`s-conflict-error`). Selama pilihan diproses (sejak ketukan kedua sampai daftar dimuat ulang), edit rincian RT itu nonaktif (sel, tambah dan hapus ART, "Sudah dicek"); RT lain tetap bisa diedit, dan kunci dilepas juga bila penyimpanan gagal.
 
+Sesudah IndexedDB pulih di sesi yang sama (D-079), simpan tidak menimpa versi utama yang berbeda dengan salinan sesi yang belum ditampilkan: isinya tetap ditulis ke salinan (status cadangan). Lalu, bila tidak ada edit tertunda, RT itu dikunci sebentar, daftar dimuat ulang ke versi utama, dan kotak bentrok tampil tanpa muat ulang halaman. Edit sesudahnya ditulis ke IndexedDB dan salinan dipertahankan sampai petugas memilih.
+
 ### Scan Dokumen (D-032, D-033)
 
 - Dialog layar penuh dari ikon kamera. Alur: foto, crop, pratinjau, kirim, periksa.
