@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { cn } from "@/lib/utils"
+import { createKeyStore } from "@/services/gemini/key-store"
 import {
   addArtRow,
   buildExport,
@@ -21,8 +24,11 @@ import {
   setCell,
 } from "../data/rt-store"
 import { copyText, downloadText } from "../data/transfer"
+import { ART_COLUMNS, UNREADABLE } from "../domain/art-model"
+import { readArt as readArtDefault } from "../domain/art-reader"
 import { applyDismissed, computeRekap, evaluate, loadRuleSet, summarize } from "../domain/rules"
-import type { ArtCell, ArtColumn, RtDoc, RuleSet } from "../domain/types"
+import type { ArtCell, ArtColumn, ArtRow, RtDoc, RuleSet } from "../domain/types"
+import { ArtScan } from "./ArtScan"
 import { ArtTable } from "./ArtTable"
 import { RtConflict } from "./RtConflict"
 import { SaveStatus, type StorageState } from "./SaveStatus"
@@ -57,15 +63,28 @@ export interface DokumenSProps {
   storage?: Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">
   loadRules?: typeof loadRuleSet
   now?: () => Date
+  readArt?: typeof readArtDefault
+  keyStore?: ReturnType<typeof createKeyStore>
 }
+
+/** Hasil scan yang belum dikonfirmasi: hanya di memori layar (D-054), tidak pernah ditulis sebelum disimpan. */
+type Draft = { id: string; art: ArtRow[]; failed: boolean }
 
 export function DokumenS({
   openIdb = openIdbBackend,
   storage: storageProp,
   loadRules = loadRuleSet,
   now = defaultNow,
+  readArt = readArtDefault,
+  keyStore: keyStoreProp,
 }: DokumenSProps) {
   const storage = useMemo(() => storageProp ?? defaultStorage(), [storageProp])
+  const keyStore = useMemo(() => keyStoreProp ?? createKeyStore(storage), [keyStoreProp, storage])
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const draftRef = useRef<Draft | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  // Aksi pindah RT atau periode yang menunggu jawaban "buang draf".
+  const [pending, setPending] = useState<{ run: () => void } | null>(null)
   const initialDate = useMemo(() => now(), []) // hanya untuk periode awal saat mount
 
   const [tahunText, setTahunText] = useState(() => String(initialDate.getFullYear()))
@@ -124,12 +143,21 @@ export function DokumenS({
   }, [])
 
   const syncUnloadGuard = useCallback(() => {
-    const need = unsavedRef.current.size > 0 && !destroyedRef.current
+    const need = (unsavedRef.current.size > 0 || Boolean(draftRef.current?.failed)) && !destroyedRef.current
     if (need === guardOnRef.current) return
     guardOnRef.current = need
     if (need) window.addEventListener("beforeunload", unloadGuard)
     else window.removeEventListener("beforeunload", unloadGuard)
   }, [unloadGuard])
+
+  const updateDraft = useCallback(
+    (next: Draft | null) => {
+      draftRef.current = next
+      setDraft(next)
+      syncUnloadGuard()
+    },
+    [syncUnloadGuard],
+  )
 
   const computeStorageState = useCallback((): StorageState | null => {
     if (failedRef.current.size > 0) return "gagal"
@@ -369,7 +397,11 @@ export function DokumenS({
   const exportTargets = useCallback(() => {
     const ids = new Set(unsavedRef.current)
     if (currentIdRef.current) ids.add(currentIdRef.current)
-    return [...ids].map((id) => rtMapRef.current.get(id)).filter((rt): rt is RtDoc => Boolean(rt))
+    const held = draftRef.current
+    return [...ids]
+      .map((id) => rtMapRef.current.get(id))
+      .filter((rt): rt is RtDoc => Boolean(rt))
+      .map((rt) => (held?.failed && held.id === rt.id ? { ...rt, art: held.art, dicek: [] } : rt))
   }, [])
 
   function handleDownloadFail() {
@@ -384,6 +416,7 @@ export function DokumenS({
   }
 
   async function handleRetrySave() {
+    if (draftRef.current?.failed) saveDraft()
     setRetrying(true)
     await enqueue(async () => {
       for (const id of [...unsavedRef.current]) {
@@ -392,7 +425,9 @@ export function DokumenS({
     })
     if (destroyedRef.current) return
     setRetrying(false)
-    setFailNote(failedRef.current.size > 0 ? "Simpan ulang masih gagal. Unduh atau salin cadangannya." : "")
+    // Draf yang gagal disimpan tidak tercatat di failedRef: periksa juga statusnya.
+    const stillFailed = failedRef.current.size > 0 || Boolean(draftRef.current?.failed)
+    setFailNote(stillFailed ? "Simpan ulang masih gagal. Unduh atau salin cadangannya." : "")
   }
 
   function handlePeriodChange(nextTahunText: string, nextTriwulanValue: number) {
@@ -431,14 +466,17 @@ export function DokumenS({
       setRtMsg(`RT ${nomor} sudah ada untuk triwulan ini.`)
       return
     }
-    const rt = createRt({ tahun, triwulan, nomorRt: nomor, now })
-    rtMapRef.current.set(rt.id, rt)
-    setNomorInput("")
-    setRtMsg("")
-    currentIdRef.current = rt.id
-    setCurrentId(rt.id)
-    syncRtsFromRef()
-    touch(rt.id)
+    // Draf baru ditanyakan sesudah nomor lolos validasi, agar tidak terbuang tanpa hasil.
+    guardDraft(() => {
+      const rt = createRt({ tahun, triwulan, nomorRt: nomor, now })
+      rtMapRef.current.set(rt.id, rt)
+      setNomorInput("")
+      setRtMsg("")
+      currentIdRef.current = rt.id
+      setCurrentId(rt.id)
+      syncRtsFromRef()
+      touch(rt.id)
+    })
   }
 
   const mutateCurrent = useCallback(
@@ -455,18 +493,84 @@ export function DokumenS({
     [syncRtsFromRef, touch],
   )
 
+  // Selama ada draf, suntingan tabel hanya mengubah draf.
+  const mutateShown = useCallback(
+    (fn: (rt: RtDoc) => RtDoc) => {
+      const id = currentIdRef.current
+      const held = draftRef.current
+      if (!held || held.id !== id) {
+        mutateCurrent(fn)
+        return
+      }
+      const rt = rtMapRef.current.get(held.id)
+      if (!rt || lockedRef.current.has(held.id)) return
+      updateDraft({ ...held, art: fn({ ...rt, art: held.art, dicek: [] }).art })
+    },
+    [mutateCurrent, updateDraft],
+  )
+
+  // RT yang terkunci, bentrok cadangan, atau belum tersimpan tidak boleh disentuh scan (D-058, D-078, D-079).
+  const isBlocked = (id: string) =>
+    lockedRef.current.has(id) || unsavedRef.current.has(id) || conflictsRef.current.some((item) => item.id === id)
+
+  function saveDraft() {
+    setConfirmOpen(false)
+    const held = draftRef.current
+    if (!held || isBlocked(held.id)) return
+    const { id } = held
+    setLocked(id, true)
+    void enqueue(async () => {
+      try {
+        const rt = rtMapRef.current.get(id)
+        const store = storeRef.current
+        if (!rt || !store || destroyedRef.current) return
+        const next = { ...rt, art: held.art, dicek: [] }
+        const saved = await store.save(next)
+        if (destroyedRef.current) return
+        rtMapRef.current.set(id, { ...next, dibuat: saved.dibuat, diubah: saved.diubah })
+        if (draftRef.current?.id === id) updateDraft(null)
+        syncRtsFromRef()
+        toast.success("Tersimpan")
+        const shown = backendRef.current?.status() === "cadangan" && (await showHeldConflict(id))
+        if (!shown && conflictsRef.current.some((item) => item.id === id)) await loadConflicts()
+        refreshStatus()
+      } catch {
+        // Draf tetap ada; RT tersimpan tidak disentuh.
+        if (draftRef.current?.id === id) updateDraft({ ...held, failed: true })
+      } finally {
+        setLocked(id, false)
+      }
+    })
+  }
+
+  function guardDraft(run: () => void) {
+    if (draftRef.current) setPending({ run })
+    else run()
+  }
+
+  function handleDiscard() {
+    const action = pending
+    setPending(null)
+    updateDraft(null)
+    action?.run()
+  }
+
+  useEffect(() => {
+    if (draftRef.current && draftRef.current.id !== currentId) updateDraft(null)
+  }, [currentId, updateDraft])
+
   const handleCellChange = useCallback(
     (rowIndex: number, col: ArtColumn, nextValue: ArtCell) => {
-      mutateCurrent((rt) => setCell(rt, rowIndex, col, nextValue))
+      mutateShown((rt) => setCell(rt, rowIndex, col, nextValue))
     },
-    [mutateCurrent],
+    [mutateShown],
   )
 
   const handleRemoveRow = useCallback(
     (rowIndex: number) => {
-      mutateCurrent((rt) => removeArtRow(rt, rowIndex))
+      mutateShown((rt) => removeArtRow(rt, rowIndex))
     },
-    [mutateCurrent],
+    [mutateShown],
   )
 
   function handleDownloadConflict(rt: RtDoc) {
@@ -507,7 +611,17 @@ export function DokumenS({
   const visibleConflicts = periodOk
     ? conflicts.filter(({ utama }) => utama.tahun === tahun && utama.triwulan === triwulan)
     : []
-  const currentAnalysis = currentRt ? analyze(currentRt) : null
+  const isDraft = Boolean(currentRt && draft?.id === currentRt.id)
+  const shownRt = currentRt && draft && isDraft ? { ...currentRt, art: draft.art, dicek: [] } : currentRt
+  const scanBlocked = currentRt
+    ? lockedIds.has(currentRt.id) ||
+      unsavedRef.current.has(currentRt.id) ||
+      conflicts.some((item) => item.id === currentRt.id)
+    : true
+  const currentAnalysis = shownRt ? analyze(shownRt) : null
+  const unreadableCount = shownRt
+    ? shownRt.art.reduce((sum, row) => sum + ART_COLUMNS.filter((col) => row[col] === UNREADABLE).length, 0)
+    : 0
   const openFindings = currentAnalysis ? currentAnalysis.findings.filter((f) => !f.dicek) : []
   const orderedFindings = [
     ...openFindings.filter((f) => f.level === "error"),
@@ -519,7 +633,7 @@ export function DokumenS({
       <h2 className="font-heading text-base font-semibold">Dokumen S: Keterangan ART (Blok IV.1)</h2>
 
       <SaveStatus
-        state={storageState}
+        state={draft?.failed ? "gagal" : storageState}
         failNote={failNote}
         retrying={retrying}
         onDownload={handleDownloadFail}
@@ -542,7 +656,10 @@ export function DokumenS({
             inputMode="numeric"
             aria-label="Tahun"
             value={tahunText}
-            onChange={(event) => handlePeriodChange(event.target.value, triwulan)}
+            onChange={(event) => {
+              const value = event.target.value
+              guardDraft(() => handlePeriodChange(value, triwulan))
+            }}
             className="w-28 font-mono tabular-nums"
           />
         </div>
@@ -556,7 +673,10 @@ export function DokumenS({
             data-role="s-triwulan"
             aria-label="Triwulan"
             value={String(triwulan)}
-            onChange={(event) => handlePeriodChange(tahunText, Number(event.target.value))}
+            onChange={(event) => {
+              const value = Number(event.target.value)
+              guardDraft(() => handlePeriodChange(tahunText, value))
+            }}
             className="w-36"
           >
             {[1, 2, 3, 4].map((q) => (
@@ -633,8 +753,11 @@ export function DokumenS({
                 data-id={rt.id}
                 aria-current={active ? "true" : undefined}
                 onClick={() => {
-                  currentIdRef.current = rt.id
-                  setCurrentId(rt.id)
+                  if (rt.id === currentIdRef.current) return
+                  guardDraft(() => {
+                    currentIdRef.current = rt.id
+                    setCurrentId(rt.id)
+                  })
                 }}
                 className={cn(
                   "h-auto w-full justify-between gap-2 py-2.5 text-left whitespace-normal",
@@ -686,10 +809,38 @@ export function DokumenS({
               </AlertDescription>
             </Alert>
 
+            <ArtScan
+              key={currentRt.id}
+              rowCount={shownRt?.art.length ?? 0}
+              disabled={scanBlocked}
+              readArt={readArt}
+              keyStore={keyStore}
+              onDraft={(rows) => {
+                if (currentIdRef.current === currentRt.id) updateDraft({ id: currentRt.id, art: rows, failed: false })
+              }}
+            />
+
+            {isDraft ? (
+              <Alert data-role="s-scan-draft" role="status" variant="warning">
+                <AlertDescription className="flex flex-col gap-2">
+                  <span>Hasil scan belum disimpan. Periksa terhadap dokumen, lalu simpan.</span>
+                  <Button
+                    type="button"
+                    data-role="s-scan-save"
+                    disabled={scanBlocked}
+                    className="self-start"
+                    onClick={() => setConfirmOpen(true)}
+                  >
+                    Simpan hasil scan
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
             <fieldset disabled={lockedIds.has(currentRt.id)} className="flex min-w-0 flex-col gap-3">
               <ArtTable
-                rtId={currentRt.id}
-                rows={currentRt.art}
+                rtId={isDraft ? `${currentRt.id}-draft` : currentRt.id}
+                rows={shownRt?.art ?? []}
                 onCellChange={handleCellChange}
                 onRemoveRow={handleRemoveRow}
               />
@@ -698,7 +849,7 @@ export function DokumenS({
                 type="button"
                 data-role="s-art-add"
                 className="min-w-11 self-start"
-                onClick={() => mutateCurrent(addArtRow)}
+                onClick={() => mutateShown(addArtRow)}
               >
                 Tambah ART
               </Button>
@@ -753,7 +904,7 @@ export function DokumenS({
                                 type="button"
                                 variant="outline"
                                 data-role="s-finding-dismiss"
-                                disabled={lockedIds.has(currentRt.id)}
+                                disabled={isDraft || lockedIds.has(currentRt.id)}
                                 className="min-w-11 self-start"
                                 onClick={() =>
                                   mutateCurrent((value) => ({
@@ -778,6 +929,46 @@ export function DokumenS({
           </>
         ) : null}
       </section>
+
+      <Dialog open={confirmOpen && isDraft} onOpenChange={setConfirmOpen}>
+        <DialogContent data-role="s-scan-confirm" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Simpan hasil scan?</DialogTitle>
+            <DialogDescription data-role="s-scan-confirm-summary">
+              {`${shownRt?.art.length ?? 0} baris, ${unreadableCount} sel belum terbaca, `}
+              {currentAnalysis
+                ? `${currentAnalysis.total.error} error, ${currentAnalysis.total.warning} peringatan.`
+                : "temuan belum tersedia."}
+              {" Semua baris lama RT ini akan diganti."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" data-role="s-scan-confirm-back" onClick={() => setConfirmOpen(false)}>
+              Kembali periksa
+            </Button>
+            <Button type="button" data-role="s-scan-confirm-ok" disabled={scanBlocked} onClick={saveDraft}>
+              Sudah sesuai, simpan
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }}>
+        <DialogContent data-role="s-discard-dialog" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Buang hasil scan?</DialogTitle>
+            <DialogDescription>Hasil scan belum disimpan. Baris yang sudah tersimpan tidak berubah.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" data-role="s-discard-back" onClick={() => setPending(null)}>
+              Kembali
+            </Button>
+            <Button type="button" variant="destructive" data-role="s-discard-ok" onClick={handleDiscard}>
+              Buang draf
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -6,6 +6,7 @@ export const name = "lembar_scenario";
 
 const HARNESS = "index.html";
 const GITHUB_API = "https://api.github.com/";
+const GEMINI = "https://generativelanguage.googleapis.com/";
 const SQLITE_CDN = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
 
 // Dipasang sebelum skrip halaman mana pun pada SETIAP navigasi. Kegagalan penyimpanan disimulasikan lewat
@@ -177,13 +178,13 @@ export async function run({ page, context, baseUrl, timeout }) {
     unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
-    if (msg.type() !== "error") return;
+    if (msg.type() !== "error" || msg.location()?.url?.startsWith(GEMINI)) return;
     if (/favicon\.ico/.test(msg.location()?.url ?? "")) return;
     unexpected.push(`console.error: ${msg.text()}`);
   });
   page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
   page.on("response", (res) => {
-    if (res.status() < 400) return;
+    if (res.status() < 400 || res.url().startsWith(GEMINI)) return;
     if (new URL(res.url()).pathname === "/favicon.ico") return;
     unexpected.push(`http: ${res.status()} ${res.url()}`);
   });
@@ -1242,6 +1243,389 @@ export async function run({ page, context, baseUrl, timeout }) {
       return [[JSON.stringify(k3) === "[1]" && copy === 1, `primerK3=${JSON.stringify(k3)} salinanBaris=${copy}`]];
     },
   );
+
+  // ----- V1-V8 (T-039): scan Blok IV.1 sebagai draf, Gemini tiruan -----
+  const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  const geminiRow = (values) => {
+    const row = {};
+    for (let n = 3; n <= 15; n += 1) row[`k${n}`] = values[`k${n}`] ?? "";
+    return row;
+  };
+  const SCAN_ROWS = [
+    geminiRow({ k3: "1", k4: "1", k5: "3 0", k6: "2", k7: "1", k12: "2" }),
+    geminiRow({ k3: "2", k4: "2", k5: "28", k6: "x", k7: "1", k12: "2" }),
+  ];
+  const geminiOk = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ rows: SCAN_ROWS }) }] } }] });
+  const sent = [];
+  let geminiMode = "ok";
+  let releaseGemini = null;
+  await context.route(`${GEMINI}**`, async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    sent.push({ url: request.url(), headers: request.headers(), body: request.postData() });
+    if (geminiMode === "429") return route.fulfill({ status: 429, headers: CORS, body: "kuota" });
+    if (geminiMode === "hold") await new Promise((resolve) => (releaseGemini = resolve));
+    return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: geminiOk });
+  });
+
+  const OLD_ROW = { k3: 1, k4: 1, k5: 50, k6: 2, k7: 1, k12: 2 };
+  const storedRt = () =>
+    page.evaluate(async () => (await (await window.__lembar.openIdbBackend()).get("2027-T1-03")) ?? null);
+  const storedK5 = async () => JSON.stringify((await storedRt())?.art.map((row) => row.k5));
+  const screenK5 = async () => {
+    const values = [];
+    const count = await at("s-art-row").count();
+    for (let i = 0; i < count; i += 1) values.push(await cell(i, "k5").inputValue());
+    return values.join(",");
+  };
+  const openScan = async (label, { key = true } = {}) => {
+    geminiMode = "ok";
+    sent.length = 0;
+    await openApp(label, { open: false });
+    await page.evaluate(seedRt, { tahun: 2027, triwulan: 1, nomorRt: "03", art: [OLD_ROW] });
+    await page.evaluate(async () => {
+      const backend = await window.__lembar.openIdbBackend();
+      const rt = await backend.get("2027-T1-03");
+      await backend.put({ ...rt, dicek: ["S4-JENJANG-UMUR#0"] });
+    });
+    if (key) await page.evaluate(() => localStorage.setItem("spkrt-gemini-key", "k-uji"));
+    await openPanelS();
+    await pick(2027, 1);
+    await openRtFromList("03");
+  };
+  const choosePhoto = async () => {
+    const data = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 1200, height: 800 });
+      canvas.getContext("2d").fillRect(100, 100, 300, 300);
+      return canvas.toDataURL("image/jpeg").split(",")[1];
+    });
+    await at("s-scan-file").setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: Buffer.from(data, "base64") }, { timeout: ACT });
+    await at("crop-send").waitFor({ state: "visible", timeout: ACT });
+  };
+  const sendPhoto = async () => {
+    await choosePhoto();
+    await at("crop-send").click({ timeout: ACT });
+  };
+  const scanDraft = async () => {
+    await sendPhoto();
+    await at("s-scan-draft").waitFor({ state: "visible", timeout: ACT });
+  };
+
+  await group(
+    "V1",
+    ["s-scan-privacy menyebut kolom Nama dan hanya kolom (3) sampai (15)", "tombol scan >= 44 px dan tanpa scroll horizontal"],
+    async () => {
+      await openScan("V1");
+      const text = ((await at("s-scan-privacy").innerText()) ?? "").replace(/\s+/g, " ");
+      const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+      const targets = await touchCheck(["s-scan-open-camera", "s-scan-open-file"]);
+      return [
+        [/kolom Nama/i.test(text) && /\(3\)/.test(text) && /\(15\)/.test(text), `teks="${text}"`],
+        [targets[0] && size.scroll <= size.inner, `${targets[1]} scroll=${size.scroll}`],
+      ];
+    },
+  );
+
+  await group("V2", ["tanpa API key: kotak key tampil dan tidak ada permintaan", "key disimpan sebagai spkrt-gemini-key lalu dikirim lewat header"], async () => {
+    await openScan("V2", { key: false });
+    await sendPhoto();
+    await at("s-scan-key-input").waitFor({ state: "visible", timeout: ACT });
+    const before = sent.length;
+    await at("s-scan-key-input").fill("k-baru");
+    await at("s-scan-key-save").click({ timeout: ACT });
+    await at("s-scan-draft").waitFor({ state: "visible", timeout: ACT });
+    const saved = await page.evaluate(() => localStorage.getItem("spkrt-gemini-key"));
+    return [
+      [before === 0, `permintaan=${before}`],
+      [saved === "k-baru" && sent[0]?.headers["x-goog-api-key"] === "k-baru", `simpan=${saved}`],
+    ];
+  });
+
+  await group(
+    "V3",
+    ["draf tampil di tabel dengan banner, penyimpanan RT tidak berubah", "muat ulang: baris lama utuh dan draf hilang"],
+    async () => {
+      await openScan("V3");
+      await scanDraft();
+      const screen = await screenK5();
+      const stored = await storedK5();
+      const copies = await lsKeys();
+      await reloadApp();
+      await openRtFromList("03");
+      const after = await screenK5();
+      const banner = await at("s-scan-draft").count();
+      return [
+        [screen === "30,28" && stored === "[50]" && copies.length === 0, `layar=${screen} idb=${stored} ls=${copies.length}`],
+        [after === "50" && banner === 0, `layar=${after} banner=${banner}`],
+      ];
+    },
+  );
+
+  await group("V4", ["peringatan 'Baris lama akan diganti' tampil sebelum kirim"], async () => {
+    await openScan("V4");
+    await choosePhoto();
+    const shown = await page.getByText("Baris lama akan diganti").isVisible();
+    return [[shown && sent.length === 0, `tampil=${shown} permintaan=${sent.length}`]];
+  });
+
+  await group(
+    "V4b",
+    ["sel, tambah, dan hapus baris hanya mengubah draf; temuan dan rekap mengikuti", "tombol 'Sudah dicek' nonaktif selama draf"],
+    async () => {
+      await openScan("V4b");
+      await scanDraft();
+      const disabled = await at("s-finding-dismiss").first().isDisabled();
+      await fillRow(0, { k5: "31" });
+      await at("s-art-add").click({ timeout: ACT });
+      const added = await at("s-art-row").count();
+      const total = async () => (await page.locator(`${role("s-rekap-item")}[data-id="ART-TOTAL"]`).innerText()).trim();
+      const rekapAdded = await total();
+      await at("s-art-row").nth(2).locator(role("s-art-remove")).click({ timeout: ACT });
+      await at("s-art-row").nth(2).locator(role("s-art-remove")).click({ timeout: ACT });
+      const screen = await screenK5();
+      const stored = await storedK5();
+      return [
+        [added === 3 && /3$/.test(rekapAdded) && screen === "31,28" && stored === "[50]", `baris=${added} rekap="${rekapAdded}" layar=${screen} idb=${stored}`],
+        await (async () => {
+          const [ok, detail] = await touchCheck(["s-scan-save"]);
+          return [disabled && ok, `nonaktif=${disabled} ${detail}`];
+        })(),
+      ];
+    },
+  );
+
+  await group(
+    "V4c",
+    [
+      "modal memuat jumlah baris, sel belum terbaca, error, dan warning",
+      "'Kembali periksa' dan Escape tidak menyimpan",
+      "'Sudah sesuai, simpan' mengganti baris, mengosongkan dicek, toast 'Tersimpan', sel ? tidak memblokir",
+    ],
+    async () => {
+      await openScan("V4c");
+      await scanDraft();
+      const summary = await summaryText();
+      const [errorCount, warningCount] = summary.match(/\d+/g);
+      await at("s-scan-save").click({ timeout: ACT });
+      const text = ((await at("s-scan-confirm-summary").innerText()) ?? "").replace(/\s+/g, " ");
+      const heights = await at("s-scan-confirm").locator("button").evaluateAll((nodes) => nodes.map((node) => node.offsetHeight));
+      if (heights.length !== 2 || heights.some((height) => height < 44)) throw new Error(`tombol modal ${heights}`);
+      await at("s-scan-confirm-back").click({ timeout: ACT });
+      await at("s-scan-confirm").waitFor({ state: "detached", timeout: ACT });
+      const afterBack = await storedK5();
+      await at("s-scan-save").click({ timeout: ACT });
+      await at("s-scan-confirm").waitFor({ state: "visible", timeout: ACT });
+      await page.keyboard.press("Escape");
+      await at("s-scan-confirm").waitFor({ state: "detached", timeout: ACT });
+      const afterEscape = await storedK5();
+      const stillDraft = await at("s-scan-draft").count();
+      await at("s-scan-save").click({ timeout: ACT });
+      await at("s-scan-confirm-ok").click({ timeout: ACT });
+      await page.locator("[data-sonner-toast]").filter({ hasText: "Tersimpan" }).waitFor({ state: "visible", timeout: ACT });
+      const rt = await storedRt();
+      const k5 = JSON.stringify(rt.art.map((row) => row.k5));
+      const banner = await at("s-scan-draft").count();
+      return [
+        [
+          /2 baris/.test(text) && /1 sel belum terbaca/.test(text) && text.includes(`${errorCount} error`) && text.includes(`${warningCount} peringatan`),
+          `ringkasan="${text}" summary="${summary}"`,
+        ],
+        [afterBack === "[50]" && afterEscape === "[50]" && stillDraft === 1, `kembali=${afterBack} escape=${afterEscape}`],
+        [k5 === "[30,28]" && rt.dicek.length === 0 && banner === 0 && rt.art[1].k6 === "?", `idb=${k5} dicek=${rt.dicek.length} banner=${banner}`],
+      ];
+    },
+  );
+
+  await group(
+    "V4d",
+    [
+      "buka RT lain, tambah RT, atau ganti triwulan saat ada draf memunculkan s-discard-dialog; kembali mempertahankan draf",
+      "buang: draf hilang dan aksi dijalankan, baris lama utuh",
+      "simpan dari modal gagal: draf tetap ada dan status 'gagal'; simpan ulang berhasil",
+      "simpan ulang draf yang tetap gagal menampilkan catatan gagal",
+    ],
+    async () => {
+      await openScan("V4d");
+      await addRt("04");
+      await openRtFromList("03");
+      await until(async () => !(await beforeUnloadPrevented()));
+      await scanDraft();
+      const asked = [];
+      for (const action of [() => at("s-rt-open").filter({ hasText: "RT 04" }).click(), () => addRt("05"), () => at("s-triwulan").selectOption("2")]) {
+        await action();
+        await at("s-discard-dialog").waitFor({ state: "visible", timeout: ACT });
+        await at("s-discard-back").click({ timeout: ACT });
+        await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
+        asked.push((await at("s-scan-draft").count()) === 1 && (await screenK5()) === "30,28");
+      }
+      await at("s-triwulan").selectOption("2");
+      await at("s-discard-ok").click({ timeout: ACT });
+      const quarter = await at("s-triwulan").inputValue();
+      const draftGone = (await at("s-scan-draft").count()) === 0;
+      const old = await storedK5();
+
+      await openScan("V4e");
+      await scanDraft();
+      await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        const setItem = Storage.prototype.setItem;
+        IDBObjectStore.prototype.put = () => {
+          throw new DOMException("simulasi: tulis gagal", "UnknownError");
+        };
+        Storage.prototype.setItem = () => {
+          throw new DOMException("simulasi: kuota penuh", "QuotaExceededError");
+        };
+        window.__restore = () => {
+          IDBObjectStore.prototype.put = put;
+          Storage.prototype.setItem = setItem;
+        };
+      });
+      await at("s-scan-save").click({ timeout: ACT });
+      await at("s-scan-confirm-ok").click({ timeout: ACT });
+      const status = at("s-store-status");
+      const failed = await until(async () => (await status.getAttribute("data-state")) === "gagal");
+      const kept = (await at("s-scan-draft").count()) === 1 && (await screenK5()) === "30,28";
+      const guarded = await beforeUnloadPrevented();
+      await at("s-fail-retry").click({ timeout: ACT });
+      const note = async () => ((await at("s-fail-note").textContent().catch(() => "")) ?? "").trim();
+      await until(async () => /masih gagal/.test(await note()), 3000);
+      const failNote = await note();
+      await page.evaluate(() => window.__restore());
+      await at("s-fail-retry").click({ timeout: ACT });
+      await until(async () => (await at("s-scan-draft").count()) === 0);
+      const retried = await storedK5();
+      return [
+        [asked.length === 3 && asked.every(Boolean), JSON.stringify(asked)],
+        [quarter === "2" && draftGone && old === "[50]", `triwulan=${quarter} draf=${!draftGone} idb=${old}`],
+        [failed === true && kept && guarded && retried === "[30,28]", `gagal=${failed} draf=${kept} beforeunload=${guarded} ulang=${retried}`],
+        [/masih gagal/.test(failNote), `catatan="${failNote}"`],
+      ];
+    },
+  );
+
+  await group(
+    "V9",
+    [
+      "RT menjadi belum tersimpan saat crop terbuka: Kirim tidak memanggil Gemini dan tidak membuat draf",
+      "sesudah tersimpan, 'Kirim ulang' mengirim foto yang sama",
+    ],
+    async () => {
+      await openScan("V9");
+      await choosePhoto();
+      await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        const setItem = Storage.prototype.setItem;
+        IDBObjectStore.prototype.put = () => {
+          throw new DOMException("simulasi: tulis gagal", "UnknownError");
+        };
+        Storage.prototype.setItem = () => {
+          throw new DOMException("simulasi: kuota penuh", "QuotaExceededError");
+        };
+        window.__restore = () => {
+          IDBObjectStore.prototype.put = put;
+          Storage.prototype.setItem = setItem;
+        };
+      });
+      await at("s-art-add").click({ timeout: ACT });
+      await until(async () => (await at("s-store-status").getAttribute("data-state")) === "gagal");
+      await at("crop-send").click({ timeout: ACT });
+      await until(async () => sent.length > 0 || (await at("s-scan-retry").count()) > 0, 4000);
+      await page.waitForTimeout(300);
+      const requestsSent = sent.length;
+      const drafts = await at("s-scan-draft").count();
+      await page.evaluate(() => window.__restore());
+      await at("s-fail-retry").click({ timeout: ACT });
+      await until(async () => !(await beforeUnloadPrevented()));
+      const retry = (await at("s-scan-retry").count()) > 0;
+      if (retry) {
+        await at("s-scan-retry").click({ timeout: ACT });
+        await at("s-scan-draft").waitFor({ state: "visible", timeout: ACT });
+      }
+      return [
+        [requestsSent === 0 && drafts === 0, `permintaan=${requestsSent} draf=${drafts}`],
+        [retry && sent.length === 1, `tombol=${retry} permintaan=${sent.length}`],
+      ];
+    },
+  );
+
+  await group(
+    "V10",
+    ["Tambah RT dengan nomor kosong, tidak sah, atau sudah ada saat ada draf: pesan tampil, tanpa dialog, draf utuh"],
+    async () => {
+      await openScan("V10");
+      await scanDraft();
+      const seen = [];
+      for (const [nomor, pattern] of [["", /angka/], ["ab", /angka/], ["03", /sudah ada/]]) {
+        await addRt(nomor);
+        const message = async () => ((await at("s-rt-msg").textContent()) ?? "").trim();
+        await until(async () => (await at("s-discard-dialog").count()) > 0 || pattern.test(await message()), 3000);
+        const dialog = await at("s-discard-dialog").count();
+        if (dialog) {
+          await at("s-discard-back").click({ timeout: ACT });
+          await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
+        }
+        const draftKept = (await at("s-scan-draft").count()) === 1 && (await screenK5()) === "30,28";
+        seen.push({ nomor, dialog, pesan: pattern.test(await message()), draftKept });
+      }
+      return [[seen.every((item) => item.dialog === 0 && item.pesan && item.draftKept), JSON.stringify(seen)]];
+    },
+  );
+
+  await group("V5", ["429 pada dua model: s-scan-error dan s-scan-retry, baris lama utuh", "kirim ulang menghasilkan draf"], async () => {
+    await openScan("V5");
+    geminiMode = "429";
+    await sendPhoto();
+    await at("s-scan-retry").waitFor({ state: "visible", timeout: ACT });
+    const error = await at("s-scan-error").isVisible();
+    const requestsSent = sent.length;
+    const screen = await screenK5();
+    const stored = await storedK5();
+    geminiMode = "ok";
+    await at("s-scan-retry").click({ timeout: ACT });
+    await at("s-scan-draft").waitFor({ state: "visible", timeout: ACT });
+    return [
+      [error && requestsSent === 2 && screen === "50" && stored === "[50]", `permintaan=${requestsSent} layar=${screen} idb=${stored}`],
+      [(await screenK5()) === "30,28", "draf sesudah kirim ulang"],
+    ];
+  });
+
+  await group("V6", ["body hanya gambar dan prompt; API key tidak ada di URL"], async () => {
+    await openScan("V6");
+    await scanDraft();
+    const parts = JSON.parse(sent[0].body).contents[0].parts;
+    const kinds = parts.map((part) => Object.keys(part).join("+")).sort().join(",");
+    const clean = !sent[0].url.includes("k-uji") && !sent[0].url.includes("key=") && !sent[0].body.includes("k-uji") && !sent[0].body.includes("RT 03");
+    return [[kinds === "inline_data,text" && clean, `bagian=${kinds} bersih=${clean}`]];
+  });
+
+  await group("V7", ["respons terlambat sesudah pindah RT tidak membuat draf"], async () => {
+    await openScan("V7");
+    await addRt("04");
+    await openRtFromList("03");
+    await until(async () => !(await beforeUnloadPrevented()));
+    geminiMode = "hold";
+    await sendPhoto();
+    await until(async () => Boolean(releaseGemini));
+    await at("s-rt-open").filter({ hasText: "RT 04" }).click({ timeout: ACT });
+    const response = page.waitForResponse((r) => r.url().startsWith(GEMINI) && r.request().method() === "POST", { timeout: ACT });
+    releaseGemini();
+    releaseGemini = null;
+    await response;
+    await page.waitForTimeout(300);
+    const other = await at("s-scan-draft").count();
+    const otherRows = await at("s-art-row").count();
+    await openRtFromList("03");
+    const back = await at("s-scan-draft").count();
+    return [[other === 0 && otherRows === 0 && back === 0 && (await screenK5()) === "50", `rt04=${other}/${otherRows} rt03=${back}`]];
+  });
+
+  await group("V8", ["RT dengan salinan bentrok tidak bisa mulai scan"], async () => {
+    await openConflict("V8");
+    await openRtFromList("03");
+    const camera = await at("s-scan-camera").isDisabled();
+    const file = await at("s-scan-file").isDisabled();
+    return [[camera && file, `kamera=${camera} galeri=${file}`]];
+  });
 
   // ---------- G1: sinyal browser ----------
   record("G1", "tidak ada sinyal browser tak terduga", unexpected.length === 0, unexpected.length ? unexpected.join(" ; ") : "bersih");

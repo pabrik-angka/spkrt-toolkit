@@ -1,17 +1,13 @@
 // src/features/scan/data/store.ts — API key dan draf di perangkat (D-032 butir 2). Akses storage dibungkus try/catch.
 import { normalizeRow } from "../domain/rows.ts";
 import type { ScanRow } from "../domain/types.ts";
+import { createKeyStore, type KeyValueStorage } from "../../../services/gemini/key-store.ts";
 
-export const KEY_NAME = "spkrt-gemini-key";
+export { KEY_NAME } from "../../../services/gemini/key-store.ts";
+export type { KeyValueStorage };
 export const DRAFT_NAME = "spkrt-scan-draft";
 
 const isPlainObject = (value: unknown) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-export type KeyValueStorage = {
-  getItem(name: string): string | null;
-  setItem(name: string, value: string): void;
-  removeItem(name: string): void;
-};
 
 export function createStore(storage: KeyValueStorage) {
   const read = (name: string) => {
@@ -31,8 +27,8 @@ export function createStore(storage: KeyValueStorage) {
     }
   };
   return {
-    getKey: () => read(KEY_NAME) ?? "",
-    setKey: (key: unknown) => write(KEY_NAME, String(key ?? "").trim() || null),
+    getKey: createKeyStore(storage).getKey,
+    setKey: createKeyStore(storage).setKey,
     loadDraft() {
       try {
         const rows: unknown = JSON.parse(read(DRAFT_NAME) as string);

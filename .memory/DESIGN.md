@@ -70,6 +70,8 @@ Kotak bentrok versi RT (`s-conflict`, D-058, D-078) tampil di atas daftar RT bil
 
 Sesudah IndexedDB pulih di sesi yang sama (D-079), simpan tidak menimpa versi utama yang berbeda dengan salinan sesi yang belum ditampilkan: isinya tetap ditulis ke salinan (status cadangan). Lalu, bila tidak ada edit tertunda, RT itu dikunci sebentar, daftar dimuat ulang ke versi utama, dan kotak bentrok tampil tanpa muat ulang halaman. Edit sesudahnya ditulis ke IndexedDB dan salinan dipertahankan sampai petugas memilih.
 
+Scan Blok IV.1 (D-054): di rincian RT, tombol "Foto tabel ART" dan "Dari galeri" (input berkas `hidden`, target sentuh pada tombol), peringatan privasi selalu tampil, crop memakai `Cropper`, `Skeleton` saat membaca, galat di tempat dengan "Kirim ulang". Draf ditandai banner `Alert` warning dengan "Simpan hasil scan"; `Dialog` konfirmasi memuat jumlah baris, sel belum terbaca, error, dan warning. "Sudah dicek" nonaktif selama draf. Pindah RT atau periode memunculkan `Dialog` buang draf. Scan dan simpan draf nonaktif untuk RT terkunci, bentrok, atau belum tersimpan.
+
 ### Scan Dokumen (D-032, D-033)
 
 - Dialog layar penuh dari ikon kamera. Alur: foto, crop, pratinjau, kirim, periksa.
