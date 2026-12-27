@@ -245,6 +245,11 @@ export function createSearchController({ syncManager, dbClient, resultLimit = 50
   // ---------- API publik ----------
 
   function bootstrap() {
+    // Sesudah destroy (cleanup effect StrictMode), mulai ulang dari awal (D-084).
+    if (destroyed) {
+      destroyed = false;
+      bootstrapPromise = null;
+    }
     bootstrapPromise ??= (async () => {
       state.sync = copySync(syncManager.getStatus());
       unsubscribeSync = syncManager.subscribe((status) => {

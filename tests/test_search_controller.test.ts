@@ -480,6 +480,37 @@ test("after a database update the hierarchy is reloaded and the current view is 
   assert.deepEqual(ctrl.getState().nodes.map((n) => n.kode), ["01", "02", "03"]);
 });
 
+// 17: StrictMode menjalankan effect, cleanup, lalu effect lagi pada controller yang sama.
+test("bootstrap after destroy restarts the controller and emits to new listeners", async () => {
+  const f = makeFakes();
+  const ctrl = ctrlOf(f);
+  const first = ctrl.bootstrap();
+  ctrl.destroy();
+  const seen: boolean[] = [];
+  ctrl.subscribe((s) => seen.push(s.dbReady));
+  const second = ctrl.bootstrap();
+  await Promise.all([first, second]);
+  await tick();
+  assert.ok(seen.length > 0);
+  assert.equal(seen.at(-1), true);
+});
+
+// 18
+test("destroy without a new bootstrap emits nothing to listeners", async () => {
+  const gate = deferred();
+  const f = makeFakes({ open: () => gate.promise });
+  const ctrl = ctrlOf(f);
+  const first = ctrl.bootstrap();
+  ctrl.destroy();
+  let emits = 0;
+  ctrl.subscribe(() => (emits += 1));
+  gate.resolve({});
+  await first;
+  await tick();
+  f.emitStatus({ state: "ready", progress: null, error: null });
+  assert.equal(emits, 0);
+});
+
 // 16
 test("controller.js stays free of DOM, storage, and network APIs and imports only drilldown, format, and rank", () => {
   const src = fs.readFileSync(path.join(ROOT, "src/features/search/domain/controller.ts"), "utf8");
