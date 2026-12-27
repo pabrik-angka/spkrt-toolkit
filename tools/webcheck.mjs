@@ -6,6 +6,8 @@
 //   node tools/webcheck.mjs [spike] [skenario,skenario,...]
 //   node tools/webcheck.mjs check <path-atau-url> [--click sel] [--fill sel=val] [--wait-for sel] [--wait-text txt] [--reload-offline] [--timeout ms]
 //   node tools/webcheck.mjs run <path-skenario.mjs>
+// Semua mode menerima `--root <folder>`: folder di dalam repo yang dilayani server, mis. `--root dist`.
+//   Prioritas: --root, lalu WEBCHECK_ROOT, lalu akar repo.
 // Env: WEBCHECK_PW_DIR (folder Playwright, default <home>/spike-runner),
 //      WEBCHECK_TIMEOUT_MS (batas per skenario/check, default 90000).
 // Artefak: tmp/webcheck/ (Playwright dimuat dari LUAR repo; Zero Build D-001).
@@ -14,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseWebcheckArgs } from "./webcheck-args.mjs";
+import { parseWebcheckArgs, chooseRoot } from "./webcheck-args.mjs";
 import { startStaticServer } from "./webcheck-server.mjs";
 import {
   summarizeScenario,
@@ -112,11 +114,22 @@ function slugifyTarget(raw) {
   return `check-${(clean || "page").slice(0, 60).toLowerCase()}`;
 }
 
-async function withCleanup({ needServer }, fn) {
+// Hanya nilai --root yang divalidasi; WEBCHECK_ROOT dan akar repo dipakai seperti sebelumnya.
+function resolveServerRoot(flagRoot) {
+  const dir = path.resolve(ROOT, chooseRoot(flagRoot, process.env.WEBCHECK_ROOT));
+  if (flagRoot == null) return dir;
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new EnvError(`folder --root tidak ditemukan: ${flagRoot}`);
+  const rel = path.relative(fs.realpathSync(ROOT), fs.realpathSync(dir));
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new EnvError(`folder --root di luar repo: ${flagRoot}`);
+  }
+  return dir;
+}
+
+async function withCleanup({ needServer, serverRoot }, fn) {
   const artifactDir = path.join(ROOT, ARTIFACT_REL);
   fs.rmSync(artifactDir, { recursive: true, force: true });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "webcheck-profile-"));
-  const serverRoot = path.resolve(ROOT, process.env.WEBCHECK_ROOT ?? ".");
   const server = needServer ? await startStaticServer(serverRoot) : null;
   try {
     return await fn({ artifactDir, profile, server });
@@ -162,14 +175,14 @@ async function runSpikeScenario({ chromium, profile, baseUrl, scenario, timeout,
   }
 }
 
-async function executeSpike(scenarios, started) {
+async function executeSpike(scenarios, started, serverRoot) {
   await ensureSpikeData({ root: ROOT });
   const { chromium } = loadPlaywright(PW_DIR_RAW);
   const results = [];
   let browser = "Chromium (belum dijalankan)";
   let baseUrl = "http://127.0.0.1";
 
-  await withCleanup({ needServer: true }, async ({ artifactDir, profile, server }) => {
+  await withCleanup({ needServer: true, serverRoot }, async ({ artifactDir, profile, server }) => {
     baseUrl = server.url;
     for (const scenario of scenarios) {
       const remaining = TOTAL_DEADLINE_MS - (Date.now() - started);
@@ -202,13 +215,13 @@ async function runCheckSteps(page, steps, timeout) {
   }
 }
 
-async function executeCheck(parsed) {
+async function executeCheck(parsed, serverRoot) {
   const { chromium } = loadPlaywright(PW_DIR_RAW);
   const timeout = parsed.timeoutMs ?? SCENARIO_TIMEOUT_MS;
   const slug = slugifyTarget(parsed.target);
   const artifactBaseRel = `${ARTIFACT_REL}/${slug}`;
 
-  const { result, browser } = await withCleanup({ needServer: !parsed.isUrl }, async ({ artifactDir, profile, server }) => {
+  const { result, browser } = await withCleanup({ needServer: !parsed.isUrl, serverRoot }, async ({ artifactDir, profile, server }) => {
     const url = parsed.isUrl ? parsed.target : `${server.url}/${parsed.target}`;
     let context = null;
     let page = null;
@@ -281,7 +294,7 @@ async function executeCheck(parsed) {
   process.exitCode = exitCodeForCheck(result);
 }
 
-async function executeRun(parsed) {
+async function executeRun(parsed, serverRoot) {
   const absScript = path.resolve(ROOT, parsed.scriptPath);
   if (!fs.existsSync(absScript)) throw new EnvError(`skenario tidak ditemukan: ${parsed.scriptPath}`);
   const mod = await import(pathToFileURL(absScript).href);
@@ -294,7 +307,7 @@ async function executeRun(parsed) {
   let baseUrl = "http://127.0.0.1";
   let result;
 
-  await withCleanup({ needServer: true }, async ({ artifactDir, profile, server }) => {
+  await withCleanup({ needServer: true, serverRoot }, async ({ artifactDir, profile, server }) => {
     baseUrl = server.url;
     let context = null;
     let page = null;
@@ -331,9 +344,10 @@ async function executeRun(parsed) {
 async function runAll() {
   const started = Date.now();
   const parsed = parseWebcheckArgs(process.argv.slice(2));
-  if (parsed.mode === "spike") return executeSpike(parsed.scenarios, started);
-  if (parsed.mode === "check") return executeCheck(parsed);
-  if (parsed.mode === "run") return executeRun(parsed);
+  const serverRoot = resolveServerRoot(parsed.root);
+  if (parsed.mode === "spike") return executeSpike(parsed.scenarios, started, serverRoot);
+  if (parsed.mode === "check") return executeCheck(parsed, serverRoot);
+  if (parsed.mode === "run") return executeRun(parsed, serverRoot);
 }
 
 // Pengawas: bila proses belum selesai sendiri sesudah laporan, ada handle bocor. Timer ini tidak

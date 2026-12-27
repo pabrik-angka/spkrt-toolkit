@@ -22,7 +22,7 @@ Susunan setelah migrasi (D-059).
 | Klien Gemini | `src/services/gemini/` | Permintaan baca tabel dari gambar, dipakai scan dan lembar |
 | Versi dan Update | `src/services/app-update/` | Cek rilis GitHub dan terapkan update lewat service worker |
 | Fungsi Bersama | `src/lib/` | Format kode, badge halaman, tema |
-| Service Worker | `src/pwa/sw.ts` | Precache shell hasil build dan aset CDN ter-pin, offline; `./data/**` tidak dicegat |
+| Service Worker | `src/pwa/sw.ts` | Precache shell hasil build (termasuk wasm sqlite; CDN dihapus lewat `T-070`, `D-083`), offline; `./data/**` tidak dicegat |
 | Data Master | `public/data/` | `master-komoditas.sqlite` dan `hierarchy.json` (level KELOMPOK/SUBKELOMPOK/KELAS) |
 | Aturan JSON | `public/rules/` | Aturan konsistensi per blok (`blok-iv1.json`) |
 | Manifest PWA dan Aset | `public/manifest.json`, `public/assets/` | Metadata aplikasi terpasang dan ikon |
@@ -185,7 +185,7 @@ Susunan setelah migrasi (D-059). Versi paket npm dipin exact di `package.json`.
 | Tailwind CSS 4 | npm | Styling dan token tema |
 | `shadcn/ui` (Base UI) | registry, kode disalin ke `src/components/ui/` | Komponen dasar UI (`D-073`); registry pelengkap (ReUI, KokonutUI, Magic UI, dll.) hanya untuk kasus tertentu atas keputusan user + review agent |
 | vite-plugin-pwa | npm (dev) | Menyuntik daftar precache ke `src/pwa/sw.ts` |
-| `@sqlite.org/sqlite-wasm` | CDN ESM (`@3.46.1-build4`) | Query SQLite; `opfs-sahpool` dengan fallback `sqlite3_deserialize` |
+| `@sqlite.org/sqlite-wasm` | Paket npm `3.46.1-build4` ikut build (`D-083`, diterapkan `T-070`; sebelumnya CDN) | Query SQLite; `opfs-sahpool` dengan fallback `sqlite3_deserialize` |
 | Gemini API | Google | Baca tabel dari foto; hanya saat online, key disimpan di perangkat |
 | GitHub API dan Pages | GitHub | Cek rilis terbaru dan hosting static |
 

@@ -81,8 +81,40 @@ function parseRunArgs(rest) {
   return { mode: "run", scriptPath: rest[0] };
 }
 
+const VALUE_FLAGS = new Set(["--click", "--fill", "--wait-for", "--wait-text", "--timeout"]);
+
+// Mengambil `--root <folder>` dari argv; argumen lain diteruskan apa adanya.
+function extractRoot(argv) {
+  const args = [];
+  let root = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--root") {
+      const val = argv[++i];
+      if (!val || val.startsWith("-")) throw new EnvError("flag --root membutuhkan nilai");
+      if (root !== null) throw new EnvError("flag --root hanya boleh sekali");
+      root = val;
+    } else {
+      args.push(argv[i]);
+      // Nilai milik flag lain tidak boleh dibaca sebagai --root.
+      if (VALUE_FLAGS.has(argv[i]) && i + 1 < argv.length) args.push(argv[++i]);
+    }
+  }
+  return { args, root };
+}
+
+/** Folder yang dilayani server: --root, lalu WEBCHECK_ROOT, lalu akar repo. */
+export function chooseRoot(flagRoot, envRoot) {
+  return flagRoot ?? envRoot ?? ".";
+}
+
 /** Mengurai argumen CLI webcheck ke salah satu mode: spike, check, atau run. */
 export function parseWebcheckArgs(argv = []) {
+  const { args, root } = extractRoot(argv);
+  const parsed = parseModeArgs(args);
+  return root === null ? parsed : { ...parsed, root };
+}
+
+function parseModeArgs(argv) {
   const [first, ...rest] = argv;
   if (!first) return { mode: "spike", scenarios: [...DEFAULT_SCENARIOS] };
   if (first === "spike") {

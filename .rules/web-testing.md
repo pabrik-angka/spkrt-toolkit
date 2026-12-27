@@ -6,7 +6,8 @@ Pada setup **VS Code + LocalBridge**, tool `browser_*` dari MCP `playwright` (`.
 
 ## Build dan target (`main`, `D-059`)
 
-- Uji hasil build, bukan sumber: `npm run build`, lalu jalankan runner dengan variabel lingkungan `WEBCHECK_ROOT` bernilai `dist`.
+- Uji hasil build, bukan sumber: `npm run build`, lalu jalankan runner dengan opsi `--root dist` (`D-081`), berlaku untuk mode `check` dan `run`, contoh `node tools/webcheck.mjs run <skenario.mjs> --root dist`. Jangan mengisi env lewat `$env:` di PowerShell: LocalBridge menolaknya (`COMMAND_BLOCKED`). `WEBCHECK_ROOT` tetap didukung; `--root` menang bila keduanya ada.
+- Selama `T-068` belum `done`, opsi `--root` belum ada: pakai skrip Node pembungkus di `tmp/` yang mengisi `WEBCHECK_ROOT=dist` pada `env` proses anak.
 - Kode database browser ada di `src/services/db/`; sumber halaman di `src/features/*/ui/`.
 
 ## Jalur utama: tiga mode `node tools/webcheck.mjs`
