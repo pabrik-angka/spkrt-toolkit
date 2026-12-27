@@ -1,4 +1,4 @@
-// Service worker SPKRT Toolkit (T-057, D-059, D-045): precache injeksi VitePWA + 2 URL CDN sqlite-wasm.
+// Service worker SPKRT Toolkit (T-057, D-059, D-045, D-083): precache injeksi VitePWA (termasuk wasm sqlite).
 // Tanpa import/export agar bisa diuji langsung di node:vm dengan stripTypeScriptTypes.
 
 type PrecacheEntry = string | { url: string; revision: string | null };
@@ -33,15 +33,10 @@ interface SwGlobal {
 const sw = self as unknown as SwGlobal;
 
 const SHELL_PREFIX = "spkrt-shell-";
-const SQLITE_PREFIX = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
-const CDN_ASSETS = [
-  `${SQLITE_PREFIX}sqlite-wasm/jswasm/sqlite3.mjs`,
-  `${SQLITE_PREFIX}sqlite-wasm/jswasm/sqlite3.wasm`,
-];
 
 const MANIFEST_ENTRIES: PrecacheEntry[] = self.__WB_MANIFEST ?? [];
 
-function hashPrecache(entries: PrecacheEntry[], cdnAssets: string[]): string {
+function hashPrecache(entries: PrecacheEntry[]): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   const feed = (text: string) => {
@@ -59,14 +54,10 @@ function hashPrecache(entries: PrecacheEntry[], cdnAssets: string[]): string {
     }
     feed("|");
   }
-  for (const url of cdnAssets) {
-    feed(url);
-    feed("|");
-  }
   return `${h1.toString(36)}${h2.toString(36)}`;
 }
 
-const SHELL_CACHE = `${SHELL_PREFIX}${hashPrecache(MANIFEST_ENTRIES, CDN_ASSETS)}`;
+const SHELL_CACHE = `${SHELL_PREFIX}${hashPrecache(MANIFEST_ENTRIES)}`;
 
 const entryUrl = (entry: PrecacheEntry) => (typeof entry === "string" ? entry : entry.url);
 const scopeUrl = (path: string) => new URL(path, sw.registration.scope).href;
@@ -74,8 +65,7 @@ const scopeUrl = (path: string) => new URL(path, sw.registration.scope).href;
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
   const localRequests = MANIFEST_ENTRIES.map((entry) => new Request(scopeUrl(entryUrl(entry)), { cache: "reload" }));
-  const cdnRequests = CDN_ASSETS.map((url) => new Request(url, { mode: "cors", credentials: "omit" }));
-  await cache.addAll([...localRequests, ...cdnRequests]);
+  await cache.addAll(localRequests);
 }
 
 async function removeOldShells() {
@@ -100,15 +90,6 @@ async function fromShell(request: Request, key: string): Promise<Response> {
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok && response.type === "basic") await store(cache, key, response.clone());
-  return response;
-}
-
-async function fromCdn(request: Request): Promise<Response> {
-  const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(request.url, { ignoreVary: true });
-  if (cached) return cached;
-  const response = await fetch(request);
-  if (response.ok) await store(cache, request.url, response.clone());
   return response;
 }
 
@@ -138,11 +119,6 @@ sw.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (CDN_ASSETS.includes(url.href) || url.href.startsWith(SQLITE_PREFIX)) {
-    event.respondWith(fromCdn(request));
-    return;
-  }
-
   const scope = sw.registration.scope;
   if (!url.href.startsWith(scope)) return;
   if (url.href.startsWith(scopeUrl("./data/"))) return;

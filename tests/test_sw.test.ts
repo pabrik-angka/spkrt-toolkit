@@ -10,15 +10,13 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCOPE = "https://example.test/app/";
 const SQLITE_DIR = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/";
-const CDN_URLS = [
-  `${SQLITE_DIR}sqlite3.mjs`,
-  `${SQLITE_DIR}sqlite3.wasm`,
-];
+const WASM_PATH = "assets/sqlite3-abc123.wasm";
 const DEFAULT_MANIFEST = [
   { url: "index.html", revision: "rev-index-1" },
   { url: "manifest.json", revision: "rev-manifest-1" },
   { url: "assets/index-abc123.js", revision: null },
   { url: "assets/index-def456.css", revision: null },
+  { url: WASM_PATH, revision: null },
   { url: "rules/blok-iv1.json", revision: "rev-rules-1" },
   { url: "assets/icons/icon-192.png", revision: "rev-i192" },
   { url: "assets/icons/icon-512.png", revision: "rev-i512" },
@@ -200,7 +198,7 @@ async function cachedText(sw: ReturnType<typeof loadServiceWorker>, url: string)
   return res ? res.text() : undefined;
 }
 
-test("1 precache menyimpan self.__WB_MANIFEST dan 2 CDN sqlite-wasm ke spkrt-shell-<hash>", async () => {
+test("1 precache menyimpan self.__WB_MANIFEST saja, tanpa URL CDN, ke spkrt-shell-<hash>", async () => {
   const sw = loadServiceWorker();
   await sw.install();
   const cacheName = await shellCacheName(sw);
@@ -213,10 +211,9 @@ test("1 precache menyimpan self.__WB_MANIFEST dan 2 CDN sqlite-wasm ke spkrt-she
     const href = new URL(typeof entry === "string" ? entry : entry.url, SCOPE).href;
     assert.ok(fetched.has(href), `belum di-precache: ${href}`);
   }
-  for (const url of CDN_URLS) {
-    const call = sw.calls.find((c) => c.url === url);
-    assert.ok(call, `CDN belum di-precache: ${url}`);
-    assert.equal(call.mode, "cors", url);
+  assert.equal(sw.calls.length, DEFAULT_MANIFEST.length, "precache hanya berisi entri manifest");
+  for (const { url } of sw.calls) {
+    assert.equal(new URL(url).origin, new URL(SCOPE).origin, `tidak boleh precache origin asing: ${url}`);
   }
   for (const { url } of sw.calls) {
     assert.ok(!new URL(url).pathname.startsWith("/app/data/"), `tidak boleh precache data: ${url}`);
@@ -270,6 +267,8 @@ test("4 ./data/x.sqlite, bukan-GET, sw.js, api.github.com, generativelanguage.go
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
     "https://example.com/x.js",
     "https://cdn.jsdelivr.net/npm/lain@1/x.js",
+    `${SQLITE_DIR}sqlite3.mjs`,
+    `${SQLITE_DIR}sqlite3.wasm`,
   ];
   for (const request of requests) {
     const { intercepted } = await sw.dispatchFetch(request);
@@ -317,25 +316,27 @@ test("5 shell lokal dan navigasi disajikan dari cache tanpa revalidasi; miss han
   }
 });
 
-test("6 CDN sqlite-wasm cache-first dan tidak menyimpan respons non-ok", async () => {
+test("6 wasm sqlite dari manifest disajikan cache-first dan tidak menyimpan respons non-ok", async () => {
   const sw = loadServiceWorker();
   await sw.install();
+  sw.setFetch(versioned("v2"));
   let before = sw.calls.length;
-  const wasm = await sw.dispatchFetch(`${SQLITE_DIR}sqlite3.wasm`);
+  const url = `${SCOPE}${WASM_PATH}`;
+  const wasm = await sw.dispatchFetch(url);
   assert.equal(wasm.intercepted, true);
-  assert.equal(await wasm.response!.text(), `v1 ${SQLITE_DIR}sqlite3.wasm`);
+  assert.equal(await wasm.response!.text(), `v1 ${url}`);
   assert.equal(sw.calls.length, before);
 
-  const child = `${SQLITE_DIR}sqlite3-contoh.js`;
+  const child = `${SCOPE}assets/sqlite3-contoh.js`;
   before = sw.calls.length;
   const first = await sw.dispatchFetch(child);
   assert.equal(first.intercepted, true);
   assert.equal(sw.calls.length, before + 1);
   const second = await sw.dispatchFetch(child);
-  assert.equal(await second.response!.text(), `v1 ${child}`);
+  assert.equal(await second.response!.text(), `v2 ${child}`);
   assert.equal(sw.calls.length, before + 1);
 
-  const gagal = `${SQLITE_DIR}sqlite3-gagal.js`;
+  const gagal = `${SCOPE}assets/sqlite3-gagal.wasm`;
   sw.setFetch(async (req) => respond(urlOf(req), "galat", { status: 503 }));
   const bad = await sw.dispatchFetch(gagal);
   assert.equal(bad.response!.status, 503);

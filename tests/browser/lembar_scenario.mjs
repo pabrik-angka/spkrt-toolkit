@@ -7,7 +7,6 @@ export const name = "lembar_scenario";
 const HARNESS = "index.html";
 const GITHUB_API = "https://api.github.com/";
 const GEMINI = "https://generativelanguage.googleapis.com/";
-const SQLITE_CDN = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
 
 // Dipasang sebelum skrip halaman mana pun pada SETIAP navigasi. Kegagalan penyimpanan disimulasikan lewat
 // parameter query: `idb=fail` membuat indexedDB.open melempar, `ls=fail` membuat localStorage.setItem melempar.
@@ -418,16 +417,18 @@ export async function run({ page, context, baseUrl, timeout }) {
   // ---------- I4: tanpa permintaan jaringan dari penyimpanan RT ----------
   await group(
     "I4",
-    ["selama I1-I6 hanya ada permintaan same-origin/SQLite CDN/GitHub API shell (tanpa fetch rules atau pihak ketiga dari penyimpanan RT)"],
+    ["selama I1-I6 hanya ada permintaan same-origin/GitHub API shell (tanpa fetch rules atau pihak ketiga dari penyimpanan RT), dan tidak pernah ke jsdelivr"],
     async () => {
       const origin = new URL(baseUrl).origin;
       const relevant = requests.filter((r) => !r.appPhase && new URL(r.url).pathname !== "/favicon.ico");
-      const violations = relevant.filter((r) => {
-        if (r.url.startsWith(SQLITE_CDN) || r.url.startsWith(GITHUB_API)) return false;
+      // Permintaan ke jsdelivr gagal di fase mana pun, termasuk saat aplikasi dimuat (D-083).
+      const jsdelivr = requests.filter((r) => new URL(r.url).hostname === "cdn.jsdelivr.net");
+      const violations = jsdelivr.concat(relevant.filter((r) => {
+        if (r.url.startsWith(GITHUB_API)) return false;
         const url = new URL(r.url);
         if (url.origin !== origin) return true;
         return url.pathname.includes("/rules/");
-      });
+      }));
       const uniquePaths = [...new Set(relevant.filter((r) => new URL(r.url).origin === origin).map((r) => new URL(r.url).pathname))].sort();
       return [
         [

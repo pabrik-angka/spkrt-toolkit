@@ -19,7 +19,7 @@ export default defineConfig({
       manifest: false,
       injectRegister: false,
       injectManifest: {
-        globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2,json}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2,json,wasm}'],
         globIgnores: ['data/**', '**/node_modules/**'],
       },
     }),

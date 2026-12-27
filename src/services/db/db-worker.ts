@@ -7,20 +7,16 @@
 //               Biner DB lalu disediakan klien dari Cache API (src/services/sync/sync.ts).
 //
 // Protokol (lihat src/services/db/db.ts): { id, type, payload } -> { id, ok, result | error }.
-// Versi sqlite-wasm dipin; app shell/service worker meng-cache URL yang sama.
+// Versi sqlite-wasm dipin di package.json; modul dan wasm ikut di build dan di-precache (D-083).
 
-import sqlite3InitModule from "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/sqlite3.mjs";
-import type {
-  Database, SAHPoolUtil, Sqlite3Static,
-} from "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/sqlite3.mjs";
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import type { BindableValue, Database, SAHPoolUtil, Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
-const CDN_BASE =
-  "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/";
 const DB_PATH = "/master-komoditas.sqlite";
 const POOL_NAME = "spkrt-sahpool";
 const POOL_DIRECTORY = "/spkrt-sahpool";
 
-type Payload = { buffer: ArrayBuffer | Uint8Array; sql: string; params?: unknown[] };
+type Payload = { buffer: ArrayBuffer | Uint8Array; sql: string; params?: BindableValue[] };
 
 let sqlite3: Sqlite3Static | null = null;
 let poolUtil: SAHPoolUtil | null = null;
@@ -33,7 +29,6 @@ const errorText = (error: unknown) => String((error as { message?: unknown } | n
 async function loadSqlite() {
   if (!sqlite3) {
     sqlite3 = await sqlite3InitModule({
-      locateFile: (file: string) => `${CDN_BASE}${file}`,
       print: console.log,
       printErr: console.error,
     });
@@ -78,7 +73,7 @@ function openDeserialized(bytes: Uint8Array) {
   try {
     const ptr = sqlite3!.wasm.allocFromTypedArray(bytes);
     const rc = sqlite3!.capi.sqlite3_deserialize(
-      conn.pointer,
+      conn.pointer!,
       "main",
       ptr,
       bytes.length,
@@ -115,7 +110,7 @@ function validateBuffer(bytes: Uint8Array) {
   try {
     const ptr = sqlite3!.wasm.allocFromTypedArray(bytes);
     const rc = sqlite3!.capi.sqlite3_deserialize(
-      conn.pointer,
+      conn.pointer!,
       "main",
       ptr,
       bytes.length,

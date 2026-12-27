@@ -17,7 +17,6 @@ const DATA_CACHE = "spkrt-data-v1";
 const OLD_SHELL_CACHE = "spkrt-shell-v14";
 const SHELL_PREFIX = "spkrt-shell-";
 const GITHUB_API = "https://api.github.com/";
-const SQLITE_DIR = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/sqlite-wasm/jswasm/";
 
 const REQUIRED_LOCAL_ASSETS = [
   "index.html",
@@ -31,10 +30,6 @@ const REQUIRED_LOCAL_ASSETS = [
   "assets/icons/icon-maskable-512.png",
   "assets/icons/apple-touch-icon.png",
   "assets/icons/favicon.ico",
-];
-const CDN_ASSETS = [
-  `${SQLITE_DIR}sqlite3.mjs`,
-  `${SQLITE_DIR}sqlite3.wasm`,
 ];
 
 const role = (value) => `[data-role="${value}"]`;
@@ -102,6 +97,10 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   page.on("request", (r) => {
     inflightRequests.add(r);
+  });
+  // context, bukan page: permintaan milik service worker (precache) ikut tertangkap.
+  context.on("request", (r) => {
+    if (new URL(r.url()).hostname === "cdn.jsdelivr.net") unexpected.push(`jsdelivr: ${r.url()}`);
   });
   page.on("requestfinished", (r) => {
     inflightRequests.delete(r);
@@ -765,22 +764,26 @@ export async function run({ page, context, baseUrl, timeout }) {
         }
         return { keys, shells, missing, paths };
       },
-      [SHELL_PREFIX, [...REQUIRED_LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`), ...CDN_ASSETS]],
+      [SHELL_PREFIX, REQUIRED_LOCAL_ASSETS.map((p) => `${baseUrl}/${p}`)],
     );
 
-  await check("B2", "satu cache shell berisi aset build, rules, ikon, dan 2 URL CDN", async () => {
+  await check("B2", "satu cache shell berisi aset build, rules, ikon, dan wasm sqlite, tanpa jsdelivr", async () => {
     const r = await inspectShell();
     const hasAppJs = r.paths.some((p) => /^\/assets\/index-[^/]+\.js$/.test(p));
     const hasAppCss = r.paths.some((p) => /^\/assets\/index-[^/]+\.css$/.test(p));
     const hasWorkerJs = r.paths.some((p) => /^\/assets\/db-worker-[^/]+\.js$/.test(p));
+    const hasWasm = r.paths.some((p) => /^\/assets\/sqlite3-[^/]+\.wasm$/.test(p));
+    const hasCdn = r.paths.some((p) => p.includes("/npm/@sqlite.org/"));
     return [
       r.shells.length === 1 &&
         r.shells[0] !== OLD_SHELL_CACHE &&
         r.missing.length === 0 &&
         hasAppJs &&
         hasAppCss &&
-        hasWorkerJs,
-      `shells=${r.shells} missing=${r.missing} js=${hasAppJs} css=${hasAppCss} worker=${hasWorkerJs} entri=${r.paths.length}`,
+        hasWorkerJs &&
+        hasWasm &&
+        !hasCdn,
+      `shells=${r.shells} missing=${r.missing} js=${hasAppJs} css=${hasAppCss} worker=${hasWorkerJs} wasm=${hasWasm} cdn=${hasCdn} entri=${r.paths.length}`,
     ];
   });
 

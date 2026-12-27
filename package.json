@@ -12,6 +12,7 @@
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@fontsource/montserrat": "5.3.1",
+    "@sqlite.org/sqlite-wasm": "3.46.1-build4",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "lucide-react": "1.89.0",

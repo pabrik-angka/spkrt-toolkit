@@ -5,7 +5,6 @@
 export const name = "shell_scenario";
 
 const GITHUB_API = "https://api.github.com/";
-const SQLITE_CDN = "https://cdn.jsdelivr.net/npm/@sqlite.org/sqlite-wasm@3.46.1-build4/";
 const ACT_MS = 5000;
 const role = (value) => `[data-role="${value}"]`;
 
@@ -79,7 +78,6 @@ export async function run({ page, context, baseUrl, timeout }) {
     else if (
       !url.startsWith(baseUrl) &&
       !url.startsWith(GITHUB_API) &&
-      !url.startsWith(SQLITE_CDN) &&
       !url.startsWith("data:") &&
       !url.startsWith("blob:")
     ) {
