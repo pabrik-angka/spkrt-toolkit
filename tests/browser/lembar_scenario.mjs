@@ -175,6 +175,8 @@ export async function run({ page, context, baseUrl, timeout }) {
     const err = r.failure()?.errorText ?? "";
     // Unduhan latar belakang shell (DB dan hierarchy.json) wajar dibatalkan oleh goto/reload skenario.
     if (err === "net::ERR_ABORTED" && (r.url() === dbUrl || r.url() === `${baseUrl}/data/hierarchy.json`)) return;
+    // Font yang masih diunduh juga dibatalkan oleh goto/reload. 404 tetap tertangkap lewat "response".
+    if (err === "net::ERR_ABORTED" && r.url().startsWith(`${baseUrl}/assets/`) && r.url().endsWith(".woff2")) return;
     unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
@@ -1625,6 +1627,207 @@ export async function run({ page, context, baseUrl, timeout }) {
     const camera = await at("s-scan-camera").isDisabled();
     const file = await at("s-scan-file").isDisabled();
     return [[camera && file, `kamera=${camera} galeri=${file}`]];
+  });
+
+  // ---------- W1-W7 (T-040): ekspor dan impor cadangan ----------
+  const W_ROW = { k3: 1, k4: 1, k5: 40, k6: 2, k7: 1, k12: 2 };
+  const seed = (tahun, triwulan, nomorRt) => page.evaluate(seedRt, { tahun, triwulan, nomorRt, art: [W_ROW] });
+  const openBackup = async (label) => {
+    await openApp(label, { open: false });
+    await seed(2027, 1, "03");
+    await seed(2027, 2, "07");
+    await openPanelS();
+    await pick(2027, 1);
+    await at("s-rt-open").first().waitFor({ state: "visible", timeout: ACT });
+  };
+  const exportFile = async () => {
+    const { readFile } = await import("node:fs/promises");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: ACT }),
+      at("s-export").click({ timeout: ACT }),
+    ]);
+    const text = await readFile(await download.path(), "utf8");
+    return { name: download.suggestedFilename(), text, data: JSON.parse(text) };
+  };
+  const importFile = (text) =>
+    at("s-import").setInputFiles(
+      { name: "cadangan.json", mimeType: "application/json", buffer: Buffer.from(text, "utf8") },
+      { timeout: ACT },
+    );
+  const resultText = async (pattern) =>
+    until(async () => {
+      const text = ((await at("s-import-result").textContent({ timeout: 200 }).catch(() => "")) ?? "").trim();
+      return pattern.test(text) ? text : "";
+    });
+  const storedIds = () =>
+    page.evaluate(async () => (await (await window.__lembar.openIdbBackend()).getAll()).map((rt) => rt.id).sort().join(","));
+  const removeStored = (id) => page.evaluate(async (key) => (await window.__lembar.openIdbBackend()).delete(key), id);
+  // Tulis IndexedDB berhasil `allowed` kali lagi, lalu gagal; localStorage selalu gagal.
+  const breakWrites = (allowed) =>
+    page.evaluate((left) => {
+      const put = IDBObjectStore.prototype.put;
+      const fail = () => {
+        throw new DOMException("simulasi: kuota penuh", "QuotaExceededError");
+      };
+      let remaining = left;
+      IDBObjectStore.prototype.put = function patched(...args) {
+        if (remaining-- > 0) return put.apply(this, args);
+        return fail();
+      };
+      Storage.prototype.setItem = fail;
+    }, allowed);
+
+  await group("W1", ["ekspor: nama berkas bertanggal, format lembar-bantu, semua periode", "RT belum tersimpan ikut dengan isi terbaru", "draf scan tidak ikut"], async () => {
+    await openBackup("W1");
+    const first = await exportFile();
+    const ids = first.data.rts.map((rt) => rt.id).sort().join(",");
+    await openRtFromList("03");
+    await breakWrites(0);
+    await cell(0, "k5").fill("77", { timeout: ACT });
+    await until(beforeUnloadPrevented);
+    const unsaved = (await exportFile()).data.rts.find((rt) => rt.id === "2027-T1-03")?.art[0].k5;
+    await openScan("W1d");
+    await scanDraft();
+    const draft = (await exportFile()).data.rts.find((rt) => rt.id === "2027-T1-03")?.art.map((row) => row.k5).join(",");
+    return [
+      [/^spkrt-lembar-\d{4}-\d{2}-\d{2}\.json$/.test(first.name) && first.data.format === "lembar-bantu" && ids === "2027-T1-03,2027-T2-07", `nama=${first.name} ids=${ids}`],
+      [unsaved === 77, `k5=${unsaved}`],
+      [draft === "50", `k5=${draft}`],
+    ];
+  });
+
+  await group("W2", ["hapus RT lalu impor: RT kembali dan daftar dimuat ulang", "hasil menyebut ditambah, diganti, dilewati, ditolak; tabel terbuka dan rekap dimuat ulang"], async () => {
+    await openBackup("W2");
+    const backup = await exportFile();
+    await removeStored("2027-T1-03");
+    await reloadApp();
+    const gone = await at("s-rt-open").count();
+    await importFile(backup.text);
+    const added = await resultText(/ditambah/);
+    await at("s-rt-open").filter({ hasText: "RT 03" }).waitFor({ state: "visible", timeout: ACT });
+    await openRtFromList("03");
+    const changed = structuredClone(backup.data);
+    const target = changed.rts.find((rt) => rt.id === "2027-T1-03");
+    target.art[0].k5 = 3;
+    target.diubah = new Date(Date.now() + 60000).toISOString();
+    changed.rts.push({ tahun: 1, nomorRt: "x" });
+    const before = (await at("s-rekap").innerText()).trim();
+    await importFile(JSON.stringify(changed));
+    const replaced = await resultText(/1 diganti/);
+    const k5 = await until(async () => ((await cell(0, "k5").inputValue()) === "3" ? "3" : ""));
+    const after = (await at("s-rekap").innerText()).trim();
+    return [
+      [gone === 0 && /1 ditambah/.test(added) && (await storedIds()) === "2027-T1-03,2027-T2-07", `sebelum=${gone} hasil="${added}"`],
+      [/0 ditambah, 1 diganti, 1 dilewati, 1 ditolak/.test(replaced) && k5 === "3" && before !== after, `hasil="${replaced}" k5=${k5}`],
+    ];
+  });
+
+  await group("W3", ["berkas rusak, format salah, versi asing: pesan ImportError, data tidak berubah", "galat simpan di tengah impor tampil dan daftar dimuat ulang"], async () => {
+    await openBackup("W3");
+    const backup = await exportFile();
+    const cases = [
+      ["{rusak", /bukan JSON/],
+      [JSON.stringify({ ...backup.data, format: "lain" }), /bukan cadangan/],
+      [JSON.stringify({ ...backup.data, versi: 999 }), /tidak didukung/],
+    ];
+    const seen = [];
+    for (const [text, pattern] of cases) {
+      await importFile(text);
+      seen.push(Boolean(await resultText(pattern)) && (await storedIds()) === "2027-T1-03,2027-T2-07");
+    }
+    await removeStored("2027-T1-03");
+    await removeStored("2027-T2-07");
+    await reloadApp();
+    await breakWrites(1);
+    await importFile(backup.text);
+    const failed = await resultText(/galat simpan/);
+    const listed = await until(async () => (await at("s-rt-open").count()) === 1);
+    return [
+      [seen.every(Boolean), JSON.stringify(seen)],
+      [Boolean(failed) && Boolean(listed), `hasil="${failed}" daftar=${listed}`],
+    ];
+  });
+
+  await group("W4", ["s-export dan s-import >= 44 px, tanpa scroll horizontal di 390 px"], async () => {
+    await openBackup("W4");
+    const [ok, detail] = await touchCheck(["s-export", "s-import"]);
+    const size = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    return [[ok && size[0] <= size[1], `${detail} lebar=${size}`]];
+  });
+
+  await group("W5", ["pengingat ekspor tampil sesudah simpan pertama yang berhasil"], async () => {
+    await openApp("W5");
+    await pick(2027, 1);
+    const before = await at("s-export-reminder").count();
+    await addRt("03");
+    await at("s-export-reminder").waitFor({ state: "visible", timeout: ACT });
+    return [[before === 0, `sebelum=${before}`]];
+  });
+
+  await group("W6", ["RT bentrok: impor nonaktif dengan alasan", "RT belum tersimpan: impor nonaktif dengan alasan", "draf scan: dialog buang draf dulu; Kembali tidak mengimpor, Buang mengimpor"], async () => {
+    const reason = async () => ((await at("s-import-reason").textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
+    await openConflict("W6");
+    const conflictOff = await at("s-import").isDisabled({ timeout: ACT });
+    const conflictReason = await reason();
+    await openBackup("W6u");
+    await openRtFromList("03");
+    await breakWrites(0);
+    await cell(0, "k5").fill("77", { timeout: ACT });
+    await until(beforeUnloadPrevented);
+    const unsavedOff = await at("s-import").isDisabled({ timeout: ACT });
+    const unsavedReason = await reason();
+    await openScan("W6d");
+    const backup = await exportFile();
+    await removeStored("2027-T1-03");
+    await seed(2027, 1, "03");
+    await scanDraft();
+    const extra = structuredClone(backup.data);
+    extra.rts.push({ ...extra.rts[0], id: "2027-T1-09", nomorRt: "09" });
+    await importFile(JSON.stringify(extra));
+    await at("s-discard-back").click({ timeout: ACT });
+    await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
+    const kept = (await at("s-scan-draft").count()) === 1 && !(await storedIds()).includes("T1-09");
+    await importFile(JSON.stringify(extra));
+    await at("s-discard-ok").click({ timeout: ACT });
+    const done = await resultText(/1 ditambah/);
+    return [
+      [conflictOff && /bentrok/.test(conflictReason), `nonaktif=${conflictOff} alasan="${conflictReason}"`],
+      [unsavedOff && /belum tersimpan/.test(unsavedReason), `nonaktif=${unsavedOff} alasan="${unsavedReason}"`],
+      [kept && Boolean(done) && (await at("s-scan-draft").count()) === 0, `bertahan=${kept} hasil="${done}"`],
+    ];
+  });
+
+  await group("W7", ["input impor dikosongkan sehingga berkas yang sama memicu impor lagi"], async () => {
+    await openBackup("W7");
+    const backup = await exportFile();
+    await importFile(backup.text);
+    await resultText(/2 dilewati/);
+    const value = await at("s-import").inputValue();
+    await removeStored("2027-T1-03");
+    await importFile(backup.text);
+    const again = await resultText(/1 ditambah/);
+    return [[value === "" && Boolean(again), `value="${value}" hasil="${again}"`]];
+  });
+
+  await group("W8", ["cadangan RT belum tersimpan dipulihkan impor sesudah muat ulang", "RT tanpa suntingan tertunda diekspor dengan diubah aslinya"], async () => {
+    await openBackup("W8");
+    const stamps = (backup) => Object.fromEntries(backup.data.rts.map((rt) => [rt.id, rt.diubah]));
+    const clean = stamps(await exportFile());
+    await openRtFromList("03");
+    await breakWrites(0);
+    await cell(0, "k5").fill("77", { timeout: ACT });
+    await until(beforeUnloadPrevented);
+    const backup = await exportFile();
+    const dirty = stamps(backup);
+    await reloadApp();
+    await openRtFromList("03");
+    await importFile(backup.text);
+    const result = await resultText(/diganti/);
+    const k5 = await until(async () => ((await cell(0, "k5").inputValue()) === "77" ? "77" : ""), 3000);
+    return [
+      [/1 diganti/.test(result) && k5 === "77", `hasil="${result}" k5=${k5}`],
+      [dirty["2027-T2-07"] === clean["2027-T2-07"], `asli=${clean["2027-T2-07"]} ekspor=${dirty["2027-T2-07"]}`],
+    ];
   });
 
   // ---------- G1: sinyal browser ----------

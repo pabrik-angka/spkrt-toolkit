@@ -18,6 +18,7 @@ import {
   createLocalStorageBackend,
   createRt,
   createRtStore,
+  ImportError,
   openIdbBackend,
   removeArtRow,
   requestPersistence,
@@ -108,6 +109,12 @@ export function DokumenS({
   const lockedRef = useRef(new Set<string>())
   const conflictsRef = useRef<Conflict<RtDoc>[]>([])
   const conflictTokenRef = useRef(0)
+  // Impor cadangan (T-040): ref menolak edit selama berlangsung, state menonaktifkan kontrol.
+  const [importing, setImporting] = useState(false)
+  const importingRef = useRef(false)
+  const [importResult, setImportResult] = useState<{ text: string; failed: boolean } | null>(null)
+  const [exportError, setExportError] = useState("")
+  const [exportReminder, setExportReminder] = useState(false)
 
   const openIdbRef = useRef(openIdb)
   const loadRulesRef = useRef(loadRules)
@@ -292,6 +299,7 @@ export function DokumenS({
       }
       try {
         const saved = await store.save(rt)
+        setExportReminder(true)
         const latest = rtMapRef.current.get(id)
         if (latest) {
           rtMapRef.current.set(id, { ...latest, dibuat: saved.dibuat, diubah: saved.diubah })
@@ -468,6 +476,8 @@ export function DokumenS({
     }
     // Draf baru ditanyakan sesudah nomor lolos validasi, agar tidak terbuang tanpa hasil.
     guardDraft(() => {
+      // RT kosong yang dibuat di tengah impor bisa menimpa RT bernomor sama yang baru masuk.
+      if (importingRef.current) return
       const rt = createRt({ tahun, triwulan, nomorRt: nomor, now })
       rtMapRef.current.set(rt.id, rt)
       setNomorInput("")
@@ -482,7 +492,7 @@ export function DokumenS({
   const mutateCurrent = useCallback(
     (fn: (rt: RtDoc) => RtDoc) => {
       const id = currentIdRef.current
-      if (!id || lockedRef.current.has(id)) return
+      if (!id || importingRef.current || lockedRef.current.has(id)) return
       const rt = rtMapRef.current.get(id)
       if (!rt) return
       const next = fn(rt)
@@ -527,6 +537,7 @@ export function DokumenS({
         const next = { ...rt, art: held.art, dicek: [] }
         const saved = await store.save(next)
         if (destroyedRef.current) return
+        setExportReminder(true)
         rtMapRef.current.set(id, { ...next, dibuat: saved.dibuat, diubah: saved.diubah })
         if (draftRef.current?.id === id) updateDraft(null)
         syncRtsFromRef()
@@ -599,6 +610,69 @@ export function DokumenS({
     })
   }
 
+  async function handleExport() {
+    setExportError("")
+    await readyRef.current
+    const store = storeRef.current
+    if (!store || destroyedRef.current) return
+    try {
+      const all = new Map((await store.list()).map((rt) => [rt.id, rt]))
+      const date = now()
+      // RT yang belum tersimpan ikut dengan isi layar terbaru; draf scan tidak ada di rtMapRef.
+      // diubah = waktu ekspor, agar impor tidak melewatinya sebagai "sama lama" dengan simpanan lama.
+      for (const id of unsavedRef.current) {
+        const rt = rtMapRef.current.get(id)
+        if (rt) all.set(id, { ...rt, diubah: date.toISOString() })
+      }
+      const pad = (value: number) => String(value).padStart(2, "0")
+      const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+      downloadText(`spkrt-lembar-${stamp}.json`, buildExport([...all.values()], now))
+    } catch (caught) {
+      setExportError(`Ekspor gagal: ${(caught as Error | undefined)?.message ?? caught}`)
+    }
+  }
+
+  function runImport(file: File) {
+    importingRef.current = true
+    setImporting(true)
+    setImportResult(null)
+    void enqueue(async () => {
+      try {
+        const store = storeRef.current
+        if (!store || destroyedRef.current) return
+        // Keadaan bisa berubah sejak berkas dipilih: periksa lagi sesudah giliran antrean tiba.
+        if (unsavedRef.current.size > 0 || lockedRef.current.size > 0 || conflictsRef.current.length > 0) {
+          setImportResult({ text: "Impor dibatalkan: ada RT belum tersimpan, terkunci, atau bentrok.", failed: true })
+          return
+        }
+        let result: { text: string; failed: boolean }
+        try {
+          const n = await store.importAll(await file.text())
+          result = {
+            text: `Impor selesai: ${n.ditambah} ditambah, ${n.diganti} diganti, ${n.dilewati} dilewati, ${n.ditolak} ditolak.`,
+            failed: false,
+          }
+        } catch (caught) {
+          const message = (caught as Error | undefined)?.message ?? String(caught)
+          result = {
+            text:
+              caught instanceof ImportError
+                ? message
+                : `Impor berhenti karena galat simpan: ${message}. Sebagian RT mungkin sudah masuk.`,
+            failed: true,
+          }
+        }
+        if (destroyedRef.current) return
+        await reloadPeriod()
+        refreshStatus()
+        setImportResult(result)
+      } finally {
+        importingRef.current = false
+        setImporting(false)
+      }
+    })
+  }
+
   const visibleRts = useMemo(
     () =>
       periodOk
@@ -614,10 +688,21 @@ export function DokumenS({
   const isDraft = Boolean(currentRt && draft?.id === currentRt.id)
   const shownRt = currentRt && draft && isDraft ? { ...currentRt, art: draft.art, dicek: [] } : currentRt
   const scanBlocked = currentRt
-    ? lockedIds.has(currentRt.id) ||
+    ? importing ||
+      lockedIds.has(currentRt.id) ||
       unsavedRef.current.has(currentRt.id) ||
       conflicts.some((item) => item.id === currentRt.id)
     : true
+  const importBlockReason =
+    conflicts.length > 0
+      ? `Impor nonaktif: selesaikan dulu RT yang bentrok (${conflicts.map((item) => item.id).join(", ")}).`
+      : importing
+        ? "Sedang mengimpor..."
+        : lockedIds.size > 0
+          ? "Impor nonaktif: ada RT yang sedang diproses."
+          : unsavedRef.current.size > 0
+            ? "Impor nonaktif: ada RT yang belum tersimpan."
+            : ""
   const currentAnalysis = shownRt ? analyze(shownRt) : null
   const unreadableCount = shownRt
     ? shownRt.art.reduce((sum, row) => sum + ART_COLUMNS.filter((col) => row[col] === UNREADABLE).length, 0)
@@ -640,6 +725,12 @@ export function DokumenS({
         onCopy={() => void handleCopyFail()}
         onRetry={() => void handleRetrySave()}
       />
+
+      {exportReminder ? (
+        <p data-role="s-export-reminder" role="status" className="text-sm text-muted-foreground">
+          Ekspor cadangan agar data tidak hilang (tombol di bagian bawah).
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1">
@@ -735,7 +826,7 @@ export function DokumenS({
         <RtConflict
           key={conflict.id}
           conflict={conflict}
-          disabled={unsavedRef.current.has(conflict.id) || lockedIds.has(conflict.id)}
+          disabled={importing || unsavedRef.current.has(conflict.id) || lockedIds.has(conflict.id)}
           onDownload={handleDownloadConflict}
           onResolve={handleResolve}
         />
@@ -816,6 +907,7 @@ export function DokumenS({
               readArt={readArt}
               keyStore={keyStore}
               onDraft={(rows) => {
+                if (importingRef.current) return
                 if (currentIdRef.current === currentRt.id) updateDraft({ id: currentRt.id, art: rows, failed: false })
               }}
             />
@@ -837,7 +929,7 @@ export function DokumenS({
               </Alert>
             ) : null}
 
-            <fieldset disabled={lockedIds.has(currentRt.id)} className="flex min-w-0 flex-col gap-3">
+            <fieldset disabled={importing || lockedIds.has(currentRt.id)} className="flex min-w-0 flex-col gap-3">
               <ArtTable
                 rtId={isDraft ? `${currentRt.id}-draft` : currentRt.id}
                 rows={shownRt?.art ?? []}
@@ -904,7 +996,7 @@ export function DokumenS({
                                 type="button"
                                 variant="outline"
                                 data-role="s-finding-dismiss"
-                                disabled={isDraft || lockedIds.has(currentRt.id)}
+                                disabled={isDraft || importing || lockedIds.has(currentRt.id)}
                                 className="min-w-11 self-start"
                                 onClick={() =>
                                   mutateCurrent((value) => ({
@@ -927,6 +1019,54 @@ export function DokumenS({
               </>
             ) : null}
           </>
+        ) : null}
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h3 className="font-heading text-sm font-semibold">Cadangan</h3>
+        <Button
+          type="button"
+          variant="outline"
+          data-role="s-export"
+          className="min-w-11 self-start"
+          onClick={() => void handleExport()}
+        >
+          Ekspor cadangan
+        </Button>
+        {exportError ? (
+          <Alert data-role="s-export-error" role="alert" variant="destructive">
+            <AlertDescription>{exportError}</AlertDescription>
+          </Alert>
+        ) : null}
+        <label htmlFor="s-import-input" className="text-sm font-medium">
+          Impor cadangan (berkas .json)
+        </label>
+        <Input
+          id="s-import-input"
+          data-role="s-import"
+          type="file"
+          accept="application/json,.json"
+          disabled={importBlockReason !== ""}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            // Dikosongkan agar berkas yang sama bisa dipilih lagi.
+            event.target.value = ""
+            if (file) guardDraft(() => runImport(file))
+          }}
+        />
+        {importBlockReason ? (
+          <p data-role="s-import-reason" className="text-sm text-muted-foreground">
+            {importBlockReason}
+          </p>
+        ) : null}
+        {importResult ? (
+          <Alert
+            data-role="s-import-result"
+            role={importResult.failed ? "alert" : "status"}
+            variant={importResult.failed ? "destructive" : "default"}
+          >
+            <AlertDescription>{importResult.text}</AlertDescription>
+          </Alert>
         ) : null}
       </section>
 
