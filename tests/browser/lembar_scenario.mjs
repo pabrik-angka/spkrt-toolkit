@@ -784,10 +784,25 @@ export async function run({ page, context, baseUrl, timeout }) {
           },
         });
       });
+      // Jam dibekukan sejak unduhan ulang agar unduh dan salin memberi waktu cadangan yang sama (D-082).
+      await page.evaluate(() => {
+        const Real = Date;
+        const fixed = Real.now();
+        window.Date = class extends Real {
+          constructor(...args) {
+            super(...(args.length ? args : [fixed]));
+          }
+          static now() {
+            return fixed;
+          }
+        };
+      });
+      const [second] = await Promise.all([page.waitForEvent("download", { timeout: ACT }), at("s-fail-download").click({ timeout: ACT })]);
+      const secondRts = JSON.parse(await readFile(await second.path(), "utf8")).rts;
       await at("s-fail-copy").click({ timeout: ACT });
       const copied = await until(() => page.evaluate(() => window.__copied));
       const copiedRts = copied ? JSON.parse(copied).rts : null;
-      const copyOk = Boolean(copied) && JSON.stringify(copiedRts) === JSON.stringify(file.rts);
+      const copyOk = Boolean(copied) && JSON.stringify(copiedRts) === JSON.stringify(secondRts);
 
       await page.evaluate(() => window.__restoreLs());
       await at("s-fail-retry").click({ timeout: ACT });
@@ -1829,6 +1844,61 @@ export async function run({ page, context, baseUrl, timeout }) {
       [/1 diganti/.test(result) && k5 === "77", `hasil="${result}" k5=${k5}`],
       [dirty["2027-T2-07"] === clean["2027-T2-07"], `asli=${clean["2027-T2-07"]} ekspor=${dirty["2027-T2-07"]}`],
     ];
+  });
+
+  // ---------- W9-W10 (T-069, D-082): cadangan dari kotak gagal simpan bisa dipulihkan impor ----------
+  const failDownload = async () => {
+    const { readFile } = await import("node:fs/promises");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: ACT }),
+      at("s-fail-download").click({ timeout: ACT }),
+    ]);
+    const text = await readFile(await download.path(), "utf8");
+    return { text, data: JSON.parse(text) };
+  };
+
+  await group(
+    "W9",
+    ["cadangan gagal simpan diimpor sesudah muat ulang: 1 diganti dan nilai baru pulih", "RT tanpa suntingan tertunda dicadangkan dengan diubah aslinya"],
+    async () => {
+      await openBackup("W9");
+      await seed(2027, 1, "04");
+      await reloadApp();
+      const stamps = (backup) => Object.fromEntries(backup.data.rts.map((rt) => [rt.id, rt.diubah]));
+      const clean = stamps(await exportFile());
+      await openRtFromList("03");
+      await breakWrites(0);
+      await cell(0, "k5").fill("77", { timeout: ACT });
+      await at("s-fail-download").waitFor({ state: "visible", timeout: ACT });
+      await openRtFromList("04");
+      const backup = await failDownload();
+      await reloadApp();
+      await openRtFromList("03");
+      await importFile(backup.text);
+      const result = await resultText(/diganti/);
+      const k5 = await until(async () => ((await cell(0, "k5").inputValue()) === "77" ? "77" : ""), 3000);
+      const kept = stamps(backup)["2027-T1-04"];
+      return [
+        [/1 diganti/.test(result) && k5 === "77", `hasil="${result}" k5=${k5}`],
+        [kept === clean["2027-T1-04"], `asli=${clean["2027-T1-04"]} cadangan=${kept}`],
+      ];
+    },
+  );
+
+  await group("W10", ["cadangan draf scan yang gagal disimpan diimpor memulihkan baris draf"], async () => {
+    await openScan("W10");
+    await scanDraft();
+    await breakWrites(0);
+    await at("s-scan-save").click({ timeout: ACT });
+    await at("s-scan-confirm-ok").click({ timeout: ACT });
+    await at("s-fail-download").waitFor({ state: "visible", timeout: ACT });
+    const backup = await failDownload();
+    await reloadApp();
+    await openRtFromList("03");
+    await importFile(backup.text);
+    const result = await resultText(/diganti/);
+    const rows = await until(async () => ((await screenK5()) === "30,28" ? "30,28" : ""), 3000);
+    return [[/1 diganti/.test(result) && rows === "30,28", `hasil="${result}" layar=${await screenK5()}`]];
   });
 
   // ---------- G1: sinyal browser ----------

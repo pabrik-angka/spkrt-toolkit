@@ -406,10 +406,15 @@ export function DokumenS({
     const ids = new Set(unsavedRef.current)
     if (currentIdRef.current) ids.add(currentIdRef.current)
     const held = draftRef.current
+    const stamp = nowRef.current().toISOString()
     return [...ids]
       .map((id) => rtMapRef.current.get(id))
       .filter((rt): rt is RtDoc => Boolean(rt))
-      .map((rt) => (held?.failed && held.id === rt.id ? { ...rt, art: held.art, dicek: [] } : rt))
+      .map((rt) => {
+        // diubah = waktu cadangan, agar impor tidak melewatinya sebagai "sama lama" (D-082).
+        if (held?.failed && held.id === rt.id) return { ...rt, art: held.art, dicek: [], diubah: stamp }
+        return unsavedRef.current.has(rt.id) ? { ...rt, diubah: stamp } : rt
+      })
   }, [])
 
   function handleDownloadFail() {
