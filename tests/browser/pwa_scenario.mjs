@@ -17,6 +17,9 @@ const DATA_CACHE = "spkrt-data-v1";
 const OLD_SHELL_CACHE = "spkrt-shell-v14";
 const SHELL_PREFIX = "spkrt-shell-";
 const GITHUB_API = "https://api.github.com/";
+// D-084 / D-029 opsi A: batas izin ERR_ABORTED ikon manifest (dan galat console-nya) per run.
+const MAX_ICON_ABORTS = 3;
+const ICON_CONSOLE_PREFIX = "Error while trying to use the following icon from the Manifest: ";
 
 const REQUIRED_LOCAL_ASSETS = [
   "index.html",
@@ -83,6 +86,11 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   const unexpected = [];
+  const manifestIconUrls = new Set(
+    ["icon-192.png", "icon-512.png", "icon-maskable-512.png"].map((file) => `${baseUrl}/assets/icons/${file}`),
+  );
+  const iconAborts = [];
+  const iconConsoleErrors = [];
   const inflightRequests = new Set();
   const dbUrl = `${baseUrl}${DB_PATH}`;
   const hierarchyUrl = `${baseUrl}${HIERARCHY_PATH}`;
@@ -111,6 +119,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     if (err === "net::ERR_ABORTED" && r.url() === dbUrl) ignored.aborted++;
     else if (offline && err === "net::ERR_INTERNET_DISCONNECTED" && r.url() === hierarchyUrl) ignored.offline++;
     else if (probeActive && r.url() === probeUrl) ignored.probe++;
+    else if (err === "net::ERR_ABORTED" && manifestIconUrls.has(r.url())) iconAborts.push(r.url());
     else unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
@@ -129,6 +138,14 @@ export async function run({ page, context, baseUrl, timeout }) {
       ignored.probe++;
       return;
     }
+    if (msg.text().startsWith(ICON_CONSOLE_PREFIX)) {
+      // Dinilai di G1: hanya sah bila URL yang sama memang tercatat ERR_ABORTED.
+      const iconUrl = msg.text().slice(ICON_CONSOLE_PREFIX.length).split(" ")[0];
+      if (manifestIconUrls.has(iconUrl)) {
+        iconConsoleErrors.push({ url: iconUrl, text: msg.text() });
+        return;
+      }
+    }
     unexpected.push(`console.error: ${msg.text()} ${url}`);
   });
   page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
@@ -142,10 +159,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     unexpected.push(`http: ${res.status()} ${res.url()}`);
   });
 
-  // --- Unduhan ikon manifest (D-029 opsi B). ---
-  const manifestIconUrls = new Set(
-    ["icon-192.png", "icon-512.png", "icon-maskable-512.png"].map((file) => `${baseUrl}/assets/icons/${file}`),
-  );
+  // --- Unduhan ikon manifest (D-029 opsi B: tunggu reda; sisa pembatalan ditangani opsi A di atas). ---
   const pendingIcons = new Set();
   let iconRequests = 0;
   let lastIconActivity = 0;
@@ -774,6 +788,8 @@ export async function run({ page, context, baseUrl, timeout }) {
     const hasWorkerJs = r.paths.some((p) => /^\/assets\/db-worker-[^/]+\.js$/.test(p));
     const hasWasm = r.paths.some((p) => /^\/assets\/sqlite3-[^/]+\.wasm$/.test(p));
     const hasCdn = r.paths.some((p) => p.includes("/npm/@sqlite.org/"));
+    const hasOpfsProxy = r.paths.some((p) => /^\/assets\/sqlite3-opfs-async-proxy-[^/]+\.js$/.test(p));
+    const hasWorker1 = r.paths.some((p) => p.includes("sqlite3-worker1"));
     return [
       r.shells.length === 1 &&
         r.shells[0] !== OLD_SHELL_CACHE &&
@@ -782,8 +798,10 @@ export async function run({ page, context, baseUrl, timeout }) {
         hasAppCss &&
         hasWorkerJs &&
         hasWasm &&
+        hasOpfsProxy &&
+        !hasWorker1 &&
         !hasCdn,
-      `shells=${r.shells} missing=${r.missing} js=${hasAppJs} css=${hasAppCss} worker=${hasWorkerJs} wasm=${hasWasm} cdn=${hasCdn} entri=${r.paths.length}`,
+      `shells=${r.shells} missing=${r.missing} js=${hasAppJs} css=${hasAppCss} worker=${hasWorkerJs} wasm=${hasWasm} opfsProxy=${hasOpfsProxy} worker1=${hasWorker1} cdn=${hasCdn} entri=${r.paths.length}`,
     ];
   });
 
@@ -1053,6 +1071,23 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   await page.unroute("**/data/hierarchy.json").catch(() => {});
   await settleIcons();
+  const iconDecodes = await page
+    .evaluate(async (urls) => {
+      const out = [];
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          const bitmap = await createImageBitmap(await res.blob());
+          out.push({ file: url.split("/").pop(), ok: res.ok && bitmap.width > 0, width: bitmap.width });
+          bitmap.close();
+        } catch (error) {
+          out.push({ file: url.split("/").pop(), ok: false, error: String(error) });
+        }
+      }
+      return out;
+    }, [...manifestIconUrls])
+    .catch((error) => [{ ok: false, error: String(error) }]);
+  await settleIcons();
   await page.goto("about:blank").catch(() => {});
   await page.waitForTimeout(RELEASE_MS);
 
@@ -1060,11 +1095,20 @@ export async function run({ page, context, baseUrl, timeout }) {
   log.push(
     `sinyal diizinkan: ERR_ABORTED .sqlite=${ignored.aborted} offline hierarchy=${ignored.offline} probe=${ignored.probe}`,
   );
+  // Galat console ikon tanpa ERR_ABORTED pada URL yang sama tetap dianggap tak terduga.
+  for (const entry of iconConsoleErrors) {
+    if (!iconAborts.includes(entry.url)) unexpected.push(`console.error: ${entry.text}`);
+  }
+  if (iconAborts.length > MAX_ICON_ABORTS) unexpected.push(`ikon ERR_ABORTED melebihi batas: ${iconAborts.join(", ")}`);
+  if (iconConsoleErrors.length > MAX_ICON_ABORTS) unexpected.push(`galat console ikon melebihi batas: ${iconConsoleErrors.length}`);
+  const iconsDecoded = iconDecodes.length === 3 && iconDecodes.every((icon) => icon.ok);
+  const iconDetail = `ikon ERR_ABORTED=${iconAborts.length}/${MAX_ICON_ABORTS} consoleIkon=${iconConsoleErrors.length} decode=${JSON.stringify(iconDecodes)}`;
+  log.push(`info ${iconDetail}`);
   record(
     "G1",
-    "tidak ada sinyal browser tak terduga",
-    shellSeen && unexpected.length === 0,
-    unexpected.length ? unexpected.join(" ; ") : `shellSeen=${shellSeen}`,
+    "tidak ada sinyal browser tak terduga dan tiga ikon manifest bisa di-fetch serta di-decode",
+    shellSeen && iconsDecoded && unexpected.length === 0,
+    unexpected.length ? `${unexpected.join(" ; ")} | ${iconDetail}` : `shellSeen=${shellSeen} ${iconDetail}`,
   );
   } catch (error) {
     record("FATAL", "skenario berhenti sebelum selesai", false, String(error?.stack ?? error));

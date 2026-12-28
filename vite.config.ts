@@ -20,7 +20,8 @@ export default defineConfig({
       injectRegister: false,
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2,json,wasm}'],
-        globIgnores: ['data/**', '**/node_modules/**'],
+        // worker1 dibawa paket sqlite-wasm, tetapi db-worker memakai API oo1 (D-084).
+        globIgnores: ['data/**', '**/node_modules/**', '**/sqlite3-worker1-bundler-friendly-*.js'],
       },
     }),
   ],
