@@ -1,13 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
@@ -20,6 +13,7 @@ import { createSyncManager } from "@/services/sync/sync"
 import { createSearchController } from "../domain/controller"
 import type { ControllerDeps, SearchSnapshot } from "../domain/types"
 import { getRecognition, startVoice, type RecognitionCtor } from "../domain/voice"
+import { CategoryTrail } from "./CategoryTrail"
 import { HierarchyList } from "./HierarchyList"
 import { KualitasSheet } from "./KualitasSheet"
 import { KomoditasRow, ResultList, type PickChoice } from "./ResultList"
@@ -467,45 +461,11 @@ export function SearchPage({ syncManager: syncProp, dbClient: dbProp, onScan, on
         ) : (
           <>
             {snapshot.currentKode !== null ? (
-              <Breadcrumb data-role="breadcrumbs" aria-label="Jejak kategori" className="py-1">
-                <BreadcrumbList>
-                  <BreadcrumbItem>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      data-role="crumb-root"
-                      onClick={() => void controller.selectHierarchy(null)}
-                    >
-                      Semua kelompok
-                    </Button>
-                  </BreadcrumbItem>
-                  {snapshot.breadcrumbs.map((crumb, idx) => {
-                    const isLast = idx === snapshot.breadcrumbs.length - 1
-                    const label = `${crumb.kode} ${String(crumb.nama ?? "")}`
-                    return (
-                      <Fragment key={crumb.kode}>
-                        <BreadcrumbSeparator />
-                        <BreadcrumbItem>
-                          {isLast ? (
-                            <BreadcrumbPage className="px-1 font-medium text-foreground">{label}</BreadcrumbPage>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              className="text-left"
-                              onClick={() => void controller.selectHierarchy(crumb.kode)}
-                            >
-                              {label}
-                            </Button>
-                          )}
-                        </BreadcrumbItem>
-                      </Fragment>
-                    )
-                  })}
-                </BreadcrumbList>
-              </Breadcrumb>
+              <CategoryTrail
+                key={snapshot.currentKode}
+                trail={snapshot.breadcrumbs}
+                onSelect={(kode) => void controller.selectHierarchy(kode)}
+              />
             ) : null}
 
             {snapshot.hierarchyState === "loading" ? <LoadingSkeleton label="Memuat kategori…" /> : null}

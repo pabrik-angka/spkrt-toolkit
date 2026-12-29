@@ -91,6 +91,48 @@ function installBrowserUtils() {
   };
 }
 
+// Ukuran jejak kategori (T-074): dipakai BT1 dan BT2.
+async function measureTrail() {
+  // Tunggu dua frame agar layout dan callback ResizeObserver selesai.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const nav = document.querySelector('[data-role="breadcrumbs"]');
+  const ol = nav?.querySelector("ol");
+  const o = ol?.getBoundingClientRect();
+  const mids = [...(ol?.querySelectorAll(":scope > li") ?? [])].map((li) => {
+    const r = li.getBoundingClientRect();
+    return r.top + r.height / 2;
+  });
+  const sizes = [...(nav?.querySelectorAll("button") ?? [])].flatMap((b) => {
+    const r = b.getBoundingClientRect();
+    return [r.width, r.height];
+  });
+  const root = nav?.querySelector('[data-role="crumb-root"]');
+  const cur = nav?.querySelector('[data-role="crumb-current"]');
+  const span = cur?.querySelector("span");
+  const c = cur?.getBoundingClientRect();
+  const doc = document.documentElement;
+  return {
+    olHeight: o?.height ?? -1,
+    scrollLeft: ol ? Math.round(ol.scrollLeft) : -1,
+    scrollMax: ol ? ol.scrollWidth - ol.clientWidth : -1,
+    oneRow:
+      mids.length > 0 &&
+      o.height <= 48 &&
+      Math.max(...mids) - Math.min(...mids) <= 2 &&
+      doc.scrollWidth <= doc.clientWidth,
+    minButton: Math.round(Math.min(...sizes)),
+    rootSvg: Boolean(root?.querySelector("svg")),
+    rootLabel: root?.getAttribute("aria-label") ?? null,
+    crumbs: [...(nav?.querySelectorAll('[data-role="crumb"]') ?? [])].map((el) => el.textContent.trim()),
+    currentText: cur?.textContent?.trim() ?? "",
+    ariaCurrent: cur?.getAttribute("aria-current") ?? null,
+    expanded: cur?.getAttribute("aria-expanded") ?? null,
+    currentVisible: Boolean(o && c) && c.left >= o.left - 1 && c.right <= o.right + 1,
+    whiteSpace: span ? getComputedStyle(span).whiteSpace : null,
+    truncated: span ? span.scrollWidth > span.clientWidth + 1 : null,
+  };
+}
+
 export async function run({ page, context, baseUrl, timeout }) {
   const log = [];
   let pass = 0;
@@ -481,6 +523,58 @@ export async function run({ page, context, baseUrl, timeout }) {
       return { uiCount, dbCount };
     }, kodeKelas);
     return [[uiCount === dbCount && uiCount >= 1, `kode=${kodeKelas} ui=${uiCount} db=${dbCount}`]];
+  });
+
+  // ---------- BT1: breadcrumb satu baris di 390 px & 320 px (T-074, D-085) ----------
+  await group("BT1", [
+    "BT1 390 & 320 px: satu baris, tombol >= 44 px, akar ikon, leluhur kode saja, nama utuh tetap satu baris, klik leluhur mereset bentang",
+  ], async () => {
+    const current = page.locator('[data-role="crumb-current"]');
+    const states = [];
+    let ok = true;
+    try {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        const m = await page.evaluate(measureTrail);
+        const collapsed =
+          m.oneRow &&
+          m.minButton >= 44 &&
+          m.rootSvg &&
+          m.rootLabel === "Semua kelompok" &&
+          JSON.stringify(m.crumbs) === JSON.stringify(["01", "011"]) &&
+          m.currentText.includes("0111") &&
+          m.ariaCurrent === "page" &&
+          m.expanded === "false" &&
+          m.currentVisible;
+        await current.click({ timeout: ACT_MS });
+        const x = await page.evaluate(measureTrail);
+        const expanded =
+          x.expanded === "true" &&
+          x.currentText.includes("SEREAL DAN PRODUK SEREAL") &&
+          x.whiteSpace === "nowrap" &&
+          !x.truncated &&
+          x.oneRow;
+        await page.locator('[data-role="crumb"]').nth(1).click({ timeout: ACT_MS });
+        await page.waitForFunction(
+          () => document.querySelector('[data-role="crumb-current"]')?.textContent?.startsWith("011 "),
+          null,
+          { timeout: ACT_MS },
+        );
+        const up = await page.evaluate(measureTrail);
+        const reset = up.expanded === "false" && up.oneRow;
+        await page.locator('[data-role="hierarchy-row"]').first().click({ timeout: ACT_MS });
+        await page.waitForFunction(
+          () => document.querySelectorAll('[data-role="komoditas-row"]').length > 0,
+          null,
+          { timeout },
+        );
+        ok = ok && collapsed && expanded && reset;
+        states.push({ width, collapsed, expanded, reset, m, x });
+      }
+    } finally {
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    return [[ok, JSON.stringify(states)]];
   });
 
   await group("B3", ["klik crumb-root: 12 hierarchy-row, 0 komoditas-row"], async () => {
@@ -2364,6 +2458,72 @@ export async function run({ page, context, baseUrl, timeout }) {
     const errGone = (await page.locator('[data-role="db-error"]').count()) === 0;
     const count = await page.locator('[data-role="komoditas-row"]').count();
     return [[errGone && count >= 1, `errGone=${errGone} komoditas=${count}`]];
+  });
+
+  // ---------- BT2: trail panjang sampai kode 10 digit pada 320 px (T-074, D-085) ----------
+  await group("BT2", [
+    "BT2 320 px, trail 2-3-4-7-10 digit: satu baris, leluhur kode saja & >= 44 px, level aktif terlihat sesudah auto-scroll, leluhur bisa diklik",
+  ], async () => {
+    const codes = ["01", "011", "0111", "0111001", "0111001001"];
+    const current = () => page.evaluate(measureTrail);
+    try {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.evaluate(() => window.__search.stop());
+      await page.waitForTimeout(RELEASE_MS);
+      await page.evaluate(
+        async ([cacheName, kodes]) => {
+          const real = await (await fetch("/data/hierarchy.json")).json();
+          let children = [];
+          for (let i = kodes.length - 1; i >= 0; i -= 1) {
+            children = [
+              { kode: kodes[i], level: "UJI", nama: `KATEGORI UJI BERNAMA PANJANG ${kodes[i].length} DIGIT`, children },
+            ];
+          }
+          const body = JSON.stringify({ ...real, items: children });
+          await (await caches.open(cacheName)).delete("./data/hierarchy.json");
+          window.__search.start({
+            fetchImpl: (url, init) =>
+              String(url).includes("hierarchy.json") ? Promise.resolve(new Response(body)) : fetch(url, init),
+          });
+        },
+        [CACHE, codes],
+      );
+      for (const kode of codes) {
+        await page.locator(`[data-role="hierarchy-row"][data-kode="${kode}"]`).click({ timeout: ACT_MS });
+      }
+      await page.waitForFunction(
+        () => document.querySelector('[data-role="crumb-current"]')?.textContent?.startsWith("0111001001 "),
+        null,
+        { timeout: ACT_MS },
+      );
+      const deep = await current();
+      await page.locator('[data-role="crumb"]').nth(2).click({ timeout: ACT_MS });
+      await page.waitForFunction(
+        () => document.querySelector('[data-role="crumb-current"]')?.textContent?.startsWith("0111 "),
+        null,
+        { timeout: ACT_MS },
+      );
+      const up = await current();
+      return [
+        [
+          deep.oneRow &&
+            deep.minButton >= 44 &&
+            JSON.stringify(deep.crumbs) === JSON.stringify(codes.slice(0, -1)) &&
+            deep.currentText.startsWith("0111001001 ") &&
+            deep.currentVisible &&
+            up.oneRow &&
+            JSON.stringify(up.crumbs) === JSON.stringify(codes.slice(0, 2)),
+          JSON.stringify({ deep, up }),
+        ],
+      ];
+    } finally {
+      // Buang hierarki sintetis dari Cache API agar tidak terbawa ke skenario lain.
+      await page.evaluate(async (cacheName) => {
+        window.__search.stop();
+        await (await caches.open(cacheName)).delete("./data/hierarchy.json");
+      }, CACHE);
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
   });
 
   await page.evaluate(() => window.__search.stop()).catch(() => {});
