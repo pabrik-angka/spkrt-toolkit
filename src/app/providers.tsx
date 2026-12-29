@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Toaster } from "@/components/ui/sonner"
+import { LembarProvider } from "@/features/lembar"
 import {
   applyTheme,
   DARK_THEME,
@@ -114,7 +115,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ServicesContext.Provider value={servicesValue}>
       <ThemeContext.Provider value={themeValue}>
-        {children}
+        <LembarProvider>{children}</LembarProvider>
         <Toaster theme={theme} />
       </ThemeContext.Provider>
     </ServicesContext.Provider>

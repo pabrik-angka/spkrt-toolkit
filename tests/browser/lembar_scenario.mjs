@@ -477,8 +477,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.evaluate(resetLembarStorage);
     if (open) await openPanelS();
   };
-  const pick = async (tahun, triwulan) => {
-    await at("s-tahun").fill(String(tahun));
+  const pick = async (triwulan) => {
     await at("s-triwulan").selectOption(String(triwulan));
   };
   const addRt = async (nomor) => {
@@ -495,7 +494,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   const reloadApp = async () => {
     await page.reload({ waitUntil: "load", timeout });
     await openPanelS();
-    await pick(2027, 1);
+    await pick(1);
   };
   const beforeUnloadPrevented = () =>
     page.evaluate(() => {
@@ -556,7 +555,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     "U1",
     [
       "sebelum panel dibuka belum ada s-triwulan; sesudahnya panel Dokumen S memuat s-triwulan, tanpa 'Masih dalam pengembangan.', dan panel LK tidak berubah",
-      "tahun dan triwulan bawaan mengikuti tanggal sekarang",
+      "tanpa input tahun; triwulan bawaan mengikuti periode tahun 2027",
       "s-store-status tampil dengan data-state 'utama' (IndexedDB sehat)",
     ],
     async () => {
@@ -567,9 +566,10 @@ export async function run({ page, context, baseUrl, timeout }) {
       const panelLk = await page.locator(role("panel-lk")).textContent();
       const expected = await page.evaluate(() => {
         const d = new Date();
-        return { tahun: String(d.getFullYear()), triwulan: String(Math.floor(d.getMonth() / 3) + 1) };
+        const q = d.getFullYear() < 2027 ? 1 : d.getFullYear() > 2027 ? 4 : Math.floor(d.getMonth() / 3) + 1;
+        return { tahun: 0, triwulan: String(q) };
       });
-      const got = { tahun: await at("s-tahun").inputValue(), triwulan: await at("s-triwulan").inputValue() };
+      const got = { tahun: await at("s-tahun").count(), triwulan: await at("s-triwulan").inputValue() };
       const status = at("s-store-status");
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       return [
@@ -588,7 +588,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     "U2",
     ["tambah RT 03 triwulan 1: muncul di s-rt-list dengan jumlah error dan peringatan", "RT 03 tetap ada setelah muat ulang halaman"],
     async () => {
-      await pick(2027, 1);
+      await pick(1);
       await addRt("03");
       const item = at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 03" });
       await item.first().waitFor({ state: "visible", timeout: ACT });
@@ -704,7 +704,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     ["indexedDB.open dipaksa gagal: s-store-status data-state 'cadangan' dengan teks penyimpanan cadangan", "RT tetap bisa ditambah, tersimpan di localStorage, dan bertahan setelah muat ulang"],
     async () => {
       await openApp("U8", { query: "&idb=fail" });
-      await pick(2027, 1);
+      await pick(1);
       const status = at("s-store-status");
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       const text = ((await status.innerText()) ?? "").replace(/\s+/g, " ");
@@ -734,7 +734,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     ],
     async () => {
       await openApp("U8b", { query: "&idb=fail&ls=fail" });
-      await pick(2027, 1);
+      await pick(1);
       const status = at("s-store-status");
       const preventedBefore = await beforeUnloadPrevented();
       await addRt("06");
@@ -750,7 +750,6 @@ export async function run({ page, context, baseUrl, timeout }) {
         "s-fail-download",
         "s-fail-copy",
         "s-fail-retry",
-        "s-tahun",
         "s-triwulan",
         "s-rt-nomor",
         "s-rt-add",
@@ -836,7 +835,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await openApp("U10", { open: false });
     await page.evaluate(seedRt, { tahun: 2027, triwulan: 1, nomorRt: "07", art: SAMPLE_ART });
     await openPanelS();
-    await pick(2027, 1);
+    await pick(1);
     await openRtFromList("07");
   } catch (error) {
     u10SetupError = String(error?.message ?? error).split("\n")[0];
@@ -900,7 +899,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       }
       const contrastOk = Object.values(ratios).every((r) => Object.values(r).every((v) => v >= 4.5));
       const [controlsOk, controlsDetail] = await touchCheck([
-        "s-tahun",
         "s-triwulan",
         "s-rt-nomor",
         "s-rt-add",
@@ -980,7 +978,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         );
       });
       await openPanelS();
-      await pick(2027, 2);
+      await pick(2);
       await at("s-rt-open").filter({ hasText: "RT 09" }).first().waitFor({ state: "visible", timeout: ACT });
       await openRtFromList("09");
       const summary09 = await summaryText();
@@ -1021,7 +1019,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       localStorage.setItem(key, JSON.stringify(copy));
     }, [CONFLICT_KEY, row]);
     await openPanelS();
-    await pick(2027, 1);
+    await pick(1);
     await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
   };
   const primaryRows = () =>
@@ -1181,7 +1179,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       await (await L.openIdbBackend()).put(L.normalizeRt({ ...rt, art: [{ k3: 1 }] }));
     });
     await openPanelS();
-    await pick(2027, 2);
+    await pick(2);
     await page.evaluate(() => {
       const proto = IDBObjectStore.prototype;
       const original = { get: proto.get, getAll: proto.getAll, put: proto.put };
@@ -1193,7 +1191,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       window.__healIdb = () => Object.assign(proto, original);
       window.__noReload = true;
     });
-    await pick(2027, 1);
+    await pick(1);
     await addRt("03");
     await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
     await saved();
@@ -1250,8 +1248,8 @@ export async function run({ page, context, baseUrl, timeout }) {
       });
       await at("s-art-add").click({ timeout: ACT });
       await at("s-fail-retry").waitFor({ state: "visible", timeout: ACT });
-      await pick(2027, 2);
-      await pick(2027, 1);
+      await pick(2);
+      await pick(1);
       await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
       await page.evaluate(() => window.__restoreLs());
       await at("s-fail-retry").click({ timeout: ACT });
@@ -1308,7 +1306,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     });
     if (key) await page.evaluate(() => localStorage.setItem("spkrt-gemini-key", "k-uji"));
     await openPanelS();
-    await pick(2027, 1);
+    await pick(1);
     await openRtFromList("03");
   };
   const choosePhoto = async () => {
@@ -1653,7 +1651,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await seed(2027, 1, "03");
     await seed(2027, 2, "07");
     await openPanelS();
-    await pick(2027, 1);
+    await pick(1);
     await at("s-rt-open").first().waitFor({ state: "visible", timeout: ACT });
   };
   const exportFile = async () => {
@@ -1773,7 +1771,7 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   await group("W5", ["pengingat ekspor tampil sesudah simpan pertama yang berhasil"], async () => {
     await openApp("W5");
-    await pick(2027, 1);
+    await pick(1);
     const before = await at("s-export-reminder").count();
     await addRt("03");
     await at("s-export-reminder").waitFor({ state: "visible", timeout: ACT });
@@ -1900,6 +1898,51 @@ export async function run({ page, context, baseUrl, timeout }) {
     const rows = await until(async () => ((await screenK5()) === "30,28" ? "30,28" : ""), 3000);
     return [[/1 diganti/.test(result) && rows === "30,28", `hasil="${result}" layar=${await screenK5()}`]];
   });
+
+  // ---------- P1-P3 (T-076, D-086, D-087): periode tersimpan, nomor lama, data di luar 2027 ----------
+  await group("P1", ["triwulan 3 tetap terpilih sesudah muat ulang"], async () => {
+    await openApp("P1");
+    await pick(3);
+    await page.reload({ waitUntil: "load", timeout });
+    await openPanelS();
+    const value = await until(async () => ((await at("s-triwulan").inputValue()) === "3" ? "3" : ""));
+    const stored = await page.evaluate(() => localStorage.getItem("spkrt-periode"));
+    return [[value === "3" && stored === "3", `triwulan=${value} simpan=${stored}`]];
+  });
+
+  await group(
+    "P2",
+    [
+      "-1 bersama -01: Alert bentrok menyebut id, kedua dokumen tetap tampil dan tersimpan",
+      "-2 tunggal sudah dibakukan menjadi -02 pada daftar pertama",
+      "data 2026 tidak tampil tetapi ikut ekspor",
+    ],
+    async () => {
+      await openApp("P2", { open: false });
+      await page.evaluate(async () => {
+        const backend = await window.__lembar.openIdbBackend();
+        const stamp = "2026-12-18T10:00:00.000Z";
+        for (const [tahun, nomorRt] of [[2027, "1"], [2027, "01"], [2027, "2"], [2026, "05"]]) {
+          await backend.put({ id: `${tahun}-T1-${nomorRt}`, tahun, triwulan: 1, nomorRt, art: [], dicek: [], dibuat: stamp, diubah: stamp });
+        }
+      });
+      await openPanelS();
+      await pick(1);
+      await at("s-nomor-bentrok").waitFor({ state: "visible", timeout: ACT });
+      await until(async () => (await at("s-rt-open").count()) === 3);
+      const alert = ((await at("s-nomor-bentrok").innerText()) ?? "").replace(/\s+/g, " ");
+      const shown = (await at("s-rt-open").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-id")))).sort().join(",");
+      const stored = await page.evaluate(async () => (await (await window.__lembar.openIdbBackend()).getAll()).map((rt) => rt.id).sort().join(","));
+      const { readFile } = await import("node:fs/promises");
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: ACT }), at("s-export").click({ timeout: ACT })]);
+      const exported = JSON.parse(await readFile(await download.path(), "utf8")).rts.map((rt) => rt.id);
+      return [
+        [alert.includes("2027-T1-1") && shown.includes("2027-T1-01") && shown.split(",").includes("2027-T1-1") && stored.split(",").includes("2027-T1-1"), `alert="${alert}" tampil=${shown}`],
+        [shown.includes("2027-T1-02") && !stored.split(",").includes("2027-T1-2"), `tampil=${shown} idb=${stored}`],
+        [!shown.includes("2026") && exported.includes("2026-T1-05"), `tampil=${shown} ekspor=${exported.join(",")}`],
+      ];
+    },
+  );
 
   // ---------- G1: sinyal browser ----------
   record("G1", "tidak ada sinyal browser tak terduga", unexpected.length === 0, unexpected.length ? unexpected.join(" ; ") : "bersih");

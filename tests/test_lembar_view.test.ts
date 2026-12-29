@@ -39,6 +39,7 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "src/features/lembar/ui/DokumenS.tsx",
     "src/features/lembar/ui/ArtTable.tsx",
     "src/features/lembar/ui/SaveStatus.tsx",
+    "src/features/lembar/ui/LembarProvider.tsx",
   ];
   for (const rel of requiredFiles) {
     assert.equal(fs.existsSync(path.join(ROOT, rel)), true, `hilang: ${rel}`);
@@ -58,6 +59,7 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "src/features/lembar/ui/DokumenS.tsx",
     "src/features/lembar/ui/ArtTable.tsx",
     "src/features/lembar/ui/SaveStatus.tsx",
+    "src/features/lembar/ui/LembarProvider.tsx",
   ]
     .map((rel) => fs.readFileSync(path.join(ROOT, rel), "utf8"))
     .join("\n");
@@ -68,7 +70,6 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "s-fail-copy",
     "s-fail-retry",
     "s-fail-note",
-    "s-tahun",
     "s-triwulan",
     "s-rt-nomor",
     "s-rt-add",
