@@ -259,6 +259,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const initial = await snap();
     const heading = await text("app-title");
     await page.locator(role("theme-toggle")).click({ timeout: ACT_MS });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("dark"), null, { timeout: ACT_MS });
     const afterFirstClick = await snap();
     await waitForSearchSettled();
     await settleIcons();
@@ -266,6 +267,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.locator(role("app-title")).waitFor({ state: "visible", timeout: ACT_MS });
     const afterReload = await snap();
     await page.locator(role("theme-toggle")).click({ timeout: ACT_MS });
+    await page.waitForFunction(() => document.documentElement.classList.contains("dark"), null, { timeout: ACT_MS });
     const afterSecondClick = await snap();
     const ok =
       initial.title === "SPKRT Toolkit" &&

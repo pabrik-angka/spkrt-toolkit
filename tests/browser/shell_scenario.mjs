@@ -377,6 +377,93 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
+  // S9: tombol tema lingkaran 44x44 seragam dengan update-button (D-085)
+  await check("S9", "theme-toggle dan update-button lingkaran 44x44 px", async () => {
+    await page.locator('[data-slot="sheet-close"]').waitFor({ state: "hidden", timeout: ACT_MS });
+    const s = await page.evaluate(() =>
+      ["update-button", "theme-toggle"].map((r) => {
+        const el = document.querySelector(`[data-role="${r}"]`);
+        const b = el.getBoundingClientRect();
+        return {
+          w: Math.round(b.width),
+          h: Math.round(b.height),
+          radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+        };
+      }),
+    );
+    return [s.every((x) => x.w === 44 && x.h === 44 && x.radius >= 22), JSON.stringify(s)];
+  });
+
+  // S10: View Transition, guard klik ganda, reduced-motion, dan fallback tanpa startViewTransition
+  await check("S10", "transisi tema: 1 klik, klik ganda diabaikan, reduced-motion dan fallback tetap berganti", async () => {
+    const isDark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+    const vtCount = () => page.evaluate(() => window.__vt);
+    const clickToggle = () => page.locator(role("theme-toggle")).click({ timeout: ACT_MS });
+    const waitDark = (value) =>
+      page.waitForFunction((v) => document.documentElement.classList.contains("dark") === v, value, {
+        timeout: ACT_MS,
+      });
+    const waitIdle = () =>
+      page.waitForFunction(() => !document.documentElement.dataset.magicuiThemeVt, null, { timeout: ACT_MS });
+    const r = {};
+
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.evaluate(() => {
+      window.__vt = 0;
+      const original = document.startViewTransition.bind(document);
+      document.startViewTransition = (...args) => {
+        window.__vt += 1;
+        return original(...args);
+      };
+    });
+
+    try {
+      let before = await isDark();
+      await clickToggle();
+      await waitDark(!before);
+      r.single = (await vtCount()) === 1;
+      await waitIdle();
+
+      before = await isDark();
+      await page.evaluate(() => {
+        const el = document.querySelector('[data-role="theme-toggle"]');
+        el.click();
+        el.click();
+      });
+      await waitDark(!before);
+      await waitIdle();
+      r.double = (await vtCount()) === 2 && (await isDark()) === !before;
+
+      before = await isDark();
+      await clickToggle();
+      await waitDark(!before);
+      await waitIdle();
+      r.again = (await vtCount()) === 3;
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      before = await isDark();
+      await clickToggle();
+      await waitDark(!before);
+      r.reduced = (await vtCount()) === 3;
+
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => {
+        document.startViewTransition = undefined;
+      });
+      before = await isDark();
+      await clickToggle();
+      await waitDark(!before);
+      r.fallback = true;
+    } finally {
+      await page.evaluate(() => {
+        delete document.startViewTransition;
+      });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    }
+
+    return [Object.values(r).every(Boolean) && Object.keys(r).length === 5, JSON.stringify(r)];
+  });
+
   // S8: Tidak ada request Google Fonts CDN dan tidak ada registrasi SW atau error console/HTTP
   await check("S8", "tanpa request Google Fonts CDN, tanpa SW, dan tanpa error console/HTTP", async () => {
     const swRegs = await page.evaluate(async () => (await navigator.serviceWorker?.getRegistrations?.())?.length ?? 0);

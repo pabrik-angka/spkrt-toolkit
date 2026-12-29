@@ -1,24 +1,20 @@
-import { MoonIcon, SunIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler"
+import { buttonVariants } from "@/components/ui/button"
 import { useThemeMode } from "@/app/providers"
-import { DARK_THEME } from "@/lib/theme"
 
 export function ThemeToggle() {
   const { theme, toggleTheme } = useThemeMode()
-  const isDark = theme === DARK_THEME
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
+    <AnimatedThemeToggler
+      theme={theme}
+      onThemeChange={toggleTheme}
+      variant="circle"
+      duration={400}
+      className={buttonVariants({ variant: "outline", size: "icon", className: "rounded-full" })}
       data-role="theme-toggle"
       aria-label="Ubah tema gelap atau terang"
       title="Ubah tema gelap atau terang"
-      aria-pressed={isDark}
-      onClick={toggleTheme}
-    >
-      {isDark ? <MoonIcon aria-hidden="true" /> : <SunIcon aria-hidden="true" />}
-    </Button>
+    />
   )
 }
