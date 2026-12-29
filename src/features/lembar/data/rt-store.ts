@@ -5,10 +5,11 @@
 // simpan tidak pernah ditelan. Hanya kode angka dan metadata RT yang disimpan: tidak ada nama atau alamat.
 
 import { ART_COLUMNS, createArtRow, normalizeArtRow } from "../domain/art-model.ts";
+import { formatNomorRuta } from "../domain/ruta.ts";
 import type { ArtCell, ArtColumn, ArtRow, RtDoc } from "../domain/types.ts";
 
 /** `tanpaUtama` menandai salinan cadangan yang dibuat saat penyimpanan utama tidak bisa dibuka (D-058). */
-type StoredDoc = { id: string; diubah?: string; art?: unknown; dicek?: unknown; tanpaUtama?: boolean };
+type StoredDoc = { id: string; nomorRt?: unknown; diubah?: string; art?: unknown; dicek?: unknown; tanpaUtama?: boolean };
 
 export type ConflictChoice = "utama" | "cadangan";
 export type Conflict<T = StoredDoc> = { id: string; utama: T; cadangan: T };
@@ -25,6 +26,8 @@ type TieredBackend = Backend & {
   conflicts?: () => Promise<Conflict[]>;
   resolve?: (id: string, pilihan: ConflictChoice) => Promise<void>;
   acknowledge?: (id: string) => void;
+  hasPrimary?: () => boolean;
+  move?: (fromId: string, doc: StoredDoc) => Promise<boolean>;
 };
 type Clock = () => Date;
 
@@ -120,28 +123,44 @@ export function createRt({
   if (!isTahun(tahun)) throw new RangeError("Tahun harus bilangan bulat 2000-2100.");
   if (!isTriwulan(triwulan)) throw new RangeError("Triwulan harus 1 sampai 4.");
   if (!isNomorRt(nomorRt)) throw new RangeError("Nomor RT harus teks 1-3 digit.");
+  const baku = formatNomorRuta(Number(nomorRt));
   const stamp = now().toISOString();
-  return { id: rtId(tahun, triwulan, nomorRt), tahun, triwulan, nomorRt, art: [], dicek: [], dibuat: stamp, diubah: stamp };
+  return { id: rtId(tahun, triwulan, baku), tahun, triwulan, nomorRt: baku, art: [], dicek: [], dibuat: stamp, diubah: stamp };
 }
 
 /**
  * Membentuk ulang data tak tepercaya menjadi dokumen RT utuh, atau null bila identitasnya tidak sah.
- * `id` selalu dihitung ulang; kunci selain model dibuang; sel ART dinormalkan oleh normalizeArtRow.
+ * `id` dan `nomorRt` selalu dibakukan; kunci selain model dibuang; sel ART dinormalkan oleh normalizeArtRow.
  */
 export function normalizeRt(raw: unknown): RtDoc | null {
   if (!isPlainObject(raw)) return null;
   const { tahun, triwulan, nomorRt } = raw;
   if (!isTahun(tahun) || !isTriwulan(triwulan) || !isNomorRt(nomorRt)) return null;
+  const baku = formatNomorRuta(Number(nomorRt));
   return {
-    id: rtId(tahun, triwulan, nomorRt),
+    id: rtId(tahun, triwulan, baku),
     tahun,
     triwulan,
-    nomorRt,
+    nomorRt: baku,
     art: Array.isArray(raw.art) ? raw.art.map(normalizeArtRow) : [],
     dicek: Array.isArray(raw.dicek) ? raw.dicek.filter((key): key is string => typeof key === "string") : [],
     dibuat: isoOrEmpty(raw.dibuat),
     diubah: isoOrEmpty(raw.diubah),
   };
+}
+
+/**
+ * Menormalkan isi dokumen sambil menjaga `id` dan `nomorRt` asli apabila `raw.id` cocok dengan
+ * identitas mentahnya (`<tahun>-T<triwulan>-<nomorRt>`), untuk menjaga dokumen lama yang bentrok.
+ */
+function normalizeStored(raw: unknown): { doc: RtDoc; canonicalId: string } | null {
+  const canon = normalizeRt(raw);
+  if (!canon || !isPlainObject(raw)) return null;
+  const rawNomor = raw.nomorRt;
+  if (typeof raw.id === "string" && isNomorRt(rawNomor) && raw.id === rtId(canon.tahun, canon.triwulan, rawNomor)) {
+    return { doc: { ...canon, id: raw.id, nomorRt: rawNomor }, canonicalId: canon.id };
+  }
+  return { doc: canon, canonicalId: canon.id };
 }
 
 const rowsOf = (rt: { art?: ArtRow[] } | null | undefined): ArtRow[] => (Array.isArray(rt?.art) ? rt.art : []);
@@ -341,6 +360,23 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
   return {
     status: () => status,
     conflicts,
+    hasPrimary: () => Boolean(primary),
+
+    /**
+     * Mengganti dokumen `fromId` dengan `doc` di primer, tanpa jalur cadangan (D-058): false bila primer
+     * tidak ada atau gagal, dan dokumen lama tetap. Salinan cadangan lama dibuang paling akhir.
+     */
+    async move(fromId: string, doc: StoredDoc) {
+      if (!primary || !(await settle(() => primary.put(doc))).ok) return false;
+      if (fromId === doc.id) return true;
+      if (!(await settle(() => primary.delete(fromId))).ok) {
+        // Batalkan salinan baru agar tidak tersisa dua dokumen berisi sama.
+        await settle(() => primary.delete(doc.id));
+        return false;
+      }
+      await settle(() => secondary.delete(fromId));
+      return true;
+    },
 
     /** Versi utama RT ini sudah tampil bersama kotak bentrok: simpan berikutnya boleh ke primer (D-079). */
     acknowledge(id: string) {
@@ -470,7 +506,9 @@ export function createFallbackBackend(primary: Backend | null, secondary: Backen
 
 /** Teks berkas cadangan untuk RT yang diberikan (murni; dipakai exportAll dan layar untuk RT yang sedang dibuka). */
 export function buildExport(rts: unknown, now: Clock = () => new Date()) {
-  const normalized = (Array.isArray(rts) ? rts : []).map(normalizeRt).filter(Boolean);
+  const normalized = (Array.isArray(rts) ? rts : [])
+    .map((item) => normalizeStored(item)?.doc ?? null)
+    .filter(Boolean);
   return JSON.stringify(
     { app: EXPORT_APP, format: EXPORT_FORMAT, versi: EXPORT_VERSION, diekspor: now().toISOString(), rts: normalized },
     null,
@@ -501,7 +539,10 @@ function parseImport(text: unknown): unknown[] {
 // ---------- penyimpanan RT ----------
 
 export function createRtStore(backend: TieredBackend, { now = () => new Date() }: { now?: Clock } = {}) {
-  const readAll = async () => (await backend.getAll()).map(normalizeRt).filter((rt): rt is RtDoc => Boolean(rt));
+  const readAll = async () =>
+    (await backend.getAll())
+      .map((item) => normalizeStored(item)?.doc ?? null)
+      .filter((rt): rt is RtDoc => Boolean(rt));
 
   async function list({ tahun, triwulan }: { tahun?: number; triwulan?: number } = {}) {
     const all = await readAll();
@@ -514,16 +555,16 @@ export function createRtStore(backend: TieredBackend, { now = () => new Date() }
     list,
 
     async get(id: string) {
-      const rt = normalizeRt(await backend.get(id));
-      return rt && rt.id === id ? rt : null;
+      const stored = normalizeStored(await backend.get(id));
+      return stored && stored.doc.id === id ? stored.doc : null;
     },
 
     /** Menormalkan, mengisi `diubah` (dan `dibuat` bila kosong), lalu menyimpan. Galat backend diteruskan. */
     async save(rt: unknown) {
-      const normalized = normalizeRt(rt);
-      if (!normalized) throw new RangeError("Data RT tidak sah: tahun, triwulan, atau nomor RT salah.");
+      const stored = normalizeStored(rt);
+      if (!stored) throw new RangeError("Data RT tidak sah: tahun, triwulan, atau nomor RT salah.");
       const stamp = now().toISOString();
-      const saved = { ...normalized, dibuat: normalized.dibuat || stamp, diubah: stamp };
+      const saved = { ...stored.doc, dibuat: stored.doc.dibuat || stamp, diubah: stamp };
       await backend.put(saved);
       return saved;
     },
@@ -541,20 +582,35 @@ export function createRtStore(backend: TieredBackend, { now = () => new Date() }
      * RT tak sah. Berkas rusak, format salah, atau versi asing menolak seluruh impor (ImportError) tanpa mengubah data.
      */
     async importAll(text: unknown) {
-      const incoming = parseImport(text);
+      const parsed = parseImport(text).map((raw) => normalizeStored(raw));
+      const idsByCanonical = new Map<string, Set<string>>();
+      for (const entry of parsed) {
+        if (!entry) continue;
+        const set = idsByCanonical.get(entry.canonicalId) ?? new Set<string>();
+        set.add(entry.doc.id);
+        idsByCanonical.set(entry.canonicalId, set);
+      }
       const counts = { ditambah: 0, diganti: 0, dilewati: 0, ditolak: 0 };
-      for (const raw of incoming) {
-        const rt = normalizeRt(raw);
-        if (!rt) {
+      for (const entry of parsed) {
+        if (!entry) {
           counts.ditolak += 1;
           continue;
         }
-        const existing = normalizeRt(await backend.get(rt.id));
+        const { doc: orig, canonicalId } = entry;
+        let target = orig;
+        if (orig.id !== canonicalId) {
+          const hasFileCollision = (idsByCanonical.get(canonicalId)?.size ?? 0) > 1;
+          const existingLegacy = hasFileCollision ? null : normalizeStored(await backend.get(orig.id));
+          if (!hasFileCollision && !existingLegacy) {
+            target = { ...orig, id: canonicalId, nomorRt: formatNomorRuta(Number(orig.nomorRt)) };
+          }
+        }
+        const existing = normalizeStored(await backend.get(target.id))?.doc ?? null;
         if (!existing) {
-          await backend.put(rt);
+          await backend.put(target);
           counts.ditambah += 1;
-        } else if (timeOf(rt.diubah) > timeOf(existing.diubah)) {
-          await backend.put(rt);
+        } else if (timeOf(target.diubah) > timeOf(existing.diubah)) {
+          await backend.put(target);
           counts.diganti += 1;
         } else {
           counts.dilewati += 1;
@@ -563,12 +619,63 @@ export function createRtStore(backend: TieredBackend, { now = () => new Date() }
       return counts;
     },
 
+    /**
+     * Memindahkan dokumen bernomor ruta belum baku (mis. `-1` -> `-01`) tanpa mengubah `diubah`.
+     * Dokumen yang bertabrakan sesudah dibakukan atau sedang bentrok utama/cadangan dibiarkan.
+     */
+    async migrate(): Promise<{ dipindah: number; bentrok: string[] }> {
+      // Tanpa primer, salinan bertanda tidak bisa dibandingkan: memindahkannya menyembunyikan bentrok.
+      if (backend.hasPrimary?.() === false) return { dipindah: 0, bentrok: [] };
+      let conflictedIds = new Set<string>();
+      if (typeof backend.conflicts === "function") {
+        try {
+          const list = await backend.conflicts();
+          conflictedIds = new Set(list.map((item) => item.id));
+        } catch {
+          return { dipindah: 0, bentrok: [] };
+        }
+      }
+      const rawDocs = await backend.getAll();
+      const groups = new Map<string, { rawId: string; canon: RtDoc; needsMove: boolean }[]>();
+      for (const raw of rawDocs) {
+        if (!isPlainObject(raw) || typeof raw.id !== "string") continue;
+        const canon = normalizeRt(raw);
+        if (!canon) continue;
+        const needsMove = raw.id !== canon.id || raw.nomorRt !== canon.nomorRt;
+        const list = groups.get(canon.id) ?? [];
+        list.push({ rawId: raw.id, canon, needsMove });
+        groups.set(canon.id, list);
+      }
+      let dipindah = 0;
+      const bentrok: string[] = [];
+      for (const group of groups.values()) {
+        if (group.length > 1) {
+          for (const item of group) {
+            if (item.needsMove && !conflictedIds.has(item.rawId)) bentrok.push(item.rawId);
+          }
+          continue;
+        }
+        const item = group[0];
+        if (!item.needsMove || conflictedIds.has(item.rawId)) continue;
+        if (backend.move) {
+          if (!(await backend.move(item.rawId, item.canon))) continue;
+        } else {
+          await backend.put(item.canon);
+          if (item.rawId !== item.canon.id) {
+            await backend.delete(item.rawId);
+          }
+        }
+        dipindah += 1;
+      }
+      return { dipindah, bentrok };
+    },
+
     status: () => (typeof backend.status === "function" ? backend.status() : "utama"),
 
     async conflicts(): Promise<Conflict<RtDoc>[]> {
       return ((await backend.conflicts?.()) ?? []).flatMap((item) => {
-        const utama = normalizeRt(item.utama);
-        const cadangan = normalizeRt(item.cadangan);
+        const utama = normalizeStored(item.utama)?.doc ?? null;
+        const cadangan = normalizeStored(item.cadangan)?.doc ?? null;
         return utama && cadangan ? [{ id: item.id, utama, cadangan }] : [];
       });
     },

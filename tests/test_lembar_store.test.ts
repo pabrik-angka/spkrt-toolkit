@@ -339,10 +339,10 @@ test("createMemoryBackend: put, get, getAll, delete; menyimpan salinan", async (
 
 // ---------- penyimpanan RT ----------
 
-test("list mengurutkan nomorRt secara numerik: '2' sebelum '10'", async () => {
+test("list mengurutkan nomorRt secara numerik: '02' sebelum '10'", async () => {
   const store = newStore();
   for (const nomorRt of ["10", "2", "1", "03"]) await store.save(rtWith(nomorRt));
-  assert.deepEqual((await store.list()).map((rt) => rt.nomorRt), ["1", "2", "03", "10"]);
+  assert.deepEqual((await store.list()).map((rt) => rt.nomorRt), ["01", "02", "03", "10"]);
 });
 
 test("list menyaring menurut tahun dan triwulan", async () => {
@@ -351,9 +351,9 @@ test("list menyaring menurut tahun dan triwulan", async () => {
   await store.save(createRt({ tahun: 2027, triwulan: 2, nomorRt: "1", now: fixedNow() }));
   await store.save(createRt({ tahun: 2027, triwulan: 2, nomorRt: "2", now: fixedNow() }));
   await store.save(createRt({ tahun: 2026, triwulan: 2, nomorRt: "1", now: fixedNow() }));
-  assert.deepEqual(ids(await store.list({ triwulan: 2 })).sort(), ["2026-T2-1", "2027-T2-1", "2027-T2-2"]);
-  assert.deepEqual(ids(await store.list({ tahun: 2027, triwulan: 2 })), ["2027-T2-1", "2027-T2-2"]);
-  assert.deepEqual(ids(await store.list({ tahun: 2026 })), ["2026-T2-1"]);
+  assert.deepEqual(ids(await store.list({ triwulan: 2 })).sort(), ["2026-T2-01", "2027-T2-01", "2027-T2-02"]);
+  assert.deepEqual(ids(await store.list({ tahun: 2027, triwulan: 2 })), ["2027-T2-01", "2027-T2-02"]);
+  assert.deepEqual(ids(await store.list({ tahun: 2026 })), ["2026-T2-01"]);
   assert.equal((await store.list()).length, 4);
 });
 
@@ -362,7 +362,7 @@ test("list tanpa saringan diurut tahun, triwulan, lalu nomorRt numerik", async (
   await store.save(createRt({ tahun: 2027, triwulan: 1, nomorRt: "2", now: fixedNow() }));
   await store.save(createRt({ tahun: 2026, triwulan: 4, nomorRt: "10", now: fixedNow() }));
   await store.save(createRt({ tahun: 2026, triwulan: 4, nomorRt: "9", now: fixedNow() }));
-  assert.deepEqual(ids(await store.list()), ["2026-T4-9", "2026-T4-10", "2027-T1-2"]);
+  assert.deepEqual(ids(await store.list()), ["2026-T4-09", "2026-T4-10", "2027-T1-02"]);
 });
 
 test("list dan get melewati dokumen rusak di backend", async () => {
@@ -488,7 +488,7 @@ test("exportAll menghasilkan berkas versi 1 dengan app, format, diekspor, dan rt
   assert.equal(parsed.format, "lembar-bantu");
   assert.equal(parsed.versi, 1);
   assert.equal(parsed.diekspor, "2027-04-01T00:00:00.000Z");
-  assert.deepEqual(parsed.rts.map((rt: RtDoc) => rt.id), ["2027-T1-1", "2027-T1-2"]);
+  assert.deepEqual(parsed.rts.map((rt: RtDoc) => rt.id), ["2027-T1-01", "2027-T1-02"]);
 });
 
 test("importAll(exportAll()) pada store kosong menambah semua; impor ulang melewati semua", async () => {
@@ -505,11 +505,11 @@ test("importAll(exportAll()) pada store kosong menambah semua; impor ulang melew
 test("importAll mengganti dokumen yang diubah-nya lebih baru dan mempertahankan diubah dari berkas", async () => {
   const target = newStore();
   await target.save(rtWith("1"));
-  const existing = await target.get("2027-T1-1");
+  const existing = await target.get("2027-T1-01");
   const newer = { ...existing, diubah: "2027-12-31T00:00:00.000Z", art: [{ ...createArtRow(), k5: 33 }] };
   const text = buildExport([newer], fixedNow());
   assert.deepEqual(await target.importAll(text), { ditambah: 0, diganti: 1, dilewati: 0, ditolak: 0 });
-  const after = (await target.get("2027-T1-1"))!;
+  const after = (await target.get("2027-T1-01"))!;
   assert.equal(after.art[0].k5, 33);
   assert.equal(after.diubah, "2027-12-31T00:00:00.000Z");
 });
@@ -517,12 +517,12 @@ test("importAll mengganti dokumen yang diubah-nya lebih baru dan mempertahankan 
 test("importAll melewati dokumen yang lebih lama atau sama; data yang ada tidak berubah", async () => {
   const target = newStore(fixedNow("2027-06-01T00:00:00.000Z"));
   await target.save(rtWith("1", { art: [{ ...createArtRow(), k5: 50 }] }));
-  const before = await target.get("2027-T1-1");
+  const before = await target.get("2027-T1-01");
   const older = { ...before, diubah: "2027-01-01T00:00:00.000Z", art: [{ ...createArtRow(), k5: 1 }] };
   const same = { ...before, art: [{ ...createArtRow(), k5: 2 }] };
   const text = buildExport([older, same], fixedNow());
   assert.deepEqual(await target.importAll(text), { ditambah: 0, diganti: 0, dilewati: 2, ditolak: 0 });
-  assert.deepEqual(await target.get("2027-T1-1"), before);
+  assert.deepEqual(await target.get("2027-T1-01"), before);
 });
 
 test("importAll: dokumen dengan id sama dua kali dalam satu berkas diproses berurutan", async () => {
@@ -532,7 +532,7 @@ test("importAll: dokumen dengan id sama dua kali dalam satu berkas diproses beru
   const target = newStore();
   const result = await target.importAll(buildExport([first, second], fixedNow()));
   assert.deepEqual(result, { ditambah: 1, diganti: 1, dilewati: 0, ditolak: 0 });
-  assert.equal((await target.get("2027-T1-1"))!.art[0].k5, 20);
+  assert.equal((await target.get("2027-T1-01"))!.art[0].k5, 20);
 });
 
 test("importAll menolak berkas yang bukan JSON, format salah, versi asing, atau bentuk salah (ImportError)", async () => {
@@ -557,7 +557,7 @@ test("importAll menolak berkas yang bukan JSON, format salah, versi asing, atau 
     await assert.rejects(target.importAll(text), ImportError, `harus ditolak: ${text.slice(0, 40)}`);
   }
   assert.deepEqual(await target.list(), before, "data yang ada tidak berubah");
-  assert.equal(await target.get("2027-T1-5"), null, "tidak ada yang masuk dari berkas ditolak");
+  assert.equal(await target.get("2027-T1-05"), null, "tidak ada yang masuk dari berkas ditolak");
 });
 
 test("importAll menolak masukan yang bukan teks (ImportError)", async () => {
@@ -572,7 +572,7 @@ test("importAll: satu RT tak sah di antara yang sah dihitung ditolak; yang sah t
   const target = newStore();
   const result = await target.importAll(JSON.stringify(valid));
   assert.deepEqual(result, { ditambah: 2, diganti: 0, dilewati: 0, ditolak: 3 });
-  assert.deepEqual(ids(await target.list()), ["2027-T1-1", "2027-T1-2"]);
+  assert.deepEqual(ids(await target.list()), ["2027-T1-01", "2027-T1-02"]);
 });
 
 test("importAll menormalkan isi: dicek bukan teks disaring, nama dibuang, sel teks menjadi null", async () => {
@@ -585,7 +585,7 @@ test("importAll menormalkan isi: dicek bukan teks disaring, nama dibuang, sel te
   const text = JSON.stringify({ app: "spkrt-toolkit", format: "lembar-bantu", versi: 1, diekspor: NOW_ISO, rts: [hostile] });
   const target = newStore();
   await target.importAll(text);
-  const stored = (await target.get("2027-T1-1"))!;
+  const stored = (await target.get("2027-T1-01"))!;
   assert.deepEqual(stored.dicek, ["ok"]);
   assert.equal(stored.art[0].k3, null);
   assert.equal(stored.art[0].k4, 1);
@@ -595,13 +595,13 @@ test("importAll menormalkan isi: dicek bukan teks disaring, nama dibuang, sel te
 test("importAll menghitung ulang id dari identitas; id palsu di berkas tidak menimpa RT lain", async () => {
   const target = newStore();
   await target.save(rtWith("1", { art: [{ ...createArtRow(), k5: 40 }] }));
-  const before = await target.get("2027-T1-1");
-  const forged = { ...rtWith("2"), id: "2027-T1-1", diubah: "2030-01-01T00:00:00.000Z" };
+  const before = await target.get("2027-T1-01");
+  const forged = { ...rtWith("2"), id: "2027-T1-01", diubah: "2030-01-01T00:00:00.000Z" };
   const text = JSON.stringify({ app: "spkrt-toolkit", format: "lembar-bantu", versi: 1, diekspor: NOW_ISO, rts: [forged] });
   const result = await target.importAll(text);
   assert.deepEqual(result, { ditambah: 1, diganti: 0, dilewati: 0, ditolak: 0 });
-  assert.deepEqual(await target.get("2027-T1-1"), before);
-  assert.notEqual(await target.get("2027-T1-2"), null);
+  assert.deepEqual(await target.get("2027-T1-01"), before);
+  assert.notEqual(await target.get("2027-T1-02"), null);
 });
 
 // ---------- buildExport ----------
@@ -1292,4 +1292,174 @@ test("bertingkat: dipakai lewat createRtStore, RT tersimpan di cadangan tetap te
   assert.equal(store.status(), "cadangan");
   assert.deepEqual(ids(await store.list()), ["2027-T1-03"]);
   assert.deepEqual(JSON.parse(await store.exportAll()).rts.map((rt: RtDoc) => rt.id), ["2027-T1-03"]);
+});
+
+// ---------- normalisasi nomor ruta data lama (D-086) ----------
+
+/** Dokumen tersimpan sebelum D-086: nomor ruta apa adanya, id mengikuti nomor itu. */
+const legacy = (nomorRt: string, rows = 1, diubah = T1) =>
+  ({
+    id: `2027-T1-${nomorRt}`,
+    tahun: 2027,
+    triwulan: 1,
+    nomorRt,
+    art: Array.from({ length: rows }, () => ({ ...createArtRow(), k3: 1 })),
+    dicek: [],
+    dibuat: T1,
+    diubah,
+  }) as StoredDoc;
+
+async function legacyStore(...docs: StoredDoc[]) {
+  const backend = controllable();
+  for (const item of docs) await backend.inner.put(item);
+  return { backend, store: createRtStore(backend, { now: fixedNow(T2) }) };
+}
+
+const rowsById = async (store: ReturnType<typeof createRtStore>) =>
+  Object.fromEntries((await store.list()).map((rt) => [rt.id, rt.art.length]));
+
+test("migrate: -1 sendirian menjadi -01, diubah tetap; panggilan kedua tidak mengubah apa pun", async () => {
+  const { backend, store } = await legacyStore(legacy("1"));
+  assert.deepEqual(await store.migrate(), { dipindah: 1, bentrok: [] });
+  const after = await backend.inner.getAll();
+  assert.deepEqual(ids(after), ["2027-T1-01"]);
+  assert.equal(after[0].diubah, T1);
+  assert.equal((await store.get("2027-T1-01"))!.nomorRt, "01");
+  assert.deepEqual(await store.migrate(), { dipindah: 0, bentrok: [] });
+  assert.deepEqual(await backend.inner.getAll(), after);
+});
+
+test("migrate: put gagal membiarkan dokumen lama utuh", async () => {
+  const { backend, store } = await legacyStore(legacy("1"));
+  backend.flags.put = true;
+  await assert.rejects(store.migrate(), StoreUnavailableError);
+  assert.deepEqual(await backend.inner.getAll(), [legacy("1")]);
+});
+
+test("migrate: -1 bersama -01 dibiarkan dan id -1 masuk bentrok", async () => {
+  const { backend, store } = await legacyStore(legacy("1", 1), legacy("01", 2));
+  assert.deepEqual(await store.migrate(), { dipindah: 0, bentrok: ["2027-T1-1"] });
+  assert.deepEqual(await backend.inner.getAll(), [legacy("1", 1), legacy("01", 2)]);
+});
+
+test("migrate: dua nomor lama yang bertabrakan tanpa -01 keduanya dibiarkan", async () => {
+  const { backend, store } = await legacyStore(legacy("1"), legacy("001"));
+  const result = await store.migrate();
+  assert.equal(result.dipindah, 0);
+  assert.deepEqual([...result.bentrok].sort(), ["2027-T1-001", "2027-T1-1"]);
+  assert.equal((await backend.inner.getAll()).length, 2);
+});
+
+test("bentrok nomor: list memuat keduanya dan get menemukan masing-masing", async () => {
+  const { store } = await legacyStore(legacy("1", 1), legacy("01", 2));
+  await store.migrate();
+  assert.deepEqual(await rowsById(store), { "2027-T1-01": 2, "2027-T1-1": 1 });
+  assert.equal((await store.get("2027-T1-1"))!.art.length, 1);
+  assert.equal((await store.get("2027-T1-01"))!.art.length, 2);
+});
+
+test("bentrok nomor: save dan remove hanya mengenai dokumennya sendiri", async () => {
+  const { store } = await legacyStore(legacy("1", 1), legacy("01", 2));
+  const old = (await store.get("2027-T1-1"))!;
+  await store.save(addArtRow(addArtRow(old)));
+  assert.deepEqual(await rowsById(store), { "2027-T1-01": 2, "2027-T1-1": 3 });
+  await store.save(addArtRow((await store.get("2027-T1-01"))!));
+  assert.deepEqual(await rowsById(store), { "2027-T1-01": 3, "2027-T1-1": 3 });
+  await store.remove("2027-T1-1");
+  assert.deepEqual(await rowsById(store), { "2027-T1-01": 3 });
+
+  const other = await legacyStore(legacy("1", 1), legacy("01", 2));
+  await other.store.remove("2027-T1-01");
+  assert.deepEqual(await rowsById(other.store), { "2027-T1-1": 1 });
+});
+
+test("bentrok nomor: ekspor lalu impor ke penyimpanan kosong memuat keduanya", async () => {
+  const { store } = await legacyStore(legacy("1", 1), legacy("01", 2));
+  for (const text of [await store.exportAll(), buildExport(await store.list(), fixedNow())]) {
+    const target = newStore();
+    assert.deepEqual(await target.importAll(text), { ditambah: 2, diganti: 0, dilewati: 0, ditolak: 0 });
+    assert.deepEqual(await rowsById(target), { "2027-T1-01": 2, "2027-T1-1": 1 });
+  }
+});
+
+test("impor cadangan lama: -1 tunggal digabung dengan -01 yang sudah dimigrasi", async () => {
+  const { store } = await legacyStore(legacy("01", 2, T1));
+  const text = buildExport([legacy("1", 3, T2)], fixedNow());
+  assert.deepEqual(await store.importAll(text), { ditambah: 0, diganti: 1, dilewati: 0, ditolak: 0 });
+  assert.deepEqual(await rowsById(store), { "2027-T1-01": 3 });
+});
+
+test("impor cadangan lama: -1 tunggal masuk ke -1 yang masih tersimpan, bukan membuat duplikat", async () => {
+  const { store } = await legacyStore(legacy("1", 1, T1));
+  const text = buildExport([legacy("1", 3, T2)], fixedNow());
+  assert.deepEqual(await store.importAll(text), { ditambah: 0, diganti: 1, dilewati: 0, ditolak: 0 });
+  assert.deepEqual(await rowsById(store), { "2027-T1-1": 3 });
+});
+
+test("migrate melewati id yang sedang bentrok utama/cadangan", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put(legacy("1", 1));
+  await secondary.put({ ...legacy("1", 2, T2), tanpaUtama: true } as StoredDoc);
+  const store = createRtStore(createFallbackBackend(primary, secondary));
+  assert.deepEqual(await store.migrate(), { dipindah: 0, bentrok: [] });
+  assert.deepEqual((await store.conflicts()).map((item) => [item.id, item.cadangan.art.length]), [["2027-T1-1", 2]]);
+  assert.equal((await primary.get("2027-T1-1"))!.id, "2027-T1-1");
+});
+
+test("migrate tidak berbuat apa-apa bila penyimpanan utama gagal dibaca", async () => {
+  const primary = controllable();
+  const secondary = createMemoryBackend();
+  await primary.inner.put(legacy("01", 2));
+  await secondary.put(legacy("1", 1));
+  primary.flags.getAll = true;
+  const store = createRtStore(createFallbackBackend(primary, secondary));
+  assert.deepEqual(await store.migrate(), { dipindah: 0, bentrok: [] });
+  assert.deepEqual(await primary.inner.get("2027-T1-01"), legacy("01", 2));
+  assert.deepEqual(await secondary.get("2027-T1-1"), legacy("1", 1));
+});
+
+test("migrate tanpa primer tidak mengubah cadangan, bentrok tetap terbaca sesudah primer kembali", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  const marked = { ...legacy("1", 1, T2), tanpaUtama: true } as StoredDoc;
+  await primary.put(legacy("1", 3));
+  await secondary.put(marked);
+  const blind = createRtStore(createFallbackBackend(null, secondary));
+  assert.deepEqual(await blind.migrate(), { dipindah: 0, bentrok: [] });
+  assert.deepEqual(await secondary.getAll(), [marked]);
+  const fb = createFallbackBackend(primary, secondary);
+  await fb.heal();
+  assert.deepEqual((await createRtStore(fb).conflicts()).map((item) => item.id), ["2027-T1-1"]);
+});
+
+test("migrate: put primer gagal membiarkan dokumen lama dan tidak menulis ke cadangan", async () => {
+  const primary = controllable();
+  const secondary = createMemoryBackend();
+  await primary.inner.put(legacy("1", 2));
+  primary.flags.put = true;
+  const store = createRtStore(createFallbackBackend(primary, secondary));
+  assert.deepEqual(await store.migrate(), { dipindah: 0, bentrok: [] });
+  assert.deepEqual(await primary.inner.getAll(), [legacy("1", 2)]);
+  assert.deepEqual(await secondary.getAll(), []);
+  assert.deepEqual(await store.conflicts(), []);
+});
+
+test("migrate: hapus dokumen lama gagal membatalkan salinan baru", async () => {
+  const primary = controllable();
+  await primary.inner.put(legacy("1", 2));
+  let fail = true;
+  const flaky: Backend = {
+    ...primary,
+    delete: async (id) => {
+      if (fail && id === "2027-T1-1") throw new Error("delete gagal");
+      return primary.inner.delete(id);
+    },
+  };
+  const store = createRtStore(createFallbackBackend(flaky, createMemoryBackend()));
+  assert.deepEqual(await store.migrate(), { dipindah: 0, bentrok: [] });
+  assert.deepEqual(await primary.inner.getAll(), [legacy("1", 2)]);
+  fail = false;
+  assert.deepEqual(await store.migrate(), { dipindah: 1, bentrok: [] });
+  assert.deepEqual(ids(await primary.inner.getAll()), ["2027-T1-01"]);
 });
