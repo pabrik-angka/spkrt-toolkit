@@ -160,6 +160,14 @@ export async function run({ page, context, baseUrl, timeout }) {
   const pendingIcons = new Set();
   const dbUrl = `${baseUrl}/data/master-komoditas.sqlite`;
   let appPhase = false;
+  // D-029 opsi A (T-089): izin sempit ERR_ABORTED ikon manifest dan galat console-nya, dinilai di G1.
+  const MAX_ICON_ABORTS = 3;
+  const ICON_CONSOLE_PREFIX = "Error while trying to use the following icon from the Manifest: ";
+  const manifestIconUrls = new Set(
+    ["icon-192.png", "icon-512.png", "icon-maskable-512.png"].map((file) => `${baseUrl}/assets/icons/${file}`),
+  );
+  const iconAborts = [];
+  const iconConsoleErrors = [];
 
   await context.route(`${GITHUB_API}**`, (route) =>
     route.fulfill({
@@ -184,11 +192,24 @@ export async function run({ page, context, baseUrl, timeout }) {
     if (err === "net::ERR_ABORTED" && (r.url() === dbUrl || r.url() === `${baseUrl}/data/hierarchy.json`)) return;
     // Font yang masih diunduh juga dibatalkan oleh goto/reload. 404 tetap tertangkap lewat "response".
     if (err === "net::ERR_ABORTED" && r.url().startsWith(`${baseUrl}/assets/`) && r.url().endsWith(".woff2")) return;
+    if (err === "net::ERR_ABORTED" && manifestIconUrls.has(r.url())) {
+      iconAborts.push(r.url());
+      return;
+    }
     unexpected.push(`requestfailed: ${r.url()} ${err}`.trim());
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error" || msg.location()?.url?.startsWith(GEMINI)) return;
-    if (/favicon\.ico/.test(msg.location()?.url ?? "")) return;
+    // Hanya /favicon.ico akar (pathname persis); assets/icons/favicon.ico tidak diizinkan.
+    const source = msg.location()?.url;
+    if (source && new URL(source).pathname === "/favicon.ico") return;
+    if (msg.text().startsWith(ICON_CONSOLE_PREFIX)) {
+      const iconUrl = msg.text().slice(ICON_CONSOLE_PREFIX.length).split(" ")[0];
+      if (manifestIconUrls.has(iconUrl)) {
+        iconConsoleErrors.push({ url: iconUrl, text: msg.text() });
+        return;
+      }
+    }
     unexpected.push(`console.error: ${msg.text()}`);
   });
   page.on("pageerror", (e) => unexpected.push(`pageerror: ${e.message}`));
@@ -2519,7 +2540,36 @@ export async function run({ page, context, baseUrl, timeout }) {
   );
 
   // ---------- G1: sinyal browser ----------
-  record("G1", "tidak ada sinyal browser tak terduga", unexpected.length === 0, unexpected.length ? unexpected.join(" ; ") : "bersih");
+  const iconDecodes = await page
+    .evaluate(async (urls) => {
+      const results = [];
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          const bitmap = await createImageBitmap(await res.blob());
+          results.push({ file: url.split("/").pop(), ok: res.ok && bitmap.width > 0, width: bitmap.width });
+        } catch (error) {
+          results.push({ file: url.split("/").pop(), ok: false, error: String(error?.message ?? error) });
+        }
+      }
+      return results;
+    }, [...manifestIconUrls])
+    .catch((error) => [{ ok: false, error: String(error?.message ?? error).split("\n")[0] }]);
+  // Galat console ikon tanpa ERR_ABORTED pada URL yang sama tetap dianggap tak terduga.
+  for (const entry of iconConsoleErrors) {
+    if (!iconAborts.includes(entry.url)) unexpected.push(`console.error: ${entry.text}`);
+  }
+  if (iconAborts.length > MAX_ICON_ABORTS) unexpected.push(`ikon ERR_ABORTED melebihi batas: ${iconAborts.join(", ")}`);
+  if (iconConsoleErrors.length > MAX_ICON_ABORTS) unexpected.push(`galat console ikon melebihi batas: ${iconConsoleErrors.length}`);
+  const iconsDecoded = iconDecodes.length === 3 && iconDecodes.every((icon) => icon.ok);
+  const iconDetail = `ikon ERR_ABORTED=${iconAborts.length}/${MAX_ICON_ABORTS} consoleIkon=${iconConsoleErrors.length} decode=${JSON.stringify(iconDecodes)}`;
+  log.push(`info ${iconDetail}`);
+  record(
+    "G1",
+    "tidak ada sinyal browser tak terduga dan tiga ikon manifest bisa di-fetch serta di-decode",
+    iconsDecoded && unexpected.length === 0,
+    unexpected.length ? `${unexpected.join(" ; ")} | ${iconDetail}` : `${iconsDecoded ? "bersih" : "ikon gagal"} ${iconDetail}`,
+  );
   log.push(`RESULT lembar_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);
   return { pass, fail, logText: log.join("\n") + "\n", allowBrowserErrors: true };
 }
