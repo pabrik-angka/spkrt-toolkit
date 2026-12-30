@@ -288,7 +288,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  await check("A2", "header >= 44 px, drawer brand + menu tanpa radius + collapse Lembar Bantu, panel cari aktif, footer SPKRT Toolkit", async () => {
+  await check("A2", "header >= 44 px, drawer brand + urutan menu D-093, panel cari aktif, footer SPKRT Toolkit", async () => {
     const headerBoxes = {};
     for (const value of ["menu-button", "update-button", "theme-toggle"]) {
       const box = await page.locator(role(value)).boundingBox();
@@ -301,186 +301,52 @@ export async function run({ page, context, baseUrl, timeout }) {
     const panelS = await page.locator(role("panel-s")).isVisible();
 
     await openDrawer();
-    const navCariActive = await page.locator(role("nav-cari")).evaluate(
-      (el) => el.getAttribute("aria-current") === "page",
-    );
-    const navLkInactive = await page.locator(role("nav-lk")).evaluate(
-      (el) => el.getAttribute("aria-current") === null,
-    );
-    const navSInactive = await page.locator(role("nav-s")).evaluate(
-      (el) => el.getAttribute("aria-current") === null,
-    );
+    const navCariActive = await page.locator(role("nav-cari")).evaluate((el) => el.getAttribute("aria-current") === "page");
     const footerText = await text("app-version");
-    const menuHeights = {};
-    for (const value of ["nav-cari", "nav-lembar", "nav-lk", "nav-s"]) {
-      menuHeights[value] = (await page.locator(role(value)).boundingBox())?.height ?? 0;
-    }
-    const drawerStructure = await page.evaluate(() => {
+    const structure = await page.evaluate(() => {
       const brand = document.querySelector('[data-role="drawer-brand"]');
-      const brandImg = brand?.querySelector("img");
-      const menu = document.querySelector('nav[aria-label="Menu utama"]');
-      const navCari = document.querySelector('[data-role="nav-cari"]');
-      const lembar = document.querySelector('[data-role="nav-lembar"]');
-      const navLk = document.querySelector('[data-role="nav-lk"]');
-      const navS = document.querySelector('[data-role="nav-s"]');
-      const details = lembar?.parentElement;
-      const brandStyle = brand ? getComputedStyle(brand) : null;
-      const navCariRect = navCari?.querySelector("span")?.getBoundingClientRect();
-      const navLkRect = navLk?.querySelector("span")?.getBoundingClientRect();
-      const navSRect = navS?.querySelector("span")?.getBoundingClientRect();
-      const brandRect = brand?.getBoundingClientRect();
-      const menuRect = menu?.getBoundingClientRect();
+      const img = brand?.querySelector("img");
+      const buttons = [...document.querySelectorAll('nav[aria-label="Menu utama"] button[data-role]')];
       return {
         brandText: brand?.textContent?.trim() ?? null,
-        brandImgComplete: brandImg?.complete ?? false,
-        brandImgWidth: brandImg?.naturalWidth ?? 0,
-        brandImgSize: brandImg ? Math.round(brandImg.getBoundingClientRect().width) : 0,
-        brandDivider: brandStyle ? parseFloat(brandStyle.borderBottomWidth) > 0 : false,
-        brandAboveMenu: Boolean(brandRect && menuRect && brandRect.bottom <= menuRect.top),
-        navCariRadius: navCari ? getComputedStyle(navCari).borderRadius : null,
-        lembarRadius: lembar ? getComputedStyle(lembar).borderRadius : null,
-        navLkRadius: navLk ? getComputedStyle(navLk).borderRadius : null,
-        navSRadius: navS ? getComputedStyle(navS).borderRadius : null,
-        lembarTag: lembar?.tagName ?? null,
-        detailsTag: details?.tagName ?? null,
-        detailsOpen: details?.open ?? false,
-        lembarHasSvg: Boolean(lembar?.querySelector("svg")),
-        subButtonCount: details?.querySelectorAll(":scope > div button").length ?? 0,
-        navLkHasSvg: Boolean(navLk?.querySelector("svg")),
-        navSHasSvg: Boolean(navS?.querySelector("svg")),
-        navLkIndented: Boolean(navLkRect && navCariRect && navLkRect.x > navCariRect.x),
-        navSIndented: Boolean(navSRect && navCariRect && navSRect.x > navCariRect.x),
-      };
-    });
-    await page.locator(role("nav-lembar")).click({ timeout: ACT_MS });
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === false &&
-        document.querySelector('[data-role="nav-s"]')?.checkVisibility?.() === false,
-      null,
-      { timeout: ACT_MS },
-    );
-    const afterCollapse = await page.evaluate(() => {
-      const lembar = document.querySelector('[data-role="nav-lembar"]');
-      const lk = document.querySelector('[data-role="nav-lk"]');
-      const s = document.querySelector('[data-role="nav-s"]');
-      const panelCariEl = document.querySelector('[data-role="panel-cari"]');
-      return {
-        detailsClosed: lembar?.parentElement?.open === false,
-        lkHidden: lk?.checkVisibility?.() === false,
-        sHidden: s?.checkVisibility?.() === false,
-        drawerOpen: document.querySelector('[data-role="nav-cari"]')?.checkVisibility?.() === true,
-        panelCariVisible: panelCariEl?.checkVisibility?.() === true,
-      };
-    });
-    await page.locator(role("nav-lembar")).click({ timeout: ACT_MS });
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === true &&
-        document.querySelector('[data-role="nav-s"]')?.checkVisibility?.() === true,
-      null,
-      { timeout: ACT_MS },
-    );
-    const afterExpand = await page.evaluate(() => {
-      const lembar = document.querySelector('[data-role="nav-lembar"]');
-      const lk = document.querySelector('[data-role="nav-lk"]');
-      const s = document.querySelector('[data-role="nav-s"]');
-      return {
-        detailsOpen: lembar?.parentElement?.open === true,
-        lkVisible: lk?.checkVisibility?.() === true,
-        sVisible: s?.checkVisibility?.() === true,
-        drawerOpen: document.querySelector('[data-role="nav-cari"]')?.checkVisibility?.() === true,
+        brandImgWidth: img?.naturalWidth ?? 0,
+        order: buttons.map((n) => n.getAttribute("data-role")).join(","),
+        minHeight: Math.min(...buttons.map((n) => n.getBoundingClientRect().height)),
+        periode: document.querySelector('[data-role="drawer-periode"]')?.textContent ?? "",
       };
     });
     await closeDrawer();
     const closedAfterEsc = !(await page.locator(role("nav-cari")).isVisible());
-    const structureOk =
-      drawerStructure.brandText === "SPKRT Toolkit" &&
-      drawerStructure.brandImgComplete &&
-      drawerStructure.brandImgWidth === 192 &&
-      drawerStructure.brandImgSize === 32 &&
-      drawerStructure.brandDivider &&
-      drawerStructure.brandAboveMenu &&
-      drawerStructure.navCariRadius === "0px" &&
-      drawerStructure.lembarRadius === "0px" &&
-      drawerStructure.navLkRadius === "0px" &&
-      drawerStructure.navSRadius === "0px" &&
-      drawerStructure.lembarTag === "SUMMARY" &&
-      drawerStructure.detailsTag === "DETAILS" &&
-      drawerStructure.detailsOpen === true &&
-      drawerStructure.lembarHasSvg &&
-      drawerStructure.subButtonCount === 2 &&
-      !drawerStructure.navLkHasSvg &&
-      !drawerStructure.navSHasSvg &&
-      drawerStructure.navLkIndented &&
-      drawerStructure.navSIndented;
     return [
       headerOk &&
         drawerClosedInitially &&
         navCariActive &&
-        navLkInactive &&
-        navSInactive &&
         panelCari &&
         !panelLk &&
         !panelS &&
         footerText === "SPKRT Toolkit" &&
-        Object.values(menuHeights).every((h) => Math.round(h) >= 44) &&
-        structureOk &&
-        afterCollapse.detailsClosed &&
-        afterCollapse.lkHidden &&
-        afterCollapse.sHidden &&
-        afterCollapse.drawerOpen &&
-        afterCollapse.panelCariVisible &&
-        afterExpand.detailsOpen &&
-        afterExpand.lkVisible &&
-        afterExpand.sVisible &&
-        afterExpand.drawerOpen &&
+        structure.brandText === "SPKRT Toolkit" &&
+        structure.brandImgWidth === 192 &&
+        structure.order === "nav-dashboard,nav-cari,nav-periode,nav-ruta-add,nav-cadangan,nav-bantuan" &&
+        Math.round(structure.minHeight) >= 44 &&
+        /Triwulan [1-4] 2027/.test(structure.periode) &&
         closedAfterEsc,
-      `header=${JSON.stringify(headerBoxes)} menuH=${JSON.stringify(menuHeights)} structure=${JSON.stringify(drawerStructure)} collapse=${JSON.stringify(afterCollapse)} expand=${JSON.stringify(afterExpand)} drawer=${drawerClosedInitially}/${closedAfterEsc}`,
+      `header=${JSON.stringify(headerBoxes)} structure=${JSON.stringify(structure)} drawer=${drawerClosedInitially}/${closedAfterEsc}`,
     ];
   });
 
   await check("menuTengah", "teks item menu drawer rata tengah vertikal (selisih pusat <= 1 px, tinggi >= 44 px)", async () => {
     await openDrawer();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[data-role="nav-lk"]')?.checkVisibility?.() === true &&
-        document.querySelector('[data-role="nav-s"]')?.checkVisibility?.() === true,
-      null,
-      { timeout: ACT_MS },
-    );
-    const measured = await page.evaluate(() => {
-      const out = {};
-      for (const [key, hook] of [
-        ["cari", "nav-cari"],
-        ["lembar", "nav-lembar"],
-        ["lk", "nav-lk"],
-        ["s", "nav-s"],
-      ]) {
+    const measured = await page.evaluate(() =>
+      ["nav-dashboard", "nav-cari", "nav-cadangan", "nav-bantuan"].map((hook) => {
         const item = document.querySelector(`[data-role="${hook}"]`);
-        const label = item?.querySelector("span");
-        if (!item || !label) {
-          out[key] = null;
-          continue;
-        }
-        const itemRect = item.getBoundingClientRect();
-        const labelRect = label.getBoundingClientRect();
-        out[key] = {
-          gap: Math.abs(itemRect.top + itemRect.height / 2 - (labelRect.top + labelRect.height / 2)),
-          height: itemRect.height,
-        };
-      }
-      return out;
-    });
+        const a = item.getBoundingClientRect();
+        const b = item.querySelector("span").getBoundingClientRect();
+        return { hook, gap: Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)), height: a.height };
+      }),
+    );
     await closeDrawer();
-    const closed = !(await page.locator(role("nav-cari")).isVisible());
-    const entries = Object.entries(measured);
-    const centered = entries.every(([, m]) => m !== null && m.gap <= 1);
-    const tallEnough = entries.every(([, m]) => m !== null && Math.round(m.height) >= 44);
-    const detail = entries
-      .map(([key, m]) => `${key}=${m === null ? "tidak ada" : `${m.gap.toFixed(2)}px (tinggi ${m.height.toFixed(1)})`}`)
-      .join(" ");
-    return [centered && tallEnough && closed, `selisih pusat: ${detail} drawerTertutup=${closed}`];
+    return [measured.every((m) => m.gap <= 1 && Math.round(m.height) >= 44), JSON.stringify(measured)];
   });
 
   await check("A3", "12 hierarchy-row dan cari beras menemukan hasil", async () => {
@@ -493,28 +359,26 @@ export async function run({ page, context, baseUrl, timeout }) {
   await check("A4", "drawer beralih panel tanpa membongkar state dan Escape menutup drawer", async () => {
     const before = await count("komoditas-row");
     await openDrawer();
-    await page.locator(role("nav-lk")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-dashboard")).click({ timeout: ACT_MS });
     await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
     const drawerClosedLk = !(await page.locator(role("nav-cari")).isVisible());
-    const lkVisible = await page.locator(role("panel-lk")).isVisible();
-    const lkText = await text("panel-lk");
+    const lkVisible = await page.locator(role("panel-dashboard")).isVisible();
+    const lkText = await text("panel-dashboard");
     const cariHidden = !(await page.locator(role("panel-cari")).isVisible());
     const cariAttached = (await count("panel-cari")) === 1;
 
     await openDrawer();
-    const navLkActive = await page.locator(role("nav-lk")).evaluate(
-      (el) => el.getAttribute("aria-current") === "page",
-    );
-    await page.locator(role("nav-s")).click({ timeout: ACT_MS });
+    const navLkActive = await page.locator(role("nav-dashboard")).evaluate((el) => el.getAttribute("aria-current") === "page");
+    await page.locator(role("nav-bantuan")).click({ timeout: ACT_MS });
     await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
-    const sVisible = await page.locator(role("panel-s")).isVisible();
-    const sText = await text("panel-s");
+    const sVisible = await page.locator(role("panel-bantuan")).isVisible();
+    const sText = await text("panel-bantuan");
 
     await openDrawer();
     const opened = await page.locator(role("nav-cari")).isVisible();
     await closeDrawer();
     const closedEsc = !(await page.locator(role("nav-cari")).isVisible());
-    const sStillVisible = await page.locator(role("panel-s")).isVisible();
+    const sStillVisible = await page.locator(role("panel-bantuan")).isVisible();
 
     await openDrawer();
     await page.locator(role("nav-cari")).click({ timeout: ACT_MS });
@@ -526,12 +390,12 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [
       drawerClosedLk &&
         lkVisible &&
-        lkText === "Masih dalam pengembangan." &&
+        lkText === "Belum tersedia" &&
         cariHidden &&
         cariAttached &&
         navLkActive &&
         sVisible &&
-        sText.includes("Dokumen S") &&
+        sText === "Belum tersedia" &&
         opened &&
         closedEsc &&
         sStillVisible &&

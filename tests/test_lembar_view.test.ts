@@ -36,7 +36,10 @@ test("native-select.tsx terpasang dengan tinggi >= 44 px dan ikon ChevronDownIco
 test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-x-y, dan menjaga hook data-role", () => {
   const requiredFiles = [
     "src/features/lembar/index.ts",
-    "src/features/lembar/ui/DokumenS.tsx",
+    "src/features/lembar/ui/KeteranganArt.tsx",
+    "src/features/lembar/ui/Ringkasan.tsx",
+    "src/features/lembar/ui/FindingBadges.tsx",
+    "src/features/lembar/ui/Cadangan.tsx",
     "src/features/lembar/ui/ArtTable.tsx",
     "src/features/lembar/ui/SaveStatus.tsx",
     "src/features/lembar/ui/LembarProvider.tsx",
@@ -56,10 +59,12 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
   }
 
   const combinedUi = [
-    "src/features/lembar/ui/DokumenS.tsx",
+    "src/features/lembar/ui/KeteranganArt.tsx",
+    "src/features/lembar/ui/Cadangan.tsx",
     "src/features/lembar/ui/ArtTable.tsx",
     "src/features/lembar/ui/SaveStatus.tsx",
     "src/features/lembar/ui/LembarProvider.tsx",
+    "src/app/AppDrawer.tsx",
   ]
     .map((rel) => fs.readFileSync(path.join(ROOT, rel), "utf8"))
     .join("\n");
@@ -71,10 +76,13 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "s-fail-retry",
     "s-fail-note",
     "s-triwulan",
-    "s-rt-nomor",
-    "s-rt-add",
-    "s-rt-list",
-    "s-rt-open",
+    "nav-ruta-nomor",
+    "nav-ruta-add",
+    "nav-ruta-list",
+    "nav-ruta",
+    "nav-cadangan",
+    "s-export",
+    "s-import",
     "s-detail",
     "s-rt-title",
     "s-summary",
@@ -95,10 +103,12 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
   assert.match(combinedUi, /beforeunload/);
 });
 
-test("App.tsx mengimpor DokumenS dari @/features/lembar, lazy-mount di #app-dokumen-s, dan menyediakan window.__lembar", () => {
+test("App.tsx mengimpor halaman RUTA dari @/features/lembar dan menyediakan window.__lembar", () => {
   const appSrc = fs.readFileSync(path.join(ROOT, "src/app/App.tsx"), "utf8");
   assert.match(appSrc, /from ["']@\/features\/lembar["']/);
-  assert.match(appSrc, /<DokumenS\s*\/>/);
+  assert.match(appSrc, /<KeteranganArt\b/);
+  assert.match(appSrc, /<Ringkasan\b/);
+  assert.equal(fs.existsSync(path.join(ROOT, "src/features/lembar/ui/DokumenS.tsx")), false);
   assert.match(appSrc, /window\.__lembar\s*=/);
   assert.match(appSrc, /window\.__search\s*=/);
 });

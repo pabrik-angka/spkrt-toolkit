@@ -68,7 +68,9 @@ export interface LembarApi {
   rts: RtDoc[]
   findings(rt: RtDoc): Findings
   /** "ok" = nomor diterima; bila ada draf scan, RT baru dibuat sesudah draf dibuang. */
-  addRt(nomor: number): Promise<"ok" | "ada">
+  addRt(nomor: number, onCreated?: () => void): Promise<"ok" | "ada">
+  currentId: string | null
+  selectRt(id: string): void
   updateRt(id: string, fn: (rt: RtDoc) => RtDoc): void
   saveRt(next: RtDoc): Promise<boolean>
   isBlocked(id: string): boolean
@@ -91,9 +93,7 @@ interface LembarInternal extends LembarApi {
   listError: string
   conflictError: string
   nomorBentrok: string[]
-  currentId: string | null
   getCurrentId(): string | null
-  selectRt(id: string): void
   getRt(id: string): RtDoc | undefined
   addRtWith(nomor: number, onCreated?: () => void): Promise<"ok" | "ada">
   saveRtWith(next: RtDoc, hooks?: { onSaved?: () => void; onFail?: () => void }): Promise<boolean>
@@ -687,7 +687,7 @@ export function LembarProvider({
     setTriwulan,
     rts,
     findings,
-    addRt: (nomor) => addRtWith(nomor),
+    addRt: addRtWith,
     updateRt,
     saveRt: (next) => saveRtWith(next),
     isBlocked,
@@ -761,10 +761,10 @@ export function useLembarInternal(): LembarInternal {
 export function useLembar(): LembarApi {
   const {
     ready, triwulan, setTriwulan, rts, findings, addRt, updateRt, saveRt, isBlocked, guard, setDraftGuard,
-    storageState, conflicts, resolve, exportAll, importFile, importBlockReason,
+    storageState, conflicts, resolve, exportAll, importFile, importBlockReason, currentId, selectRt,
   } = useLembarInternal()
   return {
     ready, triwulan, setTriwulan, rts, findings, addRt, updateRt, saveRt, isBlocked, guard, setDraftGuard,
-    storageState, conflicts, resolve, exportAll, importFile, importBlockReason,
+    storageState, conflicts, resolve, exportAll, importFile, importBlockReason, currentId, selectRt,
   }
 }

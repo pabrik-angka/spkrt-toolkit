@@ -463,12 +463,40 @@ export async function run({ page, context, baseUrl, timeout }) {
       const text = ((await at("s-summary").first().innerText().catch(() => "")) ?? "").trim();
       return /^\d+ error, \d+ peringatan$/.test(text) ? text : "";
     });
-  const openPanelS = async () => {
-    if (!(await at("nav-s").isVisible().catch(() => false))) {
+  const openDrawer = async () => {
+    // Drawer yang sedang menutup masih "terlihat"; tunggu sampai lepas sebelum memeriksa.
+    await page.locator('[data-slot="sheet-content"][data-ending-style]').waitFor({ state: "detached", timeout: ACT });
+    if (!(await at("nav-ruta-add").isVisible().catch(() => false))) {
       await at("menu-button").click({ timeout: ACT });
-      await at("nav-s").waitFor({ state: "visible", timeout: ACT });
+      await at("nav-ruta-add").waitFor({ state: "visible", timeout: ACT });
     }
-    await at("nav-s").click({ timeout: ACT });
+    // Daftar RUTA dimuat tak serempak sesudah drawer pertama kali dibuka.
+    await page.waitForTimeout(400);
+  };
+  const closeOverlays = async () => {
+    for (let i = 0; i < 3 && (await at("nav-ruta-add").count()) > 0; i += 1) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+    }
+  };
+  const listRuta = async () => {
+    await openDrawer();
+    const items = await at("nav-ruta").evaluateAll((nodes) =>
+      nodes.map((n) => ({ id: n.getAttribute("data-id"), nomor: n.getAttribute("data-nomor"), text: n.textContent.replace(/\s+/g, " ") })),
+    );
+    await closeOverlays();
+    return items;
+  };
+  const clickRtArt = async (ruta) => {
+    if ((await ruta.getAttribute("aria-expanded")) !== "true") await ruta.click({ timeout: ACT });
+    await at("nav-art").click({ timeout: ACT });
+    await at("nav-art").waitFor({ state: "detached", timeout: ACT });
+  };
+  // Membuka halaman Keterangan ART (dulu panel Dokumen S).
+  const openPanelS = async () => {
+    await openDrawer();
+    if ((await at("nav-periode").count()) > 0) await at("nav-periode").click({ timeout: ACT });
+    else await clickRtArt(at("nav-ruta").first());
     await at("s-triwulan").waitFor({ state: "visible", timeout: ACT });
   };
   const openApp = async (label, { query = "", open = true } = {}) => {
@@ -481,12 +509,30 @@ export async function run({ page, context, baseUrl, timeout }) {
     await at("s-triwulan").selectOption(String(triwulan));
   };
   const addRt = async (nomor) => {
-    await at("s-rt-nomor").fill(nomor);
-    await at("s-rt-add").click({ timeout: ACT });
+    await openDrawer();
+    await at("nav-ruta-add").click({ timeout: ACT });
+    await at("nav-ruta-nomor").fill(nomor);
+    await at("nav-ruta-save").click({ timeout: ACT });
+    await page.waitForTimeout(300);
   };
   const openRtFromList = async (nomor) => {
-    await at("s-rt-open").filter({ hasText: `RT ${nomor}` }).first().click({ timeout: ACT });
-    await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+    await openDrawer();
+    await clickRtArt(page.locator(`${role("nav-ruta")}[data-nomor="${nomor}"]`).first());
+    await at("s-art-add").waitFor({ state: "visible", timeout: ACT }).catch(async (error) => {
+      // Dengan draf scan, pindah RUTA berhenti di dialog buang draf.
+      if ((await at("s-discard-dialog").count()) === 0) throw error;
+    });
+  };
+  const openCadangan = async ({ discard = false } = {}) => {
+    await openDrawer();
+    await at("nav-cadangan").click({ timeout: ACT });
+    if (discard) await at("s-discard-ok").click({ timeout: ACT });
+    await at("cadangan-dialog").waitFor({ state: "visible", timeout: ACT });
+    await page.waitForTimeout(250);
+  };
+  const closeCadangan = async () => {
+    await at("cadangan-close").click({ timeout: ACT });
+    await at("cadangan-dialog").waitFor({ state: "detached", timeout: ACT });
   };
   const fillRow = async (row, values) => {
     for (const [col, value] of Object.entries(values)) await cell(row, col).fill(value, { timeout: ACT });
@@ -538,7 +584,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   // Semua kontrol Dokumen S yang dirender harus >= 44 x 44 px; `required` menjaga cek tidak lulus hampa.
   const touchCheck = async (required) => {
     const all = await page.evaluate(() =>
-      [...document.querySelectorAll("#app-dokumen-s :is(button, input, select)")]
+      [...document.querySelectorAll('#app-keterangan-art :is(button, input, select), [data-role="cadangan-dialog"] :is(button, input, select)')]
         .map((n) => {
           const r = n.getBoundingClientRect();
           return { name: n.getAttribute("data-role") ?? n.tagName, w: Math.round(r.width), h: Math.round(r.height) };
@@ -562,7 +608,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       await openApp("U1", { open: false });
       const mountedBefore = await at("s-triwulan").count();
       await openPanelS();
-      const panelS = await page.locator(role("panel-s")).innerText();
+      const panelS = await page.locator(role("panel-art")).innerText();
       const panelLk = await page.locator(role("panel-lk")).textContent();
       const expected = await page.evaluate(() => {
         const d = new Date();
@@ -574,8 +620,8 @@ export async function run({ page, context, baseUrl, timeout }) {
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       return [
         [
-          mountedBefore === 0 && !panelS.includes("Masih dalam pengembangan.") && panelLk.includes("Masih dalam pengembangan."),
-          `sebelum=${mountedBefore} panelS="${panelS.slice(0, 40).replace(/\s+/g, " ")}" panelLk=${panelLk.includes("Masih dalam pengembangan.")}`,
+          mountedBefore === 0 && panelS.includes("Keterangan ART") && panelLk.includes("Belum tersedia"),
+          `sebelum=${mountedBefore} panelS="${panelS.slice(0, 40).replace(/\s+/g, " ")}" panelLk=${panelLk.includes("Belum tersedia")}`,
         ],
         [got.tahun === expected.tahun && got.triwulan === expected.triwulan, `dapat=${JSON.stringify(got)} harap=${JSON.stringify(expected)}`],
         [state === "utama" && (await status.isVisible()), `state=${state}`],
@@ -590,14 +636,13 @@ export async function run({ page, context, baseUrl, timeout }) {
     async () => {
       await pick(1);
       await addRt("03");
-      const item = at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 03" });
-      await item.first().waitFor({ state: "visible", timeout: ACT });
+      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
       const text = await until(async () => {
-        const t = ((await item.first().innerText()) ?? "").replace(/\s+/g, " ");
-        return /\d+ error, \d+ peringatan/.test(t) ? t : "";
+        const t = (await listRuta()).find((r) => r.nomor === "03")?.text ?? "";
+        return /RUTA 03.*\d+ (error|peringatan)/.test(t) ? t : "";
       });
       await reloadApp();
-      const again = await until(async () => (await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 03" }).count()) === 1);
+      const again = await until(async () => (await listRuta()).filter((r) => r.nomor === "03").length === 1);
       return [
         [Boolean(text), `teks="${text}"`],
         [again === true, `sesudahMuatUlang=${again}`],
@@ -607,10 +652,12 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group("U3", ["nomor ganda ditolak dengan pesan", "tidak ada RT kedua di s-rt-list"], async () => {
     await addRt("03");
     const message = await until(async () => {
-      const t = ((await at("s-rt-msg").first().innerText().catch(() => "")) ?? "").trim();
+      const t = ((await at("nav-ruta-msg").first().innerText().catch(() => "")) ?? "").trim();
       return /sudah ada/i.test(t) ? t : "";
     });
-    const count = await at("s-rt-list").locator(role("s-rt-open")).count();
+    await at("nav-ruta-cancel").click({ timeout: ACT });
+    await closeOverlays();
+    const count = (await listRuta()).length;
     return [
       [Boolean(message), `pesan="${message}"`],
       [count === 1, `jumlahRt=${count}`],
@@ -709,11 +756,11 @@ export async function run({ page, context, baseUrl, timeout }) {
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       const text = ((await status.innerText()) ?? "").replace(/\s+/g, " ");
       await addRt("05");
-      await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 05" }).first().waitFor({ state: "visible", timeout: ACT });
+      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
       const stateAfter = await status.getAttribute("data-state");
       const keys = await lsKeys();
       await reloadApp();
-      const back = await until(async () => (await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 05" }).count()) === 1);
+      const back = await until(async () => (await listRuta()).filter((r) => r.nomor === "05").length === 1);
       return [
         [state === "cadangan" && /cadangan/i.test(text), `state=${state} teks="${text.slice(0, 90)}"`],
         [stateAfter === "cadangan" && keys.includes("spkrt-lembar-rt:2027-T1-05") && back === true, `sesudahTambah=${stateAfter} kunci=${JSON.stringify(keys)} setelahMuatUlang=${back}`],
@@ -743,7 +790,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       await fillRow(0, { k5: "33" });
       const value = await cell(0, "k5").inputValue();
       const stillFailed = (await status.getAttribute("data-state")) === "gagal";
-      const rtOnScreen = await at("s-rt-list").locator(role("s-rt-open")).filter({ hasText: "RT 06" }).count();
+      const rtOnScreen = (await listRuta()).filter((r) => r.nomor === "06").length;
       const preventedDuring = await beforeUnloadPrevented();
 
       const failTargets = await touchCheck([
@@ -751,9 +798,6 @@ export async function run({ page, context, baseUrl, timeout }) {
         "s-fail-copy",
         "s-fail-retry",
         "s-triwulan",
-        "s-rt-nomor",
-        "s-rt-add",
-        "s-rt-open",
         "s-art-add",
         "s-art-remove",
         "s-cell-k3",
@@ -900,9 +944,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       const contrastOk = Object.values(ratios).every((r) => Object.values(r).every((v) => v >= 4.5));
       const [controlsOk, controlsDetail] = await touchCheck([
         "s-triwulan",
-        "s-rt-nomor",
-        "s-rt-add",
-        "s-rt-open",
         "s-art-add",
         "s-art-remove",
         "s-finding-dismiss",
@@ -979,7 +1020,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       });
       await openPanelS();
       await pick(2);
-      await at("s-rt-open").filter({ hasText: "RT 09" }).first().waitFor({ state: "visible", timeout: ACT });
+      await until(async () => (await listRuta()).some((r) => r.nomor === "09"));
       await openRtFromList("09");
       const summary09 = await summaryText();
       const rows09 = await at("s-art-row").count();
@@ -1467,11 +1508,12 @@ export async function run({ page, context, baseUrl, timeout }) {
       await until(async () => !(await beforeUnloadPrevented()));
       await scanDraft();
       const asked = [];
-      for (const action of [() => at("s-rt-open").filter({ hasText: "RT 04" }).click(), () => addRt("05"), () => at("s-triwulan").selectOption("2")]) {
+      for (const action of [() => openRtFromList("04"), () => addRt("05"), () => at("s-triwulan").selectOption("2")]) {
         await action();
         await at("s-discard-dialog").waitFor({ state: "visible", timeout: ACT });
         await at("s-discard-back").click({ timeout: ACT });
         await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
+        await closeOverlays();
         asked.push((await at("s-scan-draft").count()) === 1 && (await screenK5()) === "30,28");
       }
       await at("s-triwulan").selectOption("2");
@@ -1573,15 +1615,18 @@ export async function run({ page, context, baseUrl, timeout }) {
       const seen = [];
       for (const [nomor, pattern] of [["", /angka/], ["ab", /angka/], ["03", /sudah ada/]]) {
         await addRt(nomor);
-        const message = async () => ((await at("s-rt-msg").textContent()) ?? "").trim();
+        const message = async () => ((await at("nav-ruta-msg").textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
         await until(async () => (await at("s-discard-dialog").count()) > 0 || pattern.test(await message()), 3000);
         const dialog = await at("s-discard-dialog").count();
         if (dialog) {
           await at("s-discard-back").click({ timeout: ACT });
           await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
         }
+        const pesan = pattern.test(await message());
+        if ((await at("nav-ruta-cancel").count()) > 0) await at("nav-ruta-cancel").click({ timeout: ACT });
+        await closeOverlays();
         const draftKept = (await at("s-scan-draft").count()) === 1 && (await screenK5()) === "30,28";
-        seen.push({ nomor, dialog, pesan: pattern.test(await message()), draftKept });
+        seen.push({ nomor, dialog, pesan, draftKept });
       }
       return [[seen.every((item) => item.dialog === 0 && item.pesan && item.draftKept), JSON.stringify(seen)]];
     },
@@ -1622,7 +1667,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     geminiMode = "hold";
     await sendPhoto();
     await until(async () => Boolean(releaseGemini));
-    await at("s-rt-open").filter({ hasText: "RT 04" }).click({ timeout: ACT });
+    await openRtFromList("04");
     const response = page.waitForResponse((r) => r.url().startsWith(GEMINI) && r.request().method() === "POST", { timeout: ACT });
     releaseGemini();
     releaseGemini = null;
@@ -1652,27 +1697,29 @@ export async function run({ page, context, baseUrl, timeout }) {
     await seed(2027, 2, "07");
     await openPanelS();
     await pick(1);
-    await at("s-rt-open").first().waitFor({ state: "visible", timeout: ACT });
   };
-  const exportFile = async () => {
+  const exportFile = async (options) => {
     const { readFile } = await import("node:fs/promises");
+    await openCadangan(options);
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: ACT }),
       at("s-export").click({ timeout: ACT }),
     ]);
     const text = await readFile(await download.path(), "utf8");
+    await closeCadangan();
     return { name: download.suggestedFilename(), text, data: JSON.parse(text) };
   };
-  const importFile = (text) =>
-    at("s-import").setInputFiles(
+  // Mengimpor lewat dialog Cadangan dan mengembalikan teks hasilnya.
+  const importFile = async (text, options) => {
+    await openCadangan(options);
+    await at("s-import").setInputFiles(
       { name: "cadangan.json", mimeType: "application/json", buffer: Buffer.from(text, "utf8") },
       { timeout: ACT },
     );
-  const resultText = async (pattern) =>
-    until(async () => {
-      const text = ((await at("s-import-result").textContent({ timeout: 200 }).catch(() => "")) ?? "").trim();
-      return pattern.test(text) ? text : "";
-    });
+    const result = await until(async () => ((await at("s-import-result").textContent({ timeout: 200 }).catch(() => "")) ?? "").trim());
+    await closeCadangan();
+    return result || "";
+  };
   const storedIds = () =>
     page.evaluate(async () => (await (await window.__lembar.openIdbBackend()).getAll()).map((rt) => rt.id).sort().join(","));
   const removeStored = (id) => page.evaluate(async (key) => (await window.__lembar.openIdbBackend()).delete(key), id);
@@ -1702,7 +1749,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const unsaved = (await exportFile()).data.rts.find((rt) => rt.id === "2027-T1-03")?.art[0].k5;
     await openScan("W1d");
     await scanDraft();
-    const draft = (await exportFile()).data.rts.find((rt) => rt.id === "2027-T1-03")?.art.map((row) => row.k5).join(",");
+    const draft = (await exportFile({ discard: true })).data.rts.find((rt) => rt.id === "2027-T1-03")?.art.map((row) => row.k5).join(",");
     return [
       [/^spkrt-lembar-\d{4}-\d{2}-\d{2}\.json$/.test(first.name) && first.data.format === "lembar-bantu" && ids === "2027-T1-03,2027-T2-07", `nama=${first.name} ids=${ids}`],
       [unsaved === 77, `k5=${unsaved}`],
@@ -1715,10 +1762,9 @@ export async function run({ page, context, baseUrl, timeout }) {
     const backup = await exportFile();
     await removeStored("2027-T1-03");
     await reloadApp();
-    const gone = await at("s-rt-open").count();
-    await importFile(backup.text);
-    const added = await resultText(/ditambah/);
-    await at("s-rt-open").filter({ hasText: "RT 03" }).waitFor({ state: "visible", timeout: ACT });
+    const gone = (await listRuta()).length;
+    const added = await importFile(backup.text);
+    await until(async () => (await listRuta()).some((r) => r.nomor === "03"));
     await openRtFromList("03");
     const changed = structuredClone(backup.data);
     const target = changed.rts.find((rt) => rt.id === "2027-T1-03");
@@ -1726,8 +1772,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     target.diubah = new Date(Date.now() + 60000).toISOString();
     changed.rts.push({ tahun: 1, nomorRt: "x" });
     const before = (await at("s-rekap").innerText()).trim();
-    await importFile(JSON.stringify(changed));
-    const replaced = await resultText(/1 diganti/);
+    const replaced = await importFile(JSON.stringify(changed));
     const k5 = await until(async () => ((await cell(0, "k5").inputValue()) === "3" ? "3" : ""));
     const after = (await at("s-rekap").innerText()).trim();
     return [
@@ -1746,24 +1791,24 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
     const seen = [];
     for (const [text, pattern] of cases) {
-      await importFile(text);
-      seen.push(Boolean(await resultText(pattern)) && (await storedIds()) === "2027-T1-03,2027-T2-07");
+      const message = await importFile(text);
+      seen.push(pattern.test(message) && (await storedIds()) === "2027-T1-03,2027-T2-07");
     }
     await removeStored("2027-T1-03");
     await removeStored("2027-T2-07");
     await reloadApp();
     await breakWrites(1);
-    await importFile(backup.text);
-    const failed = await resultText(/galat simpan/);
-    const listed = await until(async () => (await at("s-rt-open").count()) === 1);
+    const failed = await importFile(backup.text);
+    const listed = await until(async () => (await listRuta()).length === 1);
     return [
       [seen.every(Boolean), JSON.stringify(seen)],
-      [Boolean(failed) && Boolean(listed), `hasil="${failed}" daftar=${listed}`],
+      [/galat simpan/.test(failed) && Boolean(listed), `hasil="${failed}" daftar=${listed}`],
     ];
   });
 
   await group("W4", ["s-export dan s-import >= 44 px, tanpa scroll horizontal di 390 px"], async () => {
     await openBackup("W4");
+    await openCadangan();
     const [ok, detail] = await touchCheck(["s-export", "s-import"]);
     const size = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     return [[ok && size[0] <= size[1], `${detail} lebar=${size}`]];
@@ -1781,15 +1826,19 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group("W6", ["RT bentrok: impor nonaktif dengan alasan", "RT belum tersimpan: impor nonaktif dengan alasan", "draf scan: dialog buang draf dulu; Kembali tidak mengimpor, Buang mengimpor"], async () => {
     const reason = async () => ((await at("s-import-reason").textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
     await openConflict("W6");
+    await openCadangan();
     const conflictOff = await at("s-import").isDisabled({ timeout: ACT });
     const conflictReason = await reason();
+    await closeCadangan();
     await openBackup("W6u");
     await openRtFromList("03");
     await breakWrites(0);
     await cell(0, "k5").fill("77", { timeout: ACT });
     await until(beforeUnloadPrevented);
+    await openCadangan();
     const unsavedOff = await at("s-import").isDisabled({ timeout: ACT });
     const unsavedReason = await reason();
+    await closeCadangan();
     await openScan("W6d");
     const backup = await exportFile();
     await removeStored("2027-T1-03");
@@ -1797,29 +1846,36 @@ export async function run({ page, context, baseUrl, timeout }) {
     await scanDraft();
     const extra = structuredClone(backup.data);
     extra.rts.push({ ...extra.rts[0], id: "2027-T1-09", nomorRt: "09" });
-    await importFile(JSON.stringify(extra));
+    await openDrawer();
+    await at("nav-cadangan").click({ timeout: ACT });
     await at("s-discard-back").click({ timeout: ACT });
     await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
-    const kept = (await at("s-scan-draft").count()) === 1 && !(await storedIds()).includes("T1-09");
-    await importFile(JSON.stringify(extra));
-    await at("s-discard-ok").click({ timeout: ACT });
-    const done = await resultText(/1 ditambah/);
+    const kept = (await at("s-scan-draft").count()) === 1 && (await at("cadangan-dialog").count()) === 0;
+    const done = await importFile(JSON.stringify(extra), { discard: true });
     return [
       [conflictOff && /bentrok/.test(conflictReason), `nonaktif=${conflictOff} alasan="${conflictReason}"`],
       [unsavedOff && /belum tersimpan/.test(unsavedReason), `nonaktif=${unsavedOff} alasan="${unsavedReason}"`],
-      [kept && Boolean(done) && (await at("s-scan-draft").count()) === 0, `bertahan=${kept} hasil="${done}"`],
+      [kept && /1 ditambah/.test(done) && (await at("s-scan-draft").count()) === 0, `bertahan=${kept} hasil="${done}"`],
     ];
   });
 
   await group("W7", ["input impor dikosongkan sehingga berkas yang sama memicu impor lagi"], async () => {
     await openBackup("W7");
     const backup = await exportFile();
-    await importFile(backup.text);
-    await resultText(/2 dilewati/);
+    await openCadangan();
+    const choose = () =>
+      at("s-import").setInputFiles({ name: "cadangan.json", mimeType: "application/json", buffer: Buffer.from(backup.text, "utf8") }, { timeout: ACT });
+    const shown = (pattern) =>
+      until(async () => {
+        const text = ((await at("s-import-result").textContent({ timeout: 200 }).catch(() => "")) ?? "").trim();
+        return pattern.test(text) ? text : "";
+      });
+    await choose();
+    await shown(/2 dilewati/);
     const value = await at("s-import").inputValue();
     await removeStored("2027-T1-03");
-    await importFile(backup.text);
-    const again = await resultText(/1 ditambah/);
+    await choose();
+    const again = await shown(/1 ditambah/);
     return [[value === "" && Boolean(again), `value="${value}" hasil="${again}"`]];
   });
 
@@ -1835,8 +1891,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const dirty = stamps(backup);
     await reloadApp();
     await openRtFromList("03");
-    await importFile(backup.text);
-    const result = await resultText(/diganti/);
+    const result = await importFile(backup.text);
     const k5 = await until(async () => ((await cell(0, "k5").inputValue()) === "77" ? "77" : ""), 3000);
     return [
       [/1 diganti/.test(result) && k5 === "77", `hasil="${result}" k5=${k5}`],
@@ -1872,8 +1927,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const backup = await failDownload();
       await reloadApp();
       await openRtFromList("03");
-      await importFile(backup.text);
-      const result = await resultText(/diganti/);
+      const result = await importFile(backup.text);
       const k5 = await until(async () => ((await cell(0, "k5").inputValue()) === "77" ? "77" : ""), 3000);
       const kept = stamps(backup)["2027-T1-04"];
       return [
@@ -1893,8 +1947,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const backup = await failDownload();
     await reloadApp();
     await openRtFromList("03");
-    await importFile(backup.text);
-    const result = await resultText(/diganti/);
+    const result = await importFile(backup.text);
     const rows = await until(async () => ((await screenK5()) === "30,28" ? "30,28" : ""), 3000);
     return [[/1 diganti/.test(result) && rows === "30,28", `hasil="${result}" layar=${await screenK5()}`]];
   });
@@ -1929,17 +1982,77 @@ export async function run({ page, context, baseUrl, timeout }) {
       await openPanelS();
       await pick(1);
       await at("s-nomor-bentrok").waitFor({ state: "visible", timeout: ACT });
-      await until(async () => (await at("s-rt-open").count()) === 3);
+      await until(async () => (await listRuta()).length === 3);
       const alert = ((await at("s-nomor-bentrok").innerText()) ?? "").replace(/\s+/g, " ");
-      const shown = (await at("s-rt-open").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-id")))).sort().join(",");
+      const shown = (await listRuta()).map((r) => r.id).sort().join(",");
       const stored = await page.evaluate(async () => (await (await window.__lembar.openIdbBackend()).getAll()).map((rt) => rt.id).sort().join(","));
-      const { readFile } = await import("node:fs/promises");
-      const [download] = await Promise.all([page.waitForEvent("download", { timeout: ACT }), at("s-export").click({ timeout: ACT })]);
-      const exported = JSON.parse(await readFile(await download.path(), "utf8")).rts.map((rt) => rt.id);
+      const exported = (await exportFile()).data.rts.map((rt) => rt.id);
       return [
         [alert.includes("2027-T1-1") && shown.includes("2027-T1-01") && shown.split(",").includes("2027-T1-1") && stored.split(",").includes("2027-T1-1"), `alert="${alert}" tampil=${shown}`],
         [shown.includes("2027-T1-02") && !stored.split(",").includes("2027-T1-2"), `tampil=${shown} idb=${stored}`],
         [!shown.includes("2026") && exported.includes("2026-T1-05"), `tampil=${shown} ekspor=${exported.join(",")}`],
+      ];
+    },
+  );
+
+  await group(
+    "N1",
+    [
+      "urutan menu D-093, tanpa RUTA pun Cadangan bisa dibuka",
+      "0001 menjadi RUTA 01 dengan badge '1 error'; 11 ditolak dengan pesan",
+      "membuka RUTA 02 menutup RUTA 01",
+      "Ringkasan memuat temuan; Dokumen LK memuat enam kelompok",
+      "lebar 360 px tanpa gulir samping di dua tema, target menu >= 44 px, footer di bawah",
+    ],
+    async () => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await openApp("N1", { open: false });
+      await openDrawer();
+      const order = await page.locator('nav[aria-label="Menu utama"] button[data-role]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-role")).join(","));
+      await closeOverlays();
+      await openCadangan();
+      await closeCadangan();
+      await addRt("0001");
+      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+      const first = await until(async () => {
+        const t = (await listRuta())[0]?.text ?? "";
+        return /1 error/.test(t) ? t : "";
+      });
+      await addRt("11");
+      const rejected = ((await at("nav-ruta-msg").textContent()) ?? "").trim();
+      await at("nav-ruta-cancel").click({ timeout: ACT });
+      await closeOverlays();
+      await addRt("2");
+      await openDrawer();
+      const ruta = (n) => page.locator(`${role("nav-ruta")}[data-nomor="${n}"]`);
+      await ruta("01").click({ timeout: ACT });
+      await ruta("02").click({ timeout: ACT });
+      const expanded = [await ruta("01").getAttribute("aria-expanded"), await ruta("02").getAttribute("aria-expanded")].join(",");
+      const layout = [];
+      for (const dark of [false, true]) {
+        await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+        layout.push(
+          await page.evaluate(() => {
+            const content = document.querySelector('[data-slot="sheet-content"]').getBoundingClientRect();
+            const footer = document.querySelector('[data-role="drawer-footer"]').getBoundingClientRect();
+            const heights = [...document.querySelectorAll('nav[aria-label="Menu utama"] button')].map((n) => n.getBoundingClientRect().height);
+            return document.documentElement.scrollWidth <= window.innerWidth && Math.min(...heights) >= 43.5 && Math.abs(content.bottom - footer.bottom) <= 1;
+          }),
+        );
+      }
+      await at("nav-ringkasan").click({ timeout: ACT });
+      await at("ringkasan-finding").first().waitFor({ state: "visible", timeout: ACT });
+      const summaryShown = await at("ringkasan-finding").count();
+      await openDrawer();
+      await at("nav-lk").click({ timeout: ACT });
+      const options = await at("lk-kelompok").locator("option").count();
+      await page.setViewportSize({ width: 390, height: 844 });
+      return [
+        [order === "nav-dashboard,nav-cari,nav-periode,nav-ruta-add,nav-cadangan,nav-bantuan", order],
+        [Boolean(first) && /RUTA 01/.test(first) && /1 sampai 10/.test(rejected), `baris="${first}" pesan="${rejected}"`],
+        [expanded === "false,true", expanded],
+        [summaryShown > 0 && options === 6, `temuan=${summaryShown} opsi=${options}`],
+        [layout.every(Boolean), JSON.stringify(layout)],
       ];
     },
   );

@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
-import { AppDrawer, type PanelId } from "@/app/AppDrawer"
+import { AppDrawer } from "@/app/AppDrawer"
 import { AppHeader } from "@/app/AppHeader"
 import { AppProviders, useServices } from "@/app/providers"
+import type { Route } from "@/app/routes"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
+  CadanganDialog,
   createFallbackBackend,
   createLocalStorageBackend,
   createRt,
   createRtStore,
-  DokumenS,
+  KeteranganArt,
   normalizeRt,
   openIdbBackend,
+  Ringkasan,
 } from "@/features/lembar"
 import { ScanDialog } from "@/features/scan"
 import { SearchPage, type PickChoice } from "@/features/search"
@@ -47,6 +52,34 @@ declare global {
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 
+// D-091: nama mengikuti data/hierarchy.json; belum tersambung ke isian (T-084).
+const KELOMPOK_LK = [
+  ["011", "01.1 Makanan"],
+  ["012", "01.2 Minuman yang tidak beralkohol"],
+  ["013", "01.3 Minuman beralkohol"],
+  ["014", "01.4 Rokok dan tembakau"],
+  ["015", "01.5 Jasa pengolahan makanan dan minuman yang tidak beralkohol"],
+  ["101", "10.1 Jasa pelayanan makanan dan minuman"],
+]
+
+function BelumTersedia() {
+  return (
+    <Empty className="border py-6">
+      <EmptyHeader>
+        <EmptyTitle className="text-sm font-normal">Belum tersedia</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
+  )
+}
+
+function Panel({ view, active, children }: { view: Route["view"]; active: boolean; children: React.ReactNode }) {
+  return (
+    <section data-role={`panel-${view}`} id={`panel-${view}`} className={cn(!active && "hidden")} hidden={!active}>
+      {children}
+    </section>
+  )
+}
+
 interface SearchSessionState {
   key: number
   active: boolean
@@ -59,8 +92,10 @@ interface SearchSessionState {
 function AppShell() {
   const { dbClient, syncManager, ensureDb } = useServices()
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [activePanel, setActivePanel] = useState<PanelId>("cari")
-  const [sMounted, setSMounted] = useState(false)
+  const [route, setRoute] = useState<Route>({ view: "cari" })
+  const [artMounted, setArtMounted] = useState(false)
+  const [cadanganMounted, setCadanganMounted] = useState(false)
+  const [cadanganOpen, setCadanganOpen] = useState(false)
   const [scanOpen, setScanOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
@@ -175,10 +210,15 @@ function AppShell() {
     return () => window.removeEventListener("load", register)
   }, [])
 
-  function handleSelectPanel(panel: PanelId) {
-    if (panel === "s") setSMounted(true)
-    setActivePanel(panel)
+  function handleNavigate(next: Route) {
+    if (next.view === "art") setArtMounted(true)
+    setRoute(next)
     setDrawerOpen(false)
+  }
+
+  function handleCadangan() {
+    setCadanganMounted(true)
+    setCadanganOpen(true)
   }
 
   function handleDbUpdated() {
@@ -194,12 +234,7 @@ function AppShell() {
       />
 
       <main>
-        <section
-          data-role="panel-cari"
-          id="panel-cari"
-          className={cn(activePanel !== "cari" && "hidden")}
-          hidden={activePanel !== "cari"}
-        >
+        <Panel view="cari" active={route.view === "cari"}>
           <div id="app-search" className="px-3 pb-3">
             {searchSession.active ? (
               <SearchPage
@@ -211,35 +246,58 @@ function AppShell() {
               />
             ) : null}
           </div>
-        </section>
+        </Panel>
 
-        <section
-          data-role="panel-lk"
-          id="panel-lk"
-          className={cn(activePanel !== "lk" && "hidden")}
-          hidden={activePanel !== "lk"}
-        >
-          <p className="p-3 text-sm text-muted-foreground">Masih dalam pengembangan.</p>
-        </section>
-
-        <section
-          data-role="panel-s"
-          id="panel-s"
-          className={cn(activePanel !== "s" && "hidden")}
-          hidden={activePanel !== "s"}
-        >
-          <div id="app-dokumen-s" className="px-3 pb-3">
-            {sMounted ? <DokumenS /> : null}
+        <Panel view="dashboard" active={route.view === "dashboard"}>
+          <div className="p-3">
+            <BelumTersedia />
           </div>
-        </section>
+        </Panel>
+        <Panel view="bantuan" active={route.view === "bantuan"}>
+          <div className="p-3">
+            <BelumTersedia />
+          </div>
+        </Panel>
+        <Panel view="art" active={route.view === "art"}>
+          <div id="app-keterangan-art" className="px-3 pb-3">
+            {artMounted ? <KeteranganArt /> : null}
+          </div>
+        </Panel>
+        <Panel view="lk" active={route.view === "lk"}>
+          <div className="flex flex-col gap-3 p-3">
+            <h2 className="font-heading text-base font-semibold">
+              {"nomor" in route ? `Dokumen LK RUTA ${String(route.nomor).padStart(2, "0")}` : "Dokumen LK"}
+            </h2>
+            <NativeSelect data-role="lk-kelompok" aria-label="Kelompok" className="w-full">
+              {KELOMPOK_LK.map(([kode, nama]) => (
+                <NativeSelectOption key={kode} value={kode}>
+                  {`${nama} (0)`}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <BelumTersedia />
+          </div>
+        </Panel>
+        <Panel view="s" active={route.view === "s"}>
+          <div className="flex flex-col gap-3 p-3">
+            <h2 className="font-heading text-base font-semibold">Dokumen S</h2>
+            <BelumTersedia />
+          </div>
+        </Panel>
+        <Panel view="ringkasan" active={route.view === "ringkasan"}>
+          <div className="px-3 pb-3">{route.view === "ringkasan" ? <Ringkasan /> : null}</div>
+        </Panel>
       </main>
 
       <AppDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        activePanel={activePanel}
-        onSelectPanel={handleSelectPanel}
+        route={route}
+        onNavigate={handleNavigate}
+        onCadangan={handleCadangan}
       />
+
+      {cadanganMounted ? <CadanganDialog open={cadanganOpen} onOpenChange={setCadanganOpen} /> : null}
 
       <ScanDialog
         open={scanOpen}

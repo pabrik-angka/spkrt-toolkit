@@ -220,7 +220,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const titleBg = getComputedStyle(document.body).backgroundColor;
       const titleColor = titleEl ? getComputedStyle(titleEl).color : titleBg;
       const primaryColor = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim();
-      const mutedEl = document.querySelector('#app-search [data-role="page-line"], #app-search p, #app-dokumen-s p');
+      const mutedEl = document.querySelector('#app-search [data-role="page-line"], #app-search p, #app-keterangan-art p');
       const mutedColor = mutedEl ? getComputedStyle(mutedEl).color : titleBg;
       return {
         mode,
@@ -291,16 +291,16 @@ export async function run({ page, context, baseUrl, timeout }) {
   });
 
   // S6: Drawer buka, tombol tutup sheet >= 44 px, SheetTitle Montserrat, Lembar Bantu tidak menutup drawer, pilih Dokumen S menampilkan panel-s
-  await check("S6", "drawer Sheet membuka, tombol tutup >= 44 px, pilih Dokumen S menampilkan panel-s dan menyembunyikan panel-cari", async () => {
+  await check("S6", "drawer Sheet membuka, tombol tutup >= 44 px, pilih Dashboard menampilkan panel-dashboard dan menyembunyikan panel-cari", async () => {
     await page.locator(role("menu-button")).click({ timeout: ACT_MS });
-    await page.locator(role("nav-s")).waitFor({ state: "visible", timeout: ACT_MS });
+    await page.locator(role("nav-dashboard")).waitFor({ state: "visible", timeout: ACT_MS });
 
     const beforeClick = await page.evaluate(() => {
       const closeBtn = document.querySelector('[data-slot="sheet-close"]');
       const closeRect = closeBtn?.getBoundingClientRect();
       const titleEl = document.querySelector('[data-slot="sheet-title"]');
       const titleFont = titleEl ? getComputedStyle(titleEl).fontFamily : "";
-      const menuHeights = ["nav-cari", "nav-lembar", "nav-lk", "nav-s"].map((r) => {
+      const menuHeights = ["nav-dashboard", "nav-cari", "nav-cadangan", "nav-bantuan"].map((r) => {
         const el = document.querySelector(`[data-role="${r}"]`);
         return { role: r, h: el?.getBoundingClientRect().height ?? 0 };
       });
@@ -314,15 +314,12 @@ export async function run({ page, context, baseUrl, timeout }) {
       };
     });
 
-    // Klik ringkasan Lembar Bantu dua kali: drawer tetap terbuka
-    await page.locator(role("nav-lembar")).click({ timeout: ACT_MS });
-    await page.locator(role("nav-lembar")).click({ timeout: ACT_MS });
-    const stillOpen = await page.locator(role("nav-s")).isVisible();
+    const stillOpen = await page.locator(role("nav-lembar")).isVisible();
 
-    await page.locator(role("nav-s")).click({ timeout: ACT_MS });
-    await page.locator(role("panel-s")).waitFor({ state: "visible", timeout: ACT_MS });
+    await page.locator(role("nav-dashboard")).click({ timeout: ACT_MS });
+    await page.locator(role("panel-dashboard")).waitFor({ state: "visible", timeout: ACT_MS });
     const afterSwitch = await page.evaluate(() => ({
-      sHidden: document.querySelector('[data-role="panel-s"]')?.hidden === true,
+      sHidden: document.querySelector('[data-role="panel-dashboard"]')?.hidden === true,
       cariHidden: document.querySelector('[data-role="panel-cari"]')?.hidden === true,
       cariAttached: Boolean(document.querySelector('[data-role="panel-cari"]')),
     }));
