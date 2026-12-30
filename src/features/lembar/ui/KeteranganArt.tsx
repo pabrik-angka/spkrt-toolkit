@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { cn } from "@/lib/utils"
 import { createKeyStore } from "@/services/gemini/key-store"
 import { addArtRow, buildExport, removeArtRow, setCell } from "../data/rt-store"
@@ -12,7 +11,7 @@ import { downloadText } from "../data/transfer"
 import { ART_COLUMNS, UNREADABLE } from "../domain/art-model"
 import { readArt as readArtDefault } from "../domain/art-reader"
 import { computeRekap, summarize } from "../domain/rules"
-import { TAHUN, type Triwulan } from "../domain/ruta"
+import { TAHUN } from "../domain/ruta"
 import type { ArtCell, ArtColumn, ArtRow, RtDoc } from "../domain/types"
 import { ArtScan } from "./ArtScan"
 import { ArtTable } from "./ArtTable"
@@ -21,6 +20,21 @@ import { RtConflict } from "./RtConflict"
 import { SaveStatus } from "./SaveStatus"
 
 const LEVEL_LABEL: Record<string, string> = { error: "Error", warning: "Peringatan" }
+
+/** Judul halaman yang menempel di bawah header aplikasi (tinggi header 4rem). */
+export function PageTitle({ className, children }: { className?: string; children: string }) {
+  return (
+    <h2
+      data-role="page-title"
+      className={cn(
+        "sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 bg-background px-3 py-2 font-heading text-base font-semibold",
+        className,
+      )}
+    >
+      {children}
+    </h2>
+  )
+}
 
 export interface KeteranganArtProps {
   readArt?: typeof readArtDefault
@@ -107,12 +121,6 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
     await lembar.retrySave()
   }
 
-  function handleTriwulanChange(next: Triwulan) {
-    lembar.guard(() => {
-      lembar.setTriwulan(next)
-    })
-  }
-
   const mutateCurrent = useCallback((fn: (rt: RtDoc) => RtDoc) => {
     const api = lembarRef.current
     const id = api.getCurrentId()
@@ -179,7 +187,7 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
 
   return (
     <div className="flex flex-col gap-4 py-2 text-foreground">
-      <h2 className="font-heading text-base font-semibold">Keterangan ART (Blok IV.1)</h2>
+      <PageTitle className="-mx-3">Keterangan ART (Blok IV.1)</PageTitle>
 
       <SaveStatus
         state={draft?.failed ? "gagal" : lembar.storageState}
@@ -195,26 +203,6 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
           Ekspor cadangan agar data tidak hilang (tombol Cadangan di menu).
         </p>
       ) : null}
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="s-triwulan-select" className="text-sm font-medium">
-          Triwulan
-        </label>
-        <NativeSelect
-          id="s-triwulan-select"
-          data-role="s-triwulan"
-          aria-label="Triwulan"
-          value={String(triwulan)}
-          onChange={(event) => handleTriwulanChange(Number(event.target.value) as Triwulan)}
-          className="w-36"
-        >
-          {[1, 2, 3, 4].map((q) => (
-            <NativeSelectOption key={q} value={String(q)}>
-              {`Triwulan ${q}`}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </div>
 
       {nomorBentrok.length > 0 ? (
         <Alert data-role="s-nomor-bentrok" role="status" variant="warning">

@@ -11,13 +11,11 @@ import {
   SearchIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { showAppToast } from "@/components/ui/sonner"
 import { useServices } from "@/app/providers"
 import { countLevels, type Route } from "@/app/routes"
-import { FindingBadges, parseNomorRuta, TAHUN, useLembar } from "@/features/lembar"
+import { FindingBadges, TambahRutaDialog, TAHUN, useLembar } from "@/features/lembar"
 import { cn } from "@/lib/utils"
 import { applyUpdate, checkVersion, markInstalled, type VersionInfo } from "@/services/app-update/app-update"
 
@@ -39,6 +37,16 @@ const RUTA_VIEWS = [
   ["ringkasan", "Ringkasan"],
 ] as const
 
+/** Periode aktif di kepala drawer (review USER T-077). */
+function DrawerPeriode() {
+  const { triwulan } = useLembar()
+  return (
+    <p data-role="drawer-periode" className="text-xs text-primary">
+      {`Triwulan ${["I", "II", "III", "IV"][triwulan - 1]} ${TAHUN}`}
+    </p>
+  )
+}
+
 function GroupLabel({ role, children }: { role?: string; children: string }) {
   return (
     <p data-role={role} className="px-2 pt-3 pb-1 text-xs text-muted-foreground">
@@ -55,8 +63,6 @@ function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
   const [openId, setOpenId] = useState<string | null>()
   const expandedId = openId === undefined ? currentId : openId
   const [addOpen, setAddOpen] = useState(false)
-  const [nomorInput, setNomorInput] = useState("")
-  const [addMsg, setAddMsg] = useState("")
 
   function go(next: Route, id?: string) {
     onOpenChange(false)
@@ -66,20 +72,6 @@ function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
       if (id) lembar.selectRt(id)
       onNavigate(next)
     })
-  }
-
-  async function handleAdd() {
-    const nomor = parseNomorRuta(nomorInput)
-    if (nomor === null) {
-      setAddMsg("Nomor RUTA harus angka 1 sampai 10.")
-      return
-    }
-    const result = await lembar.addRt(nomor, () => {
-      setAddOpen(false)
-      setOpenId(undefined)
-      onNavigate({ view: "art", nomor })
-    })
-    if (result === "ada") setAddMsg(`RUTA ${nomor} sudah ada untuk triwulan ini.`)
   }
 
   const item = (view: "dashboard" | "cari" | "bantuan", label: string, Icon: typeof SearchIcon) => (
@@ -98,28 +90,12 @@ function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
 
   return (
     <>
-      <p data-role="drawer-periode" className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-        {`Triwulan ${lembar.triwulan} ${TAHUN}`}
-      </p>
       <nav aria-label="Menu utama" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
         <GroupLabel>Menu</GroupLabel>
         {item("dashboard", "Dashboard", LayoutDashboardIcon)}
         {item("cari", "Pencarian Kode", SearchIcon)}
 
         <GroupLabel role="nav-lembar">Lembar Bantu</GroupLabel>
-        {rts.length === 0 ? (
-          // Tanpa RUTA, halaman berisi pemilih triwulan tetap harus terjangkau.
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-full shrink-0 justify-start text-muted-foreground"
-            data-role="nav-periode"
-            onClick={() => go({ view: "art", nomor: 0 })}
-          >
-            <HouseIcon data-icon="inline-start" aria-hidden="true" />
-            <span>Belum ada RUTA. Pilih triwulan</span>
-          </Button>
-        ) : null}
         <ul data-role="nav-ruta-list" className="flex flex-col gap-1">
           {rts.map((rt) => {
             const expanded = rt.id === expandedId
@@ -170,11 +146,7 @@ function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
           variant="ghost"
           className="w-full shrink-0 justify-start text-muted-foreground"
           data-role="nav-ruta-add"
-          onClick={() => {
-            setNomorInput("")
-            setAddMsg("")
-            setAddOpen(true)
-          }}
+          onClick={() => setAddOpen(true)}
         >
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
           <span>Tambah RUTA</span>
@@ -195,46 +167,14 @@ function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
         {item("bantuan", "Bantuan", CircleHelpIcon)}
       </nav>
 
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent data-role="nav-ruta-dialog" showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>Tambah RUTA</DialogTitle>
-          </DialogHeader>
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void handleAdd()
-            }}
-          >
-            <label htmlFor="nav-ruta-nomor-input" className="text-sm font-medium">
-              Nomor RUTA (1 sampai 10)
-            </label>
-            <Input
-              id="nav-ruta-nomor-input"
-              data-role="nav-ruta-nomor"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={4}
-              value={nomorInput}
-              onChange={(event) => setNomorInput(event.target.value)}
-            />
-            {addMsg ? (
-              <p data-role="nav-ruta-msg" role="status" className="text-sm text-destructive">
-                {addMsg}
-              </p>
-            ) : null}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" data-role="nav-ruta-cancel" onClick={() => setAddOpen(false)}>
-                Batal
-              </Button>
-              <Button type="submit" data-role="nav-ruta-save">
-                Tambah
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <TambahRutaDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={(nomor) => {
+          setOpenId(undefined)
+          onNavigate({ view: "art", nomor })
+        }}
+      />
     </>
   )
 }
@@ -290,7 +230,10 @@ export function AppDrawer({ open, ...nav }: AppDrawerProps) {
       <SheetContent side="left" className="w-72 gap-0 p-0">
         <SheetHeader data-role="drawer-brand" className="flex-row items-center gap-3 border-b border-border p-4 pr-14">
           <img src="./assets/icons/icon-192.png" alt="" className="size-8 shrink-0" />
-          <SheetTitle className="font-heading text-base font-bold">SPKRT Toolkit</SheetTitle>
+          <div className="flex min-w-0 flex-col">
+            <SheetTitle className="font-heading text-base font-bold">SPKRT Toolkit</SheetTitle>
+            <DrawerPeriode />
+          </div>
         </SheetHeader>
 
         <DrawerNav {...nav} />

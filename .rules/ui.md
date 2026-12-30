@@ -32,6 +32,14 @@ Dibaca saat task menyentuh tampilan, komponen UI. Satu-satunya acuan UI/UX (`D-0
 4. Gerak: komponen terpasang sudah beranimasi, jangan diatur ulang. Milik sendiri: hover `transition-colors`; reveal `duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`; hanya `transform` dan `opacity`; tanpa `transition-all`, bounce, atau stagger pada daftar 20+; maksimal 1 animasi masuk per layar; hormati `prefers-reduced-motion` (`motion-reduce:`).
 5. Tiap area data: keadaan kosong dengan aksi (`Empty`), `Skeleton` saat memuat, galat di tempat dengan tombol coba ulang (`Alert`).
 
+## Animate UI (`D-096`)
+Berlaku untuk animasi tambahan; bila berbeda dengan butir 4 di atas atau skill `.agents/skills/animate-ui/SKILL.md`, bagian ini menang.
+1. Pakai paket `@animate-ui/react` dan `motion` versi exact (rilis >= 14 hari). Tanpa `@latest`, walau contoh di skill memakainya.
+2. Animasi masuk halaman memakai primitif `Effect`/`Effects`: hanya fade dan geser, tanpa blur, zoom, atau pantulan. Satu rangkaian berurutan (mis. kartu Dashboard) dihitung satu animasi masuk.
+3. Wajib menghormati `prefers-reduced-motion`: tanpa perpindahan.
+4. Komponen `src/components/ui/` tidak diganti ke primitif Animate UI, apalagi massal (`animate all`), tanpa persetujuan USER per komponen.
+5. Bar progres RUTA di Dashboard tetap menurut `D-095` butir 1-4.
+
 ## Target sentuh 44 px
 Ukuran bawaan komponen (mis. `h-8` = 32 px) terlalu kecil untuk petugas lapangan. Ubah ukuran **sekali di file komponen** (`src/components/ui/`), bukan menambal di tiap layar. `shadcn add --overwrite` mengembalikan nilai bawaan: selalu periksa `git diff` sesudah menambah atau memperbarui komponen.
 

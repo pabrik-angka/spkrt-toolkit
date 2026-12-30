@@ -157,6 +157,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   // disimulasikan harus ditangani kode (StoreUnavailableError), bukan bocor sebagai galat konsol atau halaman.
   const unexpected = [];
   const requests = [];
+  const pendingIcons = new Set();
   const dbUrl = `${baseUrl}/data/master-komoditas.sqlite`;
   let appPhase = false;
 
@@ -169,8 +170,15 @@ export async function run({ page, context, baseUrl, timeout }) {
     }),
   );
 
-  page.on("request", (r) => requests.push({ url: r.url(), type: r.resourceType(), appPhase }));
+  page.on("request", (r) => {
+    requests.push({ url: r.url(), type: r.resourceType(), appPhase });
+    if (r.url().startsWith(`${baseUrl}/assets/icons/icon-`)) pendingIcons.add(r);
+  });
+  page.on("requestfinished", (r) => {
+    pendingIcons.delete(r);
+  });
   page.on("requestfailed", (r) => {
+    pendingIcons.delete(r);
     const err = r.failure()?.errorText ?? "";
     // Unduhan latar belakang shell (DB dan hierarchy.json) wajar dibatalkan oleh goto/reload skenario.
     if (err === "net::ERR_ABORTED" && (r.url() === dbUrl || r.url() === `${baseUrl}/data/hierarchy.json`)) return;
@@ -192,16 +200,24 @@ export async function run({ page, context, baseUrl, timeout }) {
 
   await page.addInitScript(failureSwitches);
 
+  const settleIcons = async (maxMs = 2000) => {
+    const deadline = Date.now() + maxMs;
+    while (pendingIcons.size > 0 && Date.now() < deadline) {
+      await page.waitForTimeout(50);
+    }
+  };
   async function readyPage() {
     await page.waitForFunction(() => window.__ready === true && Boolean(window.__lembar), null, { timeout });
     await page.evaluate(installHelpers);
   }
   async function openSession(label, query = "") {
+    await settleIcons();
     await page.goto(`${baseUrl}/${HARNESS}?s=${label}${query}`, { waitUntil: "load", timeout });
     await readyPage();
     log.push(`--- sesi ${label}${query} ---`);
   }
   async function reloadSession() {
+    await settleIcons();
     await page.reload({ waitUntil: "load", timeout });
     await readyPage();
   }
@@ -492,21 +508,37 @@ export async function run({ page, context, baseUrl, timeout }) {
     await at("nav-art").click({ timeout: ACT });
     await at("nav-art").waitFor({ state: "detached", timeout: ACT });
   };
-  // Membuka halaman Keterangan ART (dulu panel Dokumen S).
-  const openPanelS = async () => {
+  const ROMAN = ["I", "II", "III", "IV"];
+  const runningTriwulan = () =>
+    page.evaluate(() => {
+      const d = new Date();
+      return d.getFullYear() < 2027 ? 1 : d.getFullYear() > 2027 ? 4 : Math.floor(d.getMonth() / 3) + 1;
+    });
+  const openDashboard = async () => {
     await openDrawer();
-    if ((await at("nav-periode").count()) > 0) await at("nav-periode").click({ timeout: ACT });
-    else await clickRtArt(at("nav-ruta").first());
-    await at("s-triwulan").waitFor({ state: "visible", timeout: ACT });
+    await at("nav-dashboard").click({ timeout: ACT });
+    await at("dash-triwulan").waitFor({ state: "visible", timeout: ACT });
   };
+  const dashQuarterBtn = (q) => page.locator(`${role("dash-triwulan")} button[data-triwulan="${q}"]`);
   const openApp = async (label, { query = "", open = true } = {}) => {
+    await settleIcons();
     await page.goto(`${baseUrl}/${HARNESS}?s=${label}${query}`, { waitUntil: "load", timeout });
     await page.waitForFunction(() => window.__ready === true && Boolean(window.__lembar), null, { timeout });
     await page.evaluate(resetLembarStorage);
-    if (open) await openPanelS();
+    if (open) await openDashboard();
   };
   const pick = async (triwulan) => {
-    await at("s-triwulan").selectOption(String(triwulan));
+    if (!(await at("dash-triwulan").isVisible().catch(() => false))) await openDashboard();
+    const btn = dashQuarterBtn(triwulan);
+    if ((await btn.getAttribute("aria-pressed")) === "true") return;
+    const running = await runningTriwulan();
+    await btn.click({ timeout: ACT });
+    if (triwulan !== running) {
+      await at("dash-periode-dialog").waitFor({ state: "visible", timeout: ACT });
+      await at("dash-periode-confirm").click({ timeout: ACT });
+      await at("dash-periode-dialog").waitFor({ state: "detached", timeout: ACT });
+    }
+    await until(async () => (await btn.getAttribute("aria-pressed")) === "true");
   };
   const addRt = async (nomor) => {
     await openDrawer();
@@ -538,8 +570,9 @@ export async function run({ page, context, baseUrl, timeout }) {
     for (const [col, value] of Object.entries(values)) await cell(row, col).fill(value, { timeout: ACT });
   };
   const reloadApp = async () => {
+    await settleIcons();
     await page.reload({ waitUntil: "load", timeout });
-    await openPanelS();
+    await page.waitForFunction(() => window.__ready === true && Boolean(window.__lembar), null, { timeout });
     await pick(1);
   };
   const beforeUnloadPrevented = () =>
@@ -600,30 +633,34 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group(
     "U1",
     [
-      "sebelum panel dibuka belum ada s-triwulan; sesudahnya panel Dokumen S memuat s-triwulan, tanpa 'Masih dalam pengembangan.', dan panel LK tidak berubah",
-      "tanpa input tahun; triwulan bawaan mengikuti periode tahun 2027",
-      "s-store-status tampil dengan data-state 'utama' (IndexedDB sehat)",
+      "sebelum Dashboard dibuka belum ada dash-triwulan; sesudahnya Dashboard memuat dash-triwulan, Empty 'Belum tersedia', dan sesudah tambah RUTA panel ART & LK sesuai",
+      "tanpa input tahun dan tanpa s-triwulan di ART; triwulan bawaan mengikuti periode tahun 2027",
+      "toast s-store-toast tampil dengan data-state 'utama' (IndexedDB sehat)",
     ],
     async () => {
       await openApp("U1", { open: false });
-      const mountedBefore = await at("s-triwulan").count();
-      await openPanelS();
-      const panelS = await page.locator(role("panel-art")).innerText();
-      const panelLk = await page.locator(role("panel-lk")).textContent();
+      const mountedBefore = await at("dash-triwulan").count();
+      await openDashboard();
+      const dashText = await page.locator(role("panel-dashboard")).innerText();
       const expected = await page.evaluate(() => {
         const d = new Date();
         const q = d.getFullYear() < 2027 ? 1 : d.getFullYear() > 2027 ? 4 : Math.floor(d.getMonth() / 3) + 1;
         return { tahun: 0, triwulan: String(q) };
       });
-      const got = { tahun: await at("s-tahun").count(), triwulan: await at("s-triwulan").inputValue() };
-      const status = at("s-store-status");
+      const activeBeforeRt = await page.locator(`${role("dash-triwulan")} button[aria-pressed="true"]`).getAttribute("data-triwulan");
+      await addRt("01");
+      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+      const panelS = await page.locator(role("panel-art")).innerText();
+      const panelLk = await page.locator(role("panel-lk")).textContent();
+      const got = { tahun: await at("s-tahun").count(), sTriwulan: await at("s-triwulan").count(), triwulan: activeBeforeRt };
+      const status = at("s-store-toast");
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       return [
         [
-          mountedBefore === 0 && panelS.includes("Keterangan ART") && panelLk.includes("Belum tersedia"),
-          `sebelum=${mountedBefore} panelS="${panelS.slice(0, 40).replace(/\s+/g, " ")}" panelLk=${panelLk.includes("Belum tersedia")}`,
+          mountedBefore === 0 && dashText.includes("Triwulan") && dashText.includes("Belum tersedia") && panelS.includes("Keterangan ART") && panelLk.includes("Belum tersedia"),
+          `sebelum=${mountedBefore} dash="${dashText.slice(0, 40).replace(/\s+/g, " ")}" panelS="${panelS.slice(0, 40).replace(/\s+/g, " ")}" panelLk=${panelLk.includes("Belum tersedia")}`,
         ],
-        [got.tahun === expected.tahun && got.triwulan === expected.triwulan, `dapat=${JSON.stringify(got)} harap=${JSON.stringify(expected)}`],
+        [got.tahun === expected.tahun && got.sTriwulan === 0 && got.triwulan === expected.triwulan, `dapat=${JSON.stringify(got)} harap=${JSON.stringify(expected)}`],
         [state === "utama" && (await status.isVisible()), `state=${state}`],
       ];
     },
@@ -634,6 +671,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     "U2",
     ["tambah RT 03 triwulan 1: muncul di s-rt-list dengan jumlah error dan peringatan", "RT 03 tetap ada setelah muat ulang halaman"],
     async () => {
+      await openApp("U2", { open: false });
       await pick(1);
       await addRt("03");
       await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
@@ -752,11 +790,11 @@ export async function run({ page, context, baseUrl, timeout }) {
     async () => {
       await openApp("U8", { query: "&idb=fail" });
       await pick(1);
+      await addRt("05");
+      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
       const status = at("s-store-status");
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       const text = ((await status.innerText()) ?? "").replace(/\s+/g, " ");
-      await addRt("05");
-      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
       const stateAfter = await status.getAttribute("data-state");
       const keys = await lsKeys();
       await reloadApp();
@@ -797,7 +835,6 @@ export async function run({ page, context, baseUrl, timeout }) {
         "s-fail-download",
         "s-fail-copy",
         "s-fail-retry",
-        "s-triwulan",
         "s-art-add",
         "s-art-remove",
         "s-cell-k3",
@@ -878,7 +915,6 @@ export async function run({ page, context, baseUrl, timeout }) {
   try {
     await openApp("U10", { open: false });
     await page.evaluate(seedRt, { tahun: 2027, triwulan: 1, nomorRt: "07", art: SAMPLE_ART });
-    await openPanelS();
     await pick(1);
     await openRtFromList("07");
   } catch (error) {
@@ -943,7 +979,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       }
       const contrastOk = Object.values(ratios).every((r) => Object.values(r).every((v) => v >= 4.5));
       const [controlsOk, controlsDetail] = await touchCheck([
-        "s-triwulan",
         "s-art-add",
         "s-art-remove",
         "s-finding-dismiss",
@@ -1018,7 +1053,6 @@ export async function run({ page, context, baseUrl, timeout }) {
           }),
         );
       });
-      await openPanelS();
       await pick(2);
       await until(async () => (await listRuta()).some((r) => r.nomor === "09"));
       await openRtFromList("09");
@@ -1059,8 +1093,8 @@ export async function run({ page, context, baseUrl, timeout }) {
       const copy = { ...rt, diubah: new Date(Date.now() + 60000).toISOString(), tanpaUtama: true };
       localStorage.setItem(key, JSON.stringify(copy));
     }, [CONFLICT_KEY, row]);
-    await openPanelS();
     await pick(1);
+    await openRtFromList("03");
     await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
   };
   const primaryRows = () =>
@@ -1219,7 +1253,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       const rt = L.createRt({ tahun: 2027, triwulan: 1, nomorRt: "03" });
       await (await L.openIdbBackend()).put(L.normalizeRt({ ...rt, art: [{ k3: 1 }] }));
     });
-    await openPanelS();
     await pick(2);
     await page.evaluate(() => {
       const proto = IDBObjectStore.prototype;
@@ -1291,6 +1324,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       await at("s-fail-retry").waitFor({ state: "visible", timeout: ACT });
       await pick(2);
       await pick(1);
+      await openRtFromList("03");
       await at("s-conflict").first().waitFor({ state: "visible", timeout: ACT });
       await page.evaluate(() => window.__restoreLs());
       await at("s-fail-retry").click({ timeout: ACT });
@@ -1346,7 +1380,6 @@ export async function run({ page, context, baseUrl, timeout }) {
       await backend.put({ ...rt, dicek: ["S4-JENJANG-UMUR#0"] });
     });
     if (key) await page.evaluate(() => localStorage.setItem("spkrt-gemini-key", "k-uji"));
-    await openPanelS();
     await pick(1);
     await openRtFromList("03");
   };
@@ -1478,7 +1511,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const stillDraft = await at("s-scan-draft").count();
       await at("s-scan-save").click({ timeout: ACT });
       await at("s-scan-confirm-ok").click({ timeout: ACT });
-      await page.locator("[data-sonner-toast]").filter({ hasText: "Tersimpan" }).waitFor({ state: "visible", timeout: ACT });
+      await page.locator("[data-sonner-toast]").filter({ hasText: /^Tersimpan$/ }).waitFor({ state: "visible", timeout: ACT });
       const rt = await storedRt();
       const k5 = JSON.stringify(rt.art.map((row) => row.k5));
       const banner = await at("s-scan-draft").count();
@@ -1496,8 +1529,8 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group(
     "V4d",
     [
-      "buka RT lain, tambah RT, atau ganti triwulan saat ada draf memunculkan s-discard-dialog; kembali mempertahankan draf",
-      "buang: draf hilang dan aksi dijalankan, baris lama utuh",
+      "buka RT lain, tambah RT, atau menuju Dashboard saat ada draf memunculkan s-discard-dialog; kembali mempertahankan draf",
+      "buang: draf hilang dan menuju Dashboard, baris lama utuh",
       "simpan dari modal gagal: draf tetap ada dan status 'gagal'; simpan ulang berhasil",
       "simpan ulang draf yang tetap gagal menampilkan catatan gagal",
     ],
@@ -1508,7 +1541,14 @@ export async function run({ page, context, baseUrl, timeout }) {
       await until(async () => !(await beforeUnloadPrevented()));
       await scanDraft();
       const asked = [];
-      for (const action of [() => openRtFromList("04"), () => addRt("05"), () => at("s-triwulan").selectOption("2")]) {
+      for (const action of [
+        () => openRtFromList("04"),
+        () => addRt("05"),
+        async () => {
+          await openDrawer();
+          await at("nav-dashboard").click({ timeout: ACT });
+        },
+      ]) {
         await action();
         await at("s-discard-dialog").waitFor({ state: "visible", timeout: ACT });
         await at("s-discard-back").click({ timeout: ACT });
@@ -1516,9 +1556,11 @@ export async function run({ page, context, baseUrl, timeout }) {
         await closeOverlays();
         asked.push((await at("s-scan-draft").count()) === 1 && (await screenK5()) === "30,28");
       }
-      await at("s-triwulan").selectOption("2");
+      await openDrawer();
+      await at("nav-dashboard").click({ timeout: ACT });
       await at("s-discard-ok").click({ timeout: ACT });
-      const quarter = await at("s-triwulan").inputValue();
+      await at("panel-dashboard").waitFor({ state: "visible", timeout: ACT });
+      const dashVisible = await at("panel-dashboard").isVisible();
       const draftGone = (await at("s-scan-draft").count()) === 0;
       const old = await storedK5();
 
@@ -1554,7 +1596,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const retried = await storedK5();
       return [
         [asked.length === 3 && asked.every(Boolean), JSON.stringify(asked)],
-        [quarter === "2" && draftGone && old === "[50]", `triwulan=${quarter} draf=${!draftGone} idb=${old}`],
+        [dashVisible && draftGone && old === "[50]", `dashboard=${dashVisible} draf=${!draftGone} idb=${old}`],
         [failed === true && kept && guarded && retried === "[30,28]", `gagal=${failed} draf=${kept} beforeunload=${guarded} ulang=${retried}`],
         [/masih gagal/.test(failNote), `catatan="${failNote}"`],
       ];
@@ -1695,7 +1737,6 @@ export async function run({ page, context, baseUrl, timeout }) {
     await openApp(label, { open: false });
     await seed(2027, 1, "03");
     await seed(2027, 2, "07");
-    await openPanelS();
     await pick(1);
   };
   const exportFile = async (options) => {
@@ -1952,15 +1993,30 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [[/1 diganti/.test(result) && rows === "30,28", `hasil="${result}" layar=${await screenK5()}`]];
   });
 
-  // ---------- P1-P3 (T-076, D-086, D-087): periode tersimpan, nomor lama, data di luar 2027 ----------
-  await group("P1", ["triwulan 3 tetap terpilih sesudah muat ulang"], async () => {
+  // ---------- P1-P3 (T-076, T-077, D-086, D-087, D-096): periode berjalan saat dibuka, spkrt-periode diabaikan, nomor lama, data di luar 2027 ----------
+  await group("P1", ["pilihan triwulan tidak disimpan ke spkrt-periode dan muat ulang kembali ke periode berjalan"], async () => {
     await openApp("P1");
-    await pick(3);
+    const running = await runningTriwulan();
+    const other = running === 3 ? 2 : 3;
+    await pick(other);
+    await openDrawer();
+    const drawerBefore = ((await at("drawer-periode").textContent()) ?? "").trim();
+    await closeOverlays();
+    const storedAfterPick = await page.evaluate(() => localStorage.getItem("spkrt-periode"));
+    await page.evaluate(() => localStorage.setItem("spkrt-periode", "4"));
+    await settleIcons();
     await page.reload({ waitUntil: "load", timeout });
-    await openPanelS();
-    const value = await until(async () => ((await at("s-triwulan").inputValue()) === "3" ? "3" : ""));
-    const stored = await page.evaluate(() => localStorage.getItem("spkrt-periode"));
-    return [[value === "3" && stored === "3", `triwulan=${value} simpan=${stored}`]];
+    await page.waitForFunction(() => window.__ready === true && Boolean(window.__lembar), null, { timeout });
+    await openDashboard();
+    const activeAfterReload = await page.locator(`${role("dash-triwulan")} button[aria-pressed="true"]`).getAttribute("data-triwulan");
+    const storedAfterReload = await page.evaluate(() => localStorage.getItem("spkrt-periode"));
+    return [[
+      drawerBefore === `Triwulan ${ROMAN[other - 1]} 2027` &&
+        storedAfterPick === null &&
+        activeAfterReload === String(running) &&
+        storedAfterReload === "4",
+      `drawer=${drawerBefore} storedPick=${storedAfterPick} afterReload=${activeAfterReload} expected=${running}`,
+    ]];
   });
 
   await group(
@@ -1979,8 +2035,8 @@ export async function run({ page, context, baseUrl, timeout }) {
           await backend.put({ id: `${tahun}-T1-${nomorRt}`, tahun, triwulan: 1, nomorRt, art: [], dicek: [], dibuat: stamp, diubah: stamp });
         }
       });
-      await openPanelS();
       await pick(1);
+      await openRtFromList("01");
       await at("s-nomor-bentrok").waitFor({ state: "visible", timeout: ACT });
       await until(async () => (await listRuta()).length === 3);
       const alert = ((await at("s-nomor-bentrok").innerText()) ?? "").replace(/\s+/g, " ");
@@ -2048,11 +2104,272 @@ export async function run({ page, context, baseUrl, timeout }) {
       const options = await at("lk-kelompok").locator("option").count();
       await page.setViewportSize({ width: 390, height: 844 });
       return [
-        [order === "nav-dashboard,nav-cari,nav-periode,nav-ruta-add,nav-cadangan,nav-bantuan", order],
+        [order === "nav-dashboard,nav-cari,nav-ruta-add,nav-cadangan,nav-bantuan", order],
         [Boolean(first) && /RUTA 01/.test(first) && /1 sampai 10/.test(rejected), `baris="${first}" pesan="${rejected}"`],
         [expanded === "false,true", expanded],
         [summaryShown > 0 && options === 6, `temuan=${summaryShown} opsi=${options}`],
         [layout.every(Boolean), JSON.stringify(layout)],
+      ];
+    },
+  );
+
+  // ---------- N2 (T-077): SplitNav & dialog konfirmasi triwulan di Dashboard ----------
+  await group(
+    "N2",
+    [
+      "Dashboard memuat dash-triwulan berlabel 'Triwulan' dengan 4 tombol Tw I-IV >= 44 px, efek belah transisi transform 200 ms, motion-reduce:transition-none, tanpa geser dan tanpa gulir 360 px di tema terang & gelap",
+      "klik periode berjalan atau yang sudah aktif tidak membuka dialog; klik di luar periode berjalan membuka AlertDialog, Batal tidak mengubah apa pun",
+      "Ya, pilih mengubah drawer-periode dan daftar RUTA; memilih kembali periode berjalan langsung pindah tanpa dialog",
+    ],
+    async () => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await openApp("N2", { open: false });
+      const running = await runningTriwulan();
+      const other = running === 3 ? 2 : 3;
+      await seed(2027, running, "01");
+      await seed(2027, other, "02");
+      await openDashboard();
+
+      const splitChecks = [];
+      const wasDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+      try {
+        for (const dark of [false, true]) {
+          await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+          splitChecks.push(
+            await page.evaluate((expectedActive) => {
+              const groupEl = document.querySelector('[data-role="dash-triwulan"]');
+              const labelEl = document.getElementById(groupEl?.getAttribute("aria-labelledby") ?? "");
+              const buttons = [...(groupEl?.querySelectorAll("button[data-triwulan]") ?? [])];
+              const rects = buttons.map((b) => b.getBoundingClientRect());
+              const activeIdx = buttons.findIndex((b) => b.getAttribute("aria-pressed") === "true");
+              const gapSplit =
+                activeIdx >= 0
+                  ? [
+                      activeIdx > 0 ? rects[activeIdx].left - rects[activeIdx - 1].right : null,
+                      activeIdx < rects.length - 1 ? rects[activeIdx + 1].left - rects[activeIdx].right : null,
+                    ].filter((v) => v !== null)
+                  : [];
+              const cs = buttons[0] ? getComputedStyle(buttons[0]) : null;
+              return {
+                dark: document.documentElement.classList.contains("dark"),
+                labelText: labelEl?.textContent?.trim() ?? "",
+                count: buttons.length,
+                labels: buttons.map((b) => b.textContent?.trim()).join(","),
+                quarters: buttons.map((b) => b.getAttribute("data-triwulan")).join(","),
+                activeQuarter: buttons[activeIdx]?.getAttribute("data-triwulan") ?? null,
+                expectedActive: String(expectedActive),
+                minH: Math.min(...rects.map((r) => r.height)),
+                splitGapsOk: gapSplit.length > 0 && gapSplit.every((g) => g >= 4),
+                transitionOk:
+                  Boolean(cs) &&
+                  cs.transitionProperty.includes("transform") &&
+                  cs.transitionDuration === "0.2s" &&
+                  cs.transitionTimingFunction === "cubic-bezier(0.22, 1, 0.36, 1)",
+                noScroll: document.documentElement.scrollWidth <= window.innerWidth && groupEl.scrollWidth <= groupEl.clientWidth,
+              };
+            }, running),
+          );
+        }
+      } finally {
+        await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), wasDark);
+      }
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const reducedProp = await dashQuarterBtn(1).evaluate((el) => getComputedStyle(el).transitionProperty);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+
+      // Klik periode aktif (running) -> tidak membuka dialog.
+      await dashQuarterBtn(running).click({ timeout: ACT });
+      await page.waitForTimeout(150);
+      const dialogOnSame = await at("dash-periode-dialog").count();
+
+      // Klik di luar periode berjalan -> AlertDialog muncul dengan teks dan ukuran tombol >= 44 px.
+      await dashQuarterBtn(other).click({ timeout: ACT });
+      await at("dash-periode-dialog").waitFor({ state: "visible", timeout: ACT });
+      await drainAnimations(at("dash-periode-dialog"));
+      const dialogInfo = await page.evaluate(() => {
+        const dlg = document.querySelector('[data-role="dash-periode-dialog"]');
+        const title = dlg?.querySelector('[data-slot="alert-dialog-title"]')?.textContent?.trim() ?? "";
+        const desc = dlg?.querySelector('[data-slot="alert-dialog-description"]')?.textContent?.trim() ?? "";
+        const cancelRect = dlg?.querySelector('[data-role="dash-periode-cancel"]')?.getBoundingClientRect();
+        const confirmRect = dlg?.querySelector('[data-role="dash-periode-confirm"]')?.getBoundingClientRect();
+        return {
+          title,
+          desc,
+          cancelH: Math.round(cancelRect?.height ?? 0),
+          confirmH: Math.round(confirmRect?.height ?? 0),
+        };
+      });
+
+      // Batal -> tidak mengubah apa pun.
+      await at("dash-periode-cancel").click({ timeout: ACT });
+      await at("dash-periode-dialog").waitFor({ state: "detached", timeout: ACT });
+      const activeAfterCancel = await page.locator(`${role("dash-triwulan")} button[aria-pressed="true"]`).getAttribute("data-triwulan");
+      const rtsAfterCancel = (await listRuta()).map((r) => r.nomor).join(",");
+      await openDrawer();
+      const drawerAfterCancel = ((await at("drawer-periode").textContent()) ?? "").trim();
+      await closeOverlays();
+
+      // Ya, pilih -> mengubah drawer-periode dan daftar RUTA.
+      await dashQuarterBtn(other).click({ timeout: ACT });
+      await at("dash-periode-dialog").waitFor({ state: "visible", timeout: ACT });
+      await at("dash-periode-confirm").click({ timeout: ACT });
+      await at("dash-periode-dialog").waitFor({ state: "detached", timeout: ACT });
+      await until(async () => (await dashQuarterBtn(other).getAttribute("aria-pressed")) === "true");
+      const rtsAfterConfirm = await until(async () => {
+        const list = (await listRuta()).map((r) => r.nomor).join(",");
+        return list === "02" ? list : "";
+      });
+      await openDrawer();
+      const drawerAfterConfirm = ((await at("drawer-periode").textContent()) ?? "").trim();
+      await closeOverlays();
+
+      // Pilih kembali periode berjalan -> tanpa dialog.
+      await dashQuarterBtn(running).click({ timeout: ACT });
+      await page.waitForTimeout(150);
+      const dialogOnRunning = await at("dash-periode-dialog").count();
+      await until(async () => (await dashQuarterBtn(running).getAttribute("aria-pressed")) === "true");
+      const rtsBackRunning = await until(async () => {
+        const list = (await listRuta()).map((r) => r.nomor).join(",");
+        return list === "01" ? list : "";
+      });
+
+      await page.setViewportSize({ width: 390, height: 844 });
+
+      const splitOk =
+        splitChecks.every(
+          (c) =>
+            c.labelText === "Triwulan" &&
+            c.count === 4 &&
+            c.labels === "Tw I,Tw II,Tw III,Tw IV" &&
+            c.quarters === "1,2,3,4" &&
+            c.activeQuarter === c.expectedActive &&
+            c.minH >= 43.5 &&
+            c.splitGapsOk &&
+            c.transitionOk &&
+            c.noScroll,
+        ) && reducedProp === "none";
+
+      const dialogOk =
+        dialogOnSame === 0 &&
+        dialogInfo.title === `Pindah ke Tw ${ROMAN[other - 1]}?` &&
+        dialogInfo.desc === `Periode berjalan: Tw ${ROMAN[running - 1]}.` &&
+        dialogInfo.cancelH >= 44 &&
+        dialogInfo.confirmH >= 44 &&
+        activeAfterCancel === String(running) &&
+        drawerAfterCancel === `Triwulan ${ROMAN[running - 1]} 2027` &&
+        rtsAfterCancel === "01";
+
+      const confirmOk =
+        rtsAfterConfirm === "02" &&
+        drawerAfterConfirm === `Triwulan ${ROMAN[other - 1]} 2027` &&
+        dialogOnRunning === 0 &&
+        rtsBackRunning === "01";
+
+      return [
+        [splitOk, `checks=${JSON.stringify(splitChecks)} reduced=${reducedProp}`],
+        [dialogOk, `same=${dialogOnSame} dlg=${JSON.stringify(dialogInfo)} cancel=${activeAfterCancel}/${drawerAfterCancel}/${rtsAfterCancel}`],
+        [confirmOk, `confirm=${rtsAfterConfirm}/${drawerAfterConfirm} dlgRun=${dialogOnRunning} back=${rtsBackRunning}`],
+      ];
+    },
+  );
+
+  // ---------- N3 (T-077 putaran 2): review user ----------
+  await group(
+    "N3",
+    [
+      "periode di kepala drawer, di bawah judul, warna primary dengan kontras >= 4,5:1 di dua tema",
+      "Dashboard kosong punya Tambah RUTA (dialog sama); hilang sesudah ada RUTA",
+      "Keterangan ART: judul sticky di bawah header; status utama jadi toast yang bisa ditutup",
+      "Dokumen LK dan S: judul 'Dokumen X | RUTA 01' sticky dan tombol Scan Dokumen membuka ScanDialog",
+    ],
+    async () => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      await openApp("N3", { open: false });
+      await openDashboard();
+      await at("dash-ruta-add").waitFor({ state: "visible", timeout: ACT });
+      const addHeight = (await at("dash-ruta-add").boundingBox())?.height ?? 0;
+
+      const brand = [];
+      await openDrawer();
+      for (const dark of [false, true]) {
+        await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+        await page.waitForTimeout(300);
+        brand.push(
+          await page.evaluate(() => {
+            const head = document.querySelector('[data-role="drawer-brand"]');
+            const periode = head?.querySelector('[data-role="drawer-periode"]');
+            const title = head?.querySelector('[data-slot="sheet-title"]');
+            const canvas = document.createElement("canvas").getContext("2d");
+            const lum = (color) => {
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.fillStyle = color;
+              canvas.fillRect(0, 0, 1, 1);
+              const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => {
+                const c = v / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            };
+            if (!periode || !title) return false;
+            const bg = getComputedStyle(document.querySelector('[data-slot="sheet-content"]')).backgroundColor;
+            const [hi, lo] = [lum(getComputedStyle(periode).color), lum(bg)].sort((a, b) => b - a);
+            const p = periode.getBoundingClientRect();
+            const t = title.getBoundingClientRect();
+            return p.top >= t.bottom - 1 && Math.abs(p.left - t.left) <= 1 && (hi + 0.05) / (lo + 0.05) >= 4.5;
+          }),
+        );
+      }
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await closeOverlays();
+
+      await at("dash-ruta-add").click({ timeout: ACT });
+      await at("nav-ruta-nomor").fill("1");
+      await at("nav-ruta-save").click({ timeout: ACT });
+      await at("s-art-add").waitFor({ state: "visible", timeout: ACT });
+      await at("s-store-close").waitFor({ state: "visible", timeout: ACT });
+      const closeHeight = (await at("s-store-close").boundingBox())?.height ?? 0;
+      await at("s-store-close").click({ timeout: ACT });
+      await at("s-store-close").waitFor({ state: "detached", timeout: ACT });
+
+      // Judul harus menempel tepat di bawah header sesudah digulir.
+      const stuck = (panel) =>
+        page.evaluate((name) => {
+          const section = document.querySelector(`[data-role="panel-${name}"]`);
+          section.style.minHeight = "200vh";
+          window.scrollTo(0, 300);
+          const header = document.querySelector('[data-role="app-header-bar"]').getBoundingClientRect();
+          const title = section.querySelector('[data-role="page-title"]');
+          const top = title.getBoundingClientRect().top;
+          const result = { ok: Math.abs(header.top) <= 1 && Math.abs(top - header.bottom) <= 1, text: title.textContent };
+          section.style.minHeight = "";
+          window.scrollTo(0, 0);
+          return result;
+        }, panel);
+      const art = await stuck("art");
+
+      const docs = [];
+      for (const [view, label] of [["lk", "Dokumen LK"], ["s", "Dokumen S"]]) {
+        await openDrawer();
+        await at(`nav-${view}`).click({ timeout: ACT });
+        const title = await stuck(view);
+        const scan = page.locator(`${role(`panel-${view}`)} ${role("dokumen-scan")}`);
+        const height = (await scan.boundingBox())?.height ?? 0;
+        await scan.click({ timeout: ACT });
+        await at("scan-dialog").waitFor({ state: "visible", timeout: ACT });
+        await page.keyboard.press("Escape");
+        await at("scan-dialog").waitFor({ state: "detached", timeout: ACT });
+        docs.push({ ...title, height, ok: title.ok && height >= 43.5 && title.text === `${label} | RUTA 01` });
+      }
+
+      await openDashboard();
+      const addAfter = await at("dash-ruta-add").count();
+      await page.setViewportSize({ width: 390, height: 844 });
+      return [
+        [brand.every(Boolean), JSON.stringify(brand)],
+        [addHeight >= 43.5 && addAfter === 0, `tinggi=${addHeight} sesudah=${addAfter}`],
+        [art.ok && closeHeight >= 43.5, `${JSON.stringify(art)} tutup=${closeHeight}`],
+        [docs.every((d) => d.ok), JSON.stringify(docs)],
       ];
     },
   );

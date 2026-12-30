@@ -325,11 +325,11 @@ export async function run({ page, context, baseUrl, timeout }) {
         !panelLk &&
         !panelS &&
         footerText === "SPKRT Toolkit" &&
-        structure.brandText === "SPKRT Toolkit" &&
+        structure.brandText === `SPKRT Toolkit${structure.periode}` &&
         structure.brandImgWidth === 192 &&
-        structure.order === "nav-dashboard,nav-cari,nav-periode,nav-ruta-add,nav-cadangan,nav-bantuan" &&
+        structure.order === "nav-dashboard,nav-cari,nav-ruta-add,nav-cadangan,nav-bantuan" &&
         Math.round(structure.minHeight) >= 44 &&
-        /Triwulan [1-4] 2027/.test(structure.periode) &&
+        /Triwulan (I|II|III|IV) 2027/.test(structure.periode) &&
         closedAfterEsc,
       `header=${JSON.stringify(headerBoxes)} structure=${JSON.stringify(structure)} drawer=${drawerClosedInitially}/${closedAfterEsc}`,
     ];
@@ -363,6 +363,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
     const drawerClosedLk = !(await page.locator(role("nav-cari")).isVisible());
     const lkVisible = await page.locator(role("panel-dashboard")).isVisible();
+    const dashTriwulanVisible = await page.locator(role("dash-triwulan")).isVisible();
     const lkText = await text("panel-dashboard");
     const cariHidden = !(await page.locator(role("panel-cari")).isVisible());
     const cariAttached = (await count("panel-cari")) === 1;
@@ -390,7 +391,9 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [
       drawerClosedLk &&
         lkVisible &&
-        lkText === "Belum tersedia" &&
+        dashTriwulanVisible &&
+        lkText.includes("Triwulan") &&
+        lkText.includes("Belum tersedia") &&
         cariHidden &&
         cariAttached &&
         navLkActive &&

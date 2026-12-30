@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { ScanLineIcon } from "lucide-react"
 import { AppDrawer } from "@/app/AppDrawer"
 import { AppHeader } from "@/app/AppHeader"
 import { AppProviders, useServices } from "@/app/providers"
@@ -17,6 +18,8 @@ import {
   KeteranganArt,
   normalizeRt,
   openIdbBackend,
+  PageTitle,
+  PeriodeDashboard,
   Ringkasan,
 } from "@/features/lembar"
 import { ScanDialog } from "@/features/scan"
@@ -69,6 +72,15 @@ function BelumTersedia() {
         <EmptyTitle className="text-sm font-normal">Belum tersedia</EmptyTitle>
       </EmptyHeader>
     </Empty>
+  )
+}
+
+function ScanButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button type="button" data-role="dokumen-scan" className="self-center" onClick={onClick}>
+      <ScanLineIcon data-icon="inline-start" aria-hidden="true" />
+      <span>Scan Dokumen</span>
+    </Button>
   )
 }
 
@@ -227,11 +239,20 @@ function AppShell() {
 
   return (
     <div className="mx-auto max-w-xl">
-      <AppHeader
-        drawerOpen={drawerOpen}
-        onOpenDrawer={() => setDrawerOpen(true)}
-        onDbUpdated={handleDbUpdated}
-      />
+      {/* Sticky hanya di halaman berjudul; halaman cari punya bilah sticky sendiri di top-0. */}
+      <div
+        data-role="app-header-bar"
+        className={cn(
+          "bg-background pt-[env(safe-area-inset-top)]",
+          ["art", "lk", "s"].includes(route.view) && "sticky top-0 z-20",
+        )}
+      >
+        <AppHeader
+          drawerOpen={drawerOpen}
+          onOpenDrawer={() => setDrawerOpen(true)}
+          onDbUpdated={handleDbUpdated}
+        />
+      </div>
 
       <main>
         <Panel view="cari" active={route.view === "cari"}>
@@ -249,7 +270,10 @@ function AppShell() {
         </Panel>
 
         <Panel view="dashboard" active={route.view === "dashboard"}>
-          <div className="p-3">
+          <div className="flex flex-col gap-4 p-3">
+            {route.view === "dashboard" ? (
+              <PeriodeDashboard onRutaAdded={(nomor) => handleNavigate({ view: "art", nomor })} />
+            ) : null}
             <BelumTersedia />
           </div>
         </Panel>
@@ -264,10 +288,11 @@ function AppShell() {
           </div>
         </Panel>
         <Panel view="lk" active={route.view === "lk"}>
-          <div className="flex flex-col gap-3 p-3">
-            <h2 className="font-heading text-base font-semibold">
-              {"nomor" in route ? `Dokumen LK RUTA ${String(route.nomor).padStart(2, "0")}` : "Dokumen LK"}
-            </h2>
+          {/* Judul anak langsung panel agar tetap menempel sepanjang panel. */}
+          <PageTitle>
+            {"nomor" in route ? `Dokumen LK | RUTA ${String(route.nomor).padStart(2, "0")}` : "Dokumen LK"}
+          </PageTitle>
+          <div className="flex flex-col gap-3 px-3 pb-3">
             <NativeSelect data-role="lk-kelompok" aria-label="Kelompok" className="w-full">
               {KELOMPOK_LK.map(([kode, nama]) => (
                 <NativeSelectOption key={kode} value={kode}>
@@ -276,12 +301,16 @@ function AppShell() {
               ))}
             </NativeSelect>
             <BelumTersedia />
+            <ScanButton onClick={defaultOnScan} />
           </div>
         </Panel>
         <Panel view="s" active={route.view === "s"}>
-          <div className="flex flex-col gap-3 p-3">
-            <h2 className="font-heading text-base font-semibold">Dokumen S</h2>
+          <PageTitle>
+            {"nomor" in route ? `Dokumen S | RUTA ${String(route.nomor).padStart(2, "0")}` : "Dokumen S"}
+          </PageTitle>
+          <div className="flex flex-col gap-3 px-3 pb-3">
             <BelumTersedia />
+            <ScanButton onClick={defaultOnScan} />
           </div>
         </Panel>
         <Panel view="ringkasan" active={route.view === "ringkasan"}>

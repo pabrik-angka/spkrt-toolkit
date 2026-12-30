@@ -1,9 +1,14 @@
+import { useEffect, useRef } from "react"
+import { XIcon } from "lucide-react"
+import { toast } from "sonner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 export type StorageState = "utama" | "cadangan" | "gagal"
+
+const TOAST_ID = "s-store-status"
 
 const STATUS_TEXT: Record<StorageState, string> = {
   utama: "Penyimpanan: utama. Perubahan tersimpan otomatis di perangkat ini.",
@@ -29,6 +34,43 @@ export interface SaveStatusProps {
 }
 
 export function SaveStatus({ state, failNote, retrying, onDownload, onCopy, onRetry }: SaveStatusProps) {
+  const toastShownRef = useRef(false)
+
+  // Status 'utama' hanya informasi: toast. 'cadangan' dan 'gagal' tetap inline karena menyangkut kehilangan data.
+  useEffect(() => {
+    if (state !== "utama") {
+      if (toastShownRef.current) toast.dismiss(TOAST_ID)
+      toastShownRef.current = false
+      return
+    }
+    toastShownRef.current = true
+    toast.success(
+      <span data-role="s-store-toast" data-state="utama">
+        {STATUS_TEXT.utama}
+      </span>,
+      {
+        id: TOAST_ID,
+        duration: 6000,
+        position: "bottom-center",
+        action: (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="ml-auto shrink-0"
+            data-role="s-store-close"
+            aria-label="Tutup"
+            onClick={() => toast.dismiss(TOAST_ID)}
+          >
+            <XIcon aria-hidden="true" />
+          </Button>
+        ),
+      },
+    )
+  }, [state])
+
+  if (state === "utama") return null
+
   const badge = state ? STATUS_BADGE[state] : null
   const alertVariant = state === "gagal" ? "destructive" : state === "cadangan" ? "warning" : "default"
 

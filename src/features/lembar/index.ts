@@ -1,8 +1,10 @@
 export { CadanganDialog } from "./ui/Cadangan"
 export { FindingBadges } from "./ui/FindingBadges"
-export { KeteranganArt, type KeteranganArtProps } from "./ui/KeteranganArt"
+export { KeteranganArt, PageTitle, type KeteranganArtProps } from "./ui/KeteranganArt"
 export { LembarProvider, useLembar, type LembarApi, type LembarProviderProps } from "./ui/LembarProvider"
+export { PeriodeDashboard } from "./ui/PeriodeDashboard"
 export { Ringkasan } from "./ui/Ringkasan"
+export { TambahRutaDialog } from "./ui/TambahRutaDialog"
 export {
   createFallbackBackend,
   createLocalStorageBackend,

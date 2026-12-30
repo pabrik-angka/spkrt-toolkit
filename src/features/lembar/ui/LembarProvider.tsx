@@ -20,7 +20,6 @@ import { defaultTriwulan, formatNomorRuta, TAHUN, type Triwulan } from "../domai
 import type { ArtRow, RtDoc, RuleSet } from "../domain/types"
 import type { StorageState } from "./SaveStatus"
 
-const PERIOD_KEY = "spkrt-periode"
 const defaultNow = () => new Date()
 
 const byNomor = (a: RtDoc, b: RtDoc) =>
@@ -49,16 +48,6 @@ function defaultStorage(): LembarStorage {
       removeItem: fail,
     }
   }
-}
-
-function readTriwulan(storage: LembarStorage, now: Date): Triwulan {
-  try {
-    const stored = Number(storage.getItem(PERIOD_KEY))
-    if (stored === 1 || stored === 2 || stored === 3 || stored === 4) return stored
-  } catch {
-    // diabaikan
-  }
-  return defaultTriwulan(now)
 }
 
 export interface LembarApi {
@@ -104,6 +93,8 @@ interface LembarInternal extends LembarApi {
   importing: boolean
   isImporting(): boolean
   exportError: string
+  /** true sesudah daftar RUTA triwulan aktif selesai dimuat. */
+  listLoaded: boolean
   exportReminder: boolean
   failNote: string
   retrying: boolean
@@ -140,6 +131,7 @@ export function LembarProvider({
 
   const [triwulan, setTriwulanState] = useState<Triwulan>(() => defaultTriwulan(nowProp()))
   const [listError, setListError] = useState("")
+  const [loadedTriwulan, setLoadedTriwulan] = useState<Triwulan | null>(null)
   const [rulesError, setRulesError] = useState("")
   const [ruleSet, setRuleSet] = useState<RuleSet | null>(null)
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -280,6 +272,7 @@ export function LembarProvider({
         }
         if (token !== listTokenRef.current || destroyedRef.current) return
         setListError(error)
+        setLoadedTriwulan(nextTriwulan)
         const fromStore = new Set(items.map((rt) => rt.id))
         for (const rt of items) {
           if (!unsavedRef.current.has(rt.id)) rtMapRef.current.set(rt.id, rt)
@@ -439,7 +432,7 @@ export function LembarProvider({
       }
     })()
 
-    const period = readTriwulan(storage, nowRef.current())
+    const period = defaultTriwulan(nowRef.current())
     triwulanRef.current = period
     setTriwulanState(period)
     void refreshList(period)
@@ -455,11 +448,6 @@ export function LembarProvider({
 
   function setTriwulan(next: Triwulan) {
     setConflictError("")
-    try {
-      storage.setItem(PERIOD_KEY, String(next))
-    } catch {
-      // pilihan tetap berlaku untuk sesi ini
-    }
     triwulanRef.current = next
     setTriwulanState(next)
     selectRt(null)
@@ -706,6 +694,7 @@ export function LembarProvider({
     listError,
     conflictError,
     nomorBentrok,
+    listLoaded: loadedTriwulan === triwulan,
     currentId,
     getCurrentId: () => currentIdRef.current,
     selectRt,

@@ -42,11 +42,13 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "src/features/lembar/ui/Cadangan.tsx",
     "src/features/lembar/ui/ArtTable.tsx",
     "src/features/lembar/ui/SaveStatus.tsx",
+    "src/features/lembar/ui/PeriodeDashboard.tsx",
     "src/features/lembar/ui/LembarProvider.tsx",
   ];
   for (const rel of requiredFiles) {
     assert.equal(fs.existsSync(path.join(ROOT, rel)), true, `hilang: ${rel}`);
   }
+  assert.equal(fs.existsSync(path.join(ROOT, "src/components/common/SplitNav.tsx")), true, "hilang: SplitNav.tsx");
 
   const lembarFiles = fs
     .readdirSync(path.join(ROOT, "src/features/lembar"), { recursive: true })
@@ -63,7 +65,10 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "src/features/lembar/ui/Cadangan.tsx",
     "src/features/lembar/ui/ArtTable.tsx",
     "src/features/lembar/ui/SaveStatus.tsx",
+    "src/features/lembar/ui/PeriodeDashboard.tsx",
+    "src/features/lembar/ui/TambahRutaDialog.tsx",
     "src/features/lembar/ui/LembarProvider.tsx",
+    "src/components/common/SplitNav.tsx",
     "src/app/AppDrawer.tsx",
   ]
     .map((rel) => fs.readFileSync(path.join(ROOT, rel), "utf8"))
@@ -75,7 +80,7 @@ test("berkas fitur lembar (src/features/lembar/) ada, bebas innerHTML/CDN/space-
     "s-fail-copy",
     "s-fail-retry",
     "s-fail-note",
-    "s-triwulan",
+    "dash-triwulan",
     "nav-ruta-nomor",
     "nav-ruta-add",
     "nav-ruta-list",
@@ -107,10 +112,25 @@ test("App.tsx mengimpor halaman RUTA dari @/features/lembar dan menyediakan wind
   const appSrc = fs.readFileSync(path.join(ROOT, "src/app/App.tsx"), "utf8");
   assert.match(appSrc, /from ["']@\/features\/lembar["']/);
   assert.match(appSrc, /<KeteranganArt\b/);
+  assert.match(appSrc, /<PeriodeDashboard\b/);
   assert.match(appSrc, /<Ringkasan\b/);
   assert.equal(fs.existsSync(path.join(ROOT, "src/features/lembar/ui/DokumenS.tsx")), false);
   assert.match(appSrc, /window\.__lembar\s*=/);
   assert.match(appSrc, /window\.__search\s*=/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "src/app/AppDrawer.tsx"), "utf8"), /nav-periode/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "src/features/lembar/ui/KeteranganArt.tsx"), "utf8"), /s-triwulan/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "src/features/lembar/ui/LembarProvider.tsx"), "utf8"), /spkrt-periode/);
+});
+
+test("T-077 putaran 2: dialog Tambah RUTA dipakai bersama, toast status, judul halaman, Scan Dokumen", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  for (const rel of ["src/app/AppDrawer.tsx", "src/features/lembar/ui/PeriodeDashboard.tsx"]) {
+    assert.match(read(rel), /<TambahRutaDialog\b/, rel);
+  }
+  assert.doesNotMatch(read("src/app/AppDrawer.tsx"), /nav-ruta-dialog/);
+  assert.match(read("src/features/lembar/ui/SaveStatus.tsx"), /s-store-close/);
+  assert.match(read("src/app/App.tsx"), /dokumen-scan/);
+  assert.match(read("src/app/App.tsx"), /app-header-bar/);
 });
 
 test("kompatibilitas RT format lama T-038: terbaca utuh beserta dicek dan dipulihkan oleh heal", async () => {
