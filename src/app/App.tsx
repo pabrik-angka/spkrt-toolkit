@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
-  CadanganDialog,
+  CadanganPanel,
   createFallbackBackend,
   createLocalStorageBackend,
   createRt,
@@ -21,9 +21,11 @@ import {
   PageTitle,
   PeriodeDashboard,
   Ringkasan,
+  useLembar,
 } from "@/features/lembar"
 import { ScanDialog } from "@/features/scan"
 import { SearchPage, type PickChoice } from "@/features/search"
+import { DashboardPage } from "@/features/dashboard"
 import { cn } from "@/lib/utils"
 import { createDbClient } from "@/services/db/db"
 import { createSyncManager } from "@/services/sync/sync"
@@ -75,6 +77,29 @@ function BelumTersedia() {
   )
 }
 
+/** Merangkai fitur lembar dan dashboard; hanya dipasang saat Dashboard dibuka. */
+function Dashboard({ onNavigate }: { onNavigate: (route: Route) => void }) {
+  const lembar = useLembar()
+  return (
+    <PeriodeDashboard onRutaAdded={(nomor) => onNavigate({ view: "art", nomor })}>
+      {(status) => (
+        <DashboardPage
+          {...status}
+          rts={lembar.rts}
+          findings={lembar.findings}
+          onOpenRingkasan={(rt) =>
+            lembar.guard(() => {
+              lembar.selectRt(rt.id)
+              onNavigate({ view: "ringkasan", nomor: Number(rt.nomorRt) })
+            })
+          }
+          cadangan={<CadanganPanel />}
+        />
+      )}
+    </PeriodeDashboard>
+  )
+}
+
 function ScanButton({ onClick }: { onClick: () => void }) {
   return (
     <Button type="button" data-role="dokumen-scan" className="self-center" onClick={onClick}>
@@ -106,8 +131,6 @@ function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [route, setRoute] = useState<Route>({ view: "cari" })
   const [artMounted, setArtMounted] = useState(false)
-  const [cadanganMounted, setCadanganMounted] = useState(false)
-  const [cadanganOpen, setCadanganOpen] = useState(false)
   const [scanOpen, setScanOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
@@ -228,11 +251,6 @@ function AppShell() {
     setDrawerOpen(false)
   }
 
-  function handleCadangan() {
-    setCadanganMounted(true)
-    setCadanganOpen(true)
-  }
-
   function handleDbUpdated() {
     setSearchSession((prev) => ({ ...prev, key: prev.key + 1 }))
   }
@@ -271,13 +289,7 @@ function AppShell() {
 
         <Panel view="dashboard" active={route.view === "dashboard"}>
           <div className="flex flex-col gap-4 p-3">
-            {route.view === "dashboard" ? (
-              <PeriodeDashboard onRutaAdded={(nomor) => handleNavigate({ view: "art", nomor })}>
-                <BelumTersedia />
-              </PeriodeDashboard>
-            ) : (
-              <BelumTersedia />
-            )}
+            {route.view === "dashboard" ? <Dashboard onNavigate={handleNavigate} /> : null}
           </div>
         </Panel>
         <Panel view="bantuan" active={route.view === "bantuan"}>
@@ -326,10 +338,7 @@ function AppShell() {
         onOpenChange={setDrawerOpen}
         route={route}
         onNavigate={handleNavigate}
-        onCadangan={handleCadangan}
       />
-
-      {cadanganMounted ? <CadanganDialog open={cadanganOpen} onOpenChange={setCadanganOpen} /> : null}
 
       <ScanDialog
         open={scanOpen}

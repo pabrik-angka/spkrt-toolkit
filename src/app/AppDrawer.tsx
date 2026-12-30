@@ -23,7 +23,6 @@ interface NavProps {
   route: Route
   onOpenChange: (open: boolean) => void
   onNavigate: (route: Route) => void
-  onCadangan: () => void
 }
 
 interface AppDrawerProps extends NavProps {
@@ -56,7 +55,7 @@ function GroupLabel({ role, children }: { role?: string; children: string }) {
 }
 
 /** Isi menu (D-093). Dipasang hanya saat drawer terbuka, sehingga penyimpanan RT baru dibuka saat dibutuhkan. */
-function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
+function DrawerNav({ route, onOpenChange, onNavigate }: NavProps) {
   const lembar = useLembar()
   const { rts, currentId } = lembar
   // undefined = ikuti RUTA aktif; hanya satu RUTA terbuka.
@@ -150,19 +149,6 @@ function DrawerNav({ route, onOpenChange, onNavigate, onCadangan }: NavProps) {
         >
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
           <span>Tambah RUTA</span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="w-full shrink-0 justify-start text-muted-foreground"
-          data-role="nav-cadangan"
-          onClick={() => {
-            onOpenChange(false)
-            lembar.guard(onCadangan)
-          }}
-        >
-          <DownloadIcon data-icon="inline-start" aria-hidden="true" />
-          <span>Cadangan</span>
         </Button>
         {item("bantuan", "Bantuan", CircleHelpIcon)}
       </nav>

@@ -1,4 +1,4 @@
-export { CadanganDialog } from "./ui/Cadangan"
+export { CadanganPanel } from "./ui/Cadangan"
 export { FindingBadges } from "./ui/FindingBadges"
 export { KeteranganArt, PageTitle, type KeteranganArtProps } from "./ui/KeteranganArt"
 export { LembarProvider, useLembar, type LembarApi, type LembarProviderProps } from "./ui/LembarProvider"

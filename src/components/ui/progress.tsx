@@ -7,6 +7,12 @@ function Progress({
   value,
   ...props
 }: ProgressPrimitive.Root.Props) {
+  const { min = 0, max = 100 } = props
+  // Isi digeser dengan transform, bukan diubah lebarnya (D-095).
+  const style =
+    value == null
+      ? undefined
+      : { width: "100%", transform: `translateX(-${100 - ((value - min) / (max - min || 1)) * 100}%)` }
   return (
     <ProgressPrimitive.Root
       value={value}
@@ -16,7 +22,7 @@ function Progress({
     >
       {children}
       <ProgressTrack>
-        <ProgressIndicator />
+        <ProgressIndicator style={style} />
       </ProgressTrack>
     </ProgressPrimitive.Root>
   )
@@ -43,7 +49,7 @@ function ProgressIndicator({
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
       className={cn(
-        "h-full bg-primary transition-all data-indeterminate:w-1/2 data-indeterminate:animate-pulse motion-reduce:data-indeterminate:animate-none",
+        "h-full bg-primary transition-[transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none data-indeterminate:w-1/2 data-indeterminate:animate-pulse motion-reduce:data-indeterminate:animate-none",
         className
       )}
       {...props}

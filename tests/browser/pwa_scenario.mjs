@@ -327,7 +327,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         footerText === "SPKRT Toolkit" &&
         structure.brandText === `SPKRT Toolkit${structure.periode}` &&
         structure.brandImgWidth === 192 &&
-        structure.order === "nav-dashboard,nav-cari,nav-ruta-add,nav-cadangan,nav-bantuan" &&
+        structure.order === "nav-dashboard,nav-cari,nav-ruta-add,nav-bantuan" &&
         Math.round(structure.minHeight) >= 44 &&
         /Triwulan (I|II|III|IV) 2027/.test(structure.periode) &&
         closedAfterEsc,
@@ -338,7 +338,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   await check("menuTengah", "teks item menu drawer rata tengah vertikal (selisih pusat <= 1 px, tinggi >= 44 px)", async () => {
     await openDrawer();
     const measured = await page.evaluate(() =>
-      ["nav-dashboard", "nav-cari", "nav-cadangan", "nav-bantuan"].map((hook) => {
+      ["nav-dashboard", "nav-cari", "nav-bantuan"].map((hook) => {
         const item = document.querySelector(`[data-role="${hook}"]`);
         const a = item.getBoundingClientRect();
         const b = item.querySelector("span").getBoundingClientRect();
@@ -393,7 +393,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         lkVisible &&
         dashTriwulanVisible &&
         lkText.includes("Triwulan") &&
-        lkText.includes("Belum tersedia") &&
+        lkText.includes("Ruta didata") &&
         cariHidden &&
         cariAttached &&
         navLkActive &&

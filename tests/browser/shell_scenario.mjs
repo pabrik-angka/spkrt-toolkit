@@ -300,7 +300,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const closeRect = closeBtn?.getBoundingClientRect();
       const titleEl = document.querySelector('[data-slot="sheet-title"]');
       const titleFont = titleEl ? getComputedStyle(titleEl).fontFamily : "";
-      const menuHeights = ["nav-dashboard", "nav-cari", "nav-cadangan", "nav-bantuan"].map((r) => {
+      const menuHeights = ["nav-dashboard", "nav-cari", "nav-bantuan"].map((r) => {
         const el = document.querySelector(`[data-role="${r}"]`);
         return { role: r, h: el?.getBoundingClientRect().height ?? 0 };
       });

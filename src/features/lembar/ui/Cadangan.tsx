@@ -1,11 +1,11 @@
 import { useState } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useLembarInternal } from "./LembarProvider"
 
-export function CadanganDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/** Isi kartu Cadangan di Dashboard (D-092). */
+export function CadanganPanel() {
   const lembar = useLembarInternal()
   const { importBlockReason, exportError } = lembar
   const [importResult, setImportResult] = useState<{ text: string; failed: boolean } | null>(null)
@@ -18,16 +18,12 @@ export function CadanganDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-role="cadangan-dialog" showCloseButton={false} className="max-h-[90dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Cadangan</DialogTitle>
-          <DialogDescription>Ekspor atau impor data Lembar Bantu.</DialogDescription>
-        </DialogHeader>
+    <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">Ekspor atau impor data Lembar Bantu.</p>
         <Button
           type="button"
           variant="outline"
-          data-role="s-export"
+          data-role="dash-export"
           className="min-w-11 self-start"
           onClick={() => void lembar.exportAll()}
         >
@@ -43,7 +39,7 @@ export function CadanganDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         </label>
         <Input
           id="s-import-input"
-          data-role="s-import"
+          data-role="dash-import"
           type="file"
           accept="application/json,.json"
           disabled={importBlockReason !== ""}
@@ -68,10 +64,6 @@ export function CadanganDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <AlertDescription>{importResult.text}</AlertDescription>
           </Alert>
         ) : null}
-        <Button type="button" variant="ghost" data-role="cadangan-close" onClick={() => onOpenChange(false)}>
-          Tutup
-        </Button>
-      </DialogContent>
-    </Dialog>
+    </div>
   )
 }

@@ -576,16 +576,21 @@ export async function run({ page, context, baseUrl, timeout }) {
       if ((await at("s-discard-dialog").count()) === 0) throw error;
     });
   };
+  // D-092: ekspor/impor ada di kartu Cadangan Dashboard. "Tutup" = kembali ke Keterangan ART bila berasal dari sana.
+  let backToArt = false;
   const openCadangan = async ({ discard = false } = {}) => {
+    backToArt = await at("panel-art").isVisible();
     await openDrawer();
-    await at("nav-cadangan").click({ timeout: ACT });
+    await at("nav-dashboard").click({ timeout: ACT });
     if (discard) await at("s-discard-ok").click({ timeout: ACT });
-    await at("cadangan-dialog").waitFor({ state: "visible", timeout: ACT });
-    await page.waitForTimeout(250);
+    await at("dash-export").waitFor({ state: "visible", timeout: ACT });
+    await page.waitForTimeout(600);
   };
   const closeCadangan = async () => {
-    await at("cadangan-close").click({ timeout: ACT });
-    await at("cadangan-dialog").waitFor({ state: "detached", timeout: ACT });
+    if (!backToArt) return;
+    await openDrawer();
+    await at("nav-art").first().click({ timeout: ACT });
+    await at("panel-art").waitFor({ state: "visible", timeout: ACT });
   };
   const fillRow = async (row, values) => {
     for (const [col, value] of Object.entries(values)) await cell(row, col).fill(value, { timeout: ACT });
@@ -638,7 +643,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   // Semua kontrol Dokumen S yang dirender harus >= 44 x 44 px; `required` menjaga cek tidak lulus hampa.
   const touchCheck = async (required) => {
     const all = await page.evaluate(() =>
-      [...document.querySelectorAll('#app-keterangan-art :is(button, input, select), [data-role="cadangan-dialog"] :is(button, input, select)')]
+      [...document.querySelectorAll('#app-keterangan-art :is(button, input, select), [data-role="dash-cadangan"] :is(button, input, select)')]
         .map((n) => {
           const r = n.getBoundingClientRect();
           return { name: n.getAttribute("data-role") ?? n.tagName, w: Math.round(r.width), h: Math.round(r.height) };
@@ -654,7 +659,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group(
     "U1",
     [
-      "sebelum Dashboard dibuka belum ada dash-triwulan; sesudahnya Dashboard memuat dash-triwulan, Empty 'Belum tersedia', dan sesudah tambah RUTA panel ART & LK sesuai",
+      "sebelum Dashboard dibuka belum ada dash-triwulan; sesudahnya Dashboard memuat dash-triwulan, kartu 'Ruta didata', dan sesudah tambah RUTA panel ART & LK sesuai",
       "tanpa input tahun dan tanpa s-triwulan di ART; triwulan bawaan mengikuti periode tahun 2027",
       "toast s-store-toast tampil dengan data-state 'utama' (IndexedDB sehat)",
     ],
@@ -678,7 +683,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const state = await until(() => status.getAttribute("data-state").catch(() => null));
       return [
         [
-          mountedBefore === 0 && dashText.includes("Triwulan") && dashText.includes("Belum tersedia") && panelS.includes("Keterangan ART") && panelLk.includes("Belum tersedia"),
+          mountedBefore === 0 && dashText.includes("Triwulan") && dashText.includes("Ruta didata") && panelS.includes("Keterangan ART") && panelLk.includes("Belum tersedia"),
           `sebelum=${mountedBefore} dash="${dashText.slice(0, 40).replace(/\s+/g, " ")}" panelS="${panelS.slice(0, 40).replace(/\s+/g, " ")}" panelLk=${panelLk.includes("Belum tersedia")}`,
         ],
         [got.tahun === expected.tahun && got.sTriwulan === 0 && got.triwulan === expected.triwulan, `dapat=${JSON.stringify(got)} harap=${JSON.stringify(expected)}`],
@@ -1765,7 +1770,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await openCadangan(options);
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: ACT }),
-      at("s-export").click({ timeout: ACT }),
+      at("dash-export").click({ timeout: ACT }),
     ]);
     const text = await readFile(await download.path(), "utf8");
     await closeCadangan();
@@ -1774,7 +1779,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   // Mengimpor lewat dialog Cadangan dan mengembalikan teks hasilnya.
   const importFile = async (text, options) => {
     await openCadangan(options);
-    await at("s-import").setInputFiles(
+    await at("dash-import").setInputFiles(
       { name: "cadangan.json", mimeType: "application/json", buffer: Buffer.from(text, "utf8") },
       { timeout: ACT },
     );
@@ -1871,7 +1876,7 @@ export async function run({ page, context, baseUrl, timeout }) {
   await group("W4", ["s-export dan s-import >= 44 px, tanpa scroll horizontal di 390 px"], async () => {
     await openBackup("W4");
     await openCadangan();
-    const [ok, detail] = await touchCheck(["s-export", "s-import"]);
+    const [ok, detail] = await touchCheck(["dash-export", "dash-import"]);
     const size = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     return [[ok && size[0] <= size[1], `${detail} lebar=${size}`]];
   });
@@ -1889,7 +1894,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const reason = async () => ((await at("s-import-reason").textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
     await openConflict("W6");
     await openCadangan();
-    const conflictOff = await at("s-import").isDisabled({ timeout: ACT });
+    const conflictOff = await at("dash-import").isDisabled({ timeout: ACT });
     const conflictReason = await reason();
     await closeCadangan();
     await openBackup("W6u");
@@ -1898,7 +1903,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     await cell(0, "k5").fill("77", { timeout: ACT });
     await until(beforeUnloadPrevented);
     await openCadangan();
-    const unsavedOff = await at("s-import").isDisabled({ timeout: ACT });
+    const unsavedOff = await at("dash-import").isDisabled({ timeout: ACT });
     const unsavedReason = await reason();
     await closeCadangan();
     await openScan("W6d");
@@ -1909,10 +1914,10 @@ export async function run({ page, context, baseUrl, timeout }) {
     const extra = structuredClone(backup.data);
     extra.rts.push({ ...extra.rts[0], id: "2027-T1-09", nomorRt: "09" });
     await openDrawer();
-    await at("nav-cadangan").click({ timeout: ACT });
+    await at("nav-dashboard").click({ timeout: ACT });
     await at("s-discard-back").click({ timeout: ACT });
     await at("s-discard-dialog").waitFor({ state: "detached", timeout: ACT });
-    const kept = (await at("s-scan-draft").count()) === 1 && (await at("cadangan-dialog").count()) === 0;
+    const kept = (await at("s-scan-draft").count()) === 1 && (await at("dash-export").count()) === 0;
     const done = await importFile(JSON.stringify(extra), { discard: true });
     return [
       [conflictOff && /bentrok/.test(conflictReason), `nonaktif=${conflictOff} alasan="${conflictReason}"`],
@@ -1926,7 +1931,7 @@ export async function run({ page, context, baseUrl, timeout }) {
     const backup = await exportFile();
     await openCadangan();
     const choose = () =>
-      at("s-import").setInputFiles({ name: "cadangan.json", mimeType: "application/json", buffer: Buffer.from(backup.text, "utf8") }, { timeout: ACT });
+      at("dash-import").setInputFiles({ name: "cadangan.json", mimeType: "application/json", buffer: Buffer.from(backup.text, "utf8") }, { timeout: ACT });
     const shown = (pattern) =>
       until(async () => {
         const text = ((await at("s-import-result").textContent({ timeout: 200 }).catch(() => "")) ?? "").trim();
@@ -1934,7 +1939,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       });
     await choose();
     await shown(/2 dilewati/);
-    const value = await at("s-import").inputValue();
+    const value = await at("dash-import").inputValue();
     await removeStored("2027-T1-03");
     await choose();
     const again = await shown(/1 ditambah/);
@@ -2125,7 +2130,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const options = await at("lk-kelompok").locator("option").count();
       await page.setViewportSize({ width: 390, height: 844 });
       return [
-        [order === "nav-dashboard,nav-cari,nav-ruta-add,nav-cadangan,nav-bantuan", order],
+        [order === "nav-dashboard,nav-cari,nav-ruta-add,nav-bantuan", order],
         [Boolean(first) && /RUTA 01/.test(first) && /1 sampai 10/.test(rejected), `baris="${first}" pesan="${rejected}"`],
         [expanded === "false,true", expanded],
         [summaryShown > 0 && options === 6, `temuan=${summaryShown} opsi=${options}`],
@@ -2295,6 +2300,58 @@ export async function run({ page, context, baseUrl, timeout }) {
     },
   );
 
+  // ---------- N4 (T-078): kartu Ruta dan progres ----------
+  await group(
+    "N4",
+    [
+      "kartu Ruta: 'Ruta didata 1 dari 10', error dan peringatan berlabel teks",
+      "ketuk jumlah error menampilkan ruta bermasalah; baris membuka Ringkasan",
+      "bar progres memakai transform 500 ms; reduced motion tanpa transisi",
+      "lebar 360 px tanpa gulir samping di dua tema, tombol angka >= 44 px",
+    ],
+    async () => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await openApp("N4", { open: false });
+      await seed(2027, 1, "03");
+      await pick(1);
+      await addRt("01");
+      await openDashboard();
+      const didata = await until(async () => {
+        const t = ((await at("dash-didata").textContent()) ?? "").trim();
+        return /1 dari 10/.test(t) ? t : "";
+      });
+      const counts = [await at("dash-error").innerText(), await at("dash-warning").innerText()];
+      const bar = page.locator(`${role("dash-progres")} [data-slot="progress-indicator"]`);
+      const style = () => bar.evaluate((n) => [getComputedStyle(n).transitionProperty, getComputedStyle(n).transitionDuration, n.style.transform].join("|"));
+      const heights = [(await at("dash-error").boundingBox())?.height ?? 0, (await at("dash-warning").boundingBox())?.height ?? 0];
+      // Bar bergerak dua frame sesudah data termuat: tunggu nilainya.
+      await until(async () => (await style()).includes("translateX(-90%)"));
+      const moving = await style();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const reduced = (await until(async () => {
+        const s = await style();
+        return s.startsWith("none|") ? s : "";
+      })) || (await style());
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const layout = [];
+      for (const dark of [false, true]) {
+        await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+        layout.push(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      }
+      await at("dash-error").click({ timeout: ACT });
+      await at("dash-temuan-row").first().click({ timeout: ACT });
+      await at("panel-ringkasan").waitFor({ state: "visible", timeout: ACT });
+      const summary = await at("ringkasan-finding").count();
+      await page.setViewportSize({ width: 390, height: 844 });
+      return [
+        [Boolean(didata) && /[1-9]\d*\s*error/i.test(counts[0]) && /\d+\s*peringatan/i.test(counts[1]), `didata="${didata}" angka=${JSON.stringify(counts)}`],
+        [summary > 0, `temuan=${summary}`],
+        [moving.startsWith("transform|0.5s|") && /translateX\(-90%\)/.test(moving) && reduced.startsWith("none|"), `gerak=${moving} reduced=${reduced}`],
+        [layout.every(Boolean) && Math.min(...heights) >= 43.5, `lebar=${layout} tinggi=${heights}`],
+      ];
+    },
+  );
+
   // ---------- N3 (T-077 putaran 2): review user ----------
   await group(
     "N3",
@@ -2312,7 +2369,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const addHeight = (await at("dash-ruta-add").boundingBox())?.height ?? 0;
       const addPos = await page.evaluate(() => {
         const panel = document.querySelector('[data-role="panel-dashboard"]');
-        const box = panel.querySelector('[data-slot="empty"]').getBoundingClientRect();
+        const box = panel.querySelector('[data-role="dash-konten"]').getBoundingClientRect();
         const add = panel.querySelector('[data-role="dash-ruta-add"]').getBoundingClientRect();
         const nav = panel.querySelector('[data-role="dash-triwulan"]').getBoundingClientRect();
         return { navBottom: nav.bottom, boxTop: box.top, boxBottom: box.bottom, boxLeft: box.left, addTop: add.top, addLeft: add.left };

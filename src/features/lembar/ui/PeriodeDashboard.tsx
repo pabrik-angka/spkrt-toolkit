@@ -26,10 +26,10 @@ export function PeriodeDashboard({
 }: {
   onRutaAdded: (nomor: number) => void
   /** Isi Dashboard, dirender di antara pemilih triwulan dan tombol Tambah RUTA. */
-  children?: ReactNode
+  children?: (status: { loaded: boolean; listError: string; rulesError: string }) => ReactNode
 }) {
   const labelId = useId()
-  const { triwulan, setTriwulan, guard, now, rts, listLoaded, listError } = useLembarInternal()
+  const { triwulan, setTriwulan, guard, now, rts, listLoaded, listError, ruleSet, rulesError } = useLembarInternal()
   const [addOpen, setAddOpen] = useState(false)
   const [pendingTriwulan, setPendingTriwulan] = useState<Triwulan | null>(null)
   const running = defaultTriwulan(now())
@@ -65,7 +65,11 @@ export function PeriodeDashboard({
         />
       </div>
 
-      {children}
+      {children ? (
+        <div data-role="dash-konten">
+          {children({ loaded: listLoaded && (ruleSet !== null || rulesError !== ""), listError, rulesError })}
+        </div>
+      ) : null}
 
       {listLoaded && listError === "" && rts.length === 0 ? (
         <Button type="button" data-role="dash-ruta-add" className="self-start" onClick={() => setAddOpen(true)}>
