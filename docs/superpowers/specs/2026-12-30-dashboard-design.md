@@ -14,7 +14,15 @@ Petugas lapangan langsung melihat progres pendataan dan tidak salah mengisi peri
 - Memilih periode di luar periode berjalan: dialog "Pindah ke Tw III?", "Periode berjalan: Tw I.", [Batal] [Ya, pilih]. Kembali ke periode berjalan tanpa dialog.
 - Baris `nav-periode` di drawer dan pemilih `s-triwulan` di Keterangan ART dihapus. Teks periode di kepala drawer tetap.
 
+## Tambahan review user atas T-077 (D-097, wajib dipertahankan T-078 dan T-084)
+- Kepala drawer: "Triwulan <I-IV> 2027" di bawah nama aplikasi.
+- Dashboard dengan triwulan aktif kosong: tombol Tambah RUTA di bawah keterangan kosong, rata kiri, >= 44 px, dialog yang sama dengan menu.
+- Judul Keterangan ART, Dokumen LK, dan Dokumen S sticky di bawah header aplikasi.
+- Status simpan `utama` berupa toast yang bisa ditutup; `cadangan` dan `gagal` tetap inline.
+- Dokumen LK dan S: tombol Scan Dokumen membuka ScanDialog yang ada.
+
 ## T-078: kartu Ruta dan Cadangan
+- Pakai `PeriodeDashboard` yang sudah ada; jangan membuat pemilih kedua. Kartu dirender sebagai isinya, menggantikan "Belum tersedia"; saat triwulan kosong tombol Tambah RUTA tetap di bawah isi itu, rata kiri.
 - Kartu Ruta: "Ruta didata x dari 10" (ruta nomor 1-10 yang punya baris), bar progres menurut D-095 butir 1-4, jumlah error dan peringatan (tanpa yang `dicek`). Ketuk angka menampilkan ruta bermasalah; tiap baris membuka Ringkasan.
 - Kartu Cadangan: `dash-export`, `dash-import`. Tombol Cadangan di drawer dihapus (D-092).
 - Kartu muncul berurutan dengan Effect Animate UI: fade dan geser, tanpa blur, zoom, atau pantulan.

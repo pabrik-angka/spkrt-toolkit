@@ -100,14 +100,16 @@ export function countLevels(findings: Finding[]): { error: number; warning: numb
 
 **Files:**
 - Create: `src/features/dashboard/ui/DashboardPage.tsx`, `src/features/dashboard/domain/stats.ts`, `src/features/dashboard/index.ts`
-- Modify: `src/app/App.tsx`, `src/features/lembar/ui/KeteranganArt.tsx` (hapus blok Cadangan)
-- Test: `tests/test_dashboard.test.ts`
+- Modify: `src/app/App.tsx`, `src/app/AppDrawer.tsx` (hapus tombol Cadangan, D-092), `src/features/lembar/ui/Cadangan.tsx` (blok lama, D-092)
+- Test: `tests/test_dashboard.test.ts`, `tests/browser/lembar_scenario.mjs`
+
+**Wajib dipertahankan (D-096, D-097):** pemilih `dash-triwulan` di `PeriodeDashboard` (jangan buat pemilih kedua), tombol Tambah RUTA di bawah isi saat triwulan kosong (rata kiri), periode di kepala drawer, judul sticky, toast status `utama`, tombol Scan Dokumen di LK dan S. Animasi kartu dan paket mengikuti spec `2026-12-30-dashboard-design.md` bagian T-078.
 
 **Interfaces (Produces):** `dashboardStats(rts: RtDoc[], findings: (rt: RtDoc) => Finding[]): { didata: number; total: 10; error: number; warning: number }`
 
 - [ ] **Step 1:** Test: ruta tanpa baris tidak dihitung `didata`; ruta nomor > 10 tidak dihitung; error dan peringatan dijumlah lintas ruta tanpa yang `dicek`; `test_architecture` tetap lulus.
 - [ ] **Step 2:** `npm test` — gagal.
-- [ ] **Step 3:** Implementasi: `data-role` `dash-periode` (4 tombol `aria-pressed`), `dash-didata`, `dash-error`, `dash-warning`, `dash-export`, `dash-import`. Ketuk error/peringatan menampilkan daftar ruta bersangkutan, tiap baris membuka Ringkasan.
+- [ ] **Step 3:** Implementasi: `data-role` `dash-didata`, `dash-error`, `dash-warning`, `dash-export`, `dash-import`. Ketuk error/peringatan menampilkan daftar ruta bersangkutan, tiap baris membuka Ringkasan.
 - [ ] **Step 4:** `npm test` dan webcheck (ekspor lalu impor dari Dashboard) lulus.
 
 ### Task 5: Kalender jadwal

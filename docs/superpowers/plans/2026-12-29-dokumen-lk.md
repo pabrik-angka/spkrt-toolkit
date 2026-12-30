@@ -129,6 +129,8 @@ Kasus lain: satuan `kg` + `ons` → `satuanCampur`, `harian` semua null, `jumlah
 
 **Interfaces (Consumes):** `buildLk`, `lkFindings`, `KELOMPOK_LK`, `<HrScan>`, `<HrTable>`
 
+**Wajib dipertahankan (D-091, D-097):** judul sticky "Dokumen LK | RUTA NN", tombol Scan Dokumen, dan dropdown kelompok yang sudah ada (disambungkan, bukan dibuat baru). Sebelum handoff, tanyakan user apakah tombol Scan Dokumen diarahkan ke `<HrScan>`.
+
 - [ ] **Step 1:** Test: dropdown enam opsi berbentuk `01.1 Makanan (N)`; baris cara 2 menampilkan [24] tanpa [17]–[23]; mengisi konversi 1 memunculkan [16]; badge RUTA ikut temuan LK; `didata` naik untuk ruta berisi HR saja.
 - [ ] **Step 2:** `npm test` — gagal.
 - [ ] **Step 3:** Implementasi: atas halaman pemilih hari + scan dan status hari terisi; bawah dropdown kelompok dan satu kartu per baris LK. Kartu memuat kode, nama, cara, pasar (select), [13] + satuan, input [15], [16], [24]; rincian hari [6]–[12] dan [17]–[23] dibuka per kartu dengan tabel yang bisa digulir sendiri. Judul rincian menyebut nomor kolom formulir.
