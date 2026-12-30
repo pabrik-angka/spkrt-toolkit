@@ -6,6 +6,23 @@ import type { ArtCell, ArtColumn, ArtRow } from "./types.ts";
 export const ART_COLUMNS = Object.freeze(Array.from({ length: 13 }, (_, i): ArtColumn => `k${i + 3}`));
 export const UNREADABLE = "?";
 
+/** Nama kolom (3)-(15), dipakai tooltip input tabel ART. */
+export const ART_COLUMN_LABELS: Readonly<Record<ArtColumn, string>> = Object.freeze({
+  k3: "Hubungan dengan Kepala Rumah Tangga",
+  k4: "Jenis Kelamin",
+  k5: "Umur (Tahun)",
+  k6: "Status Perkawinan",
+  k7: "Partisipasi Sekolah",
+  k8: "Jenjang Pendidikan Tertinggi yang Sedang/Pernah Diikuti",
+  k9: "Ijazah/STTB Tertinggi yang Dimiliki",
+  k10: "Sarana Angkutan yang Biasa Digunakan untuk Sekolah",
+  k11: "Cara Pemesanan Sarana Angkutan untuk Sekolah",
+  k12: "Apakah Bekerja dalam Periode Survei",
+  k13: "Status Pekerjaan Utama",
+  k14: "Sarana Angkutan yang Biasa Digunakan untuk Bekerja",
+  k15: "Cara Pemesanan Sarana Angkutan untuk Bekerja",
+});
+
 const isCellNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);

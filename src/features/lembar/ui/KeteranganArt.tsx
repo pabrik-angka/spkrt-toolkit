@@ -288,23 +288,6 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
               }}
             />
 
-            {isDraft ? (
-              <Alert data-role="s-scan-draft" role="status" variant="warning">
-                <AlertDescription className="flex flex-col gap-2">
-                  <span>Hasil scan belum disimpan. Periksa terhadap dokumen, lalu simpan.</span>
-                  <Button
-                    type="button"
-                    data-role="s-scan-save"
-                    disabled={scanBlocked}
-                    className="self-start"
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    Simpan hasil scan
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-
             <fieldset disabled={importing || lockedIds.has(currentRt.id)} className="flex min-w-0 flex-col gap-3">
               <ArtTable
                 rtId={isDraft ? `${currentRt.id}-draft` : currentRt.id}
@@ -322,6 +305,29 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
                 Tambah ART
               </Button>
             </fieldset>
+
+            {isDraft ? (
+              <Alert
+                data-role="s-scan-draft"
+                role="status"
+                variant="warning"
+                className="flex flex-col gap-2 border-l-4 border-l-warning bg-card"
+              >
+                <AlertDescription className="flex flex-wrap items-center gap-2 text-foreground">
+                  <Badge variant="warning">{LEVEL_LABEL.warning}</Badge>
+                  <span>Hasil scan belum disimpan. Periksa terhadap dokumen, lalu simpan.</span>
+                </AlertDescription>
+                <Button
+                  type="button"
+                  data-role="s-scan-save"
+                  disabled={scanBlocked}
+                  className="self-start"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  Simpan hasil scan
+                </Button>
+              </Alert>
+            ) : null}
 
             {currentAnalysis ? (
               <>

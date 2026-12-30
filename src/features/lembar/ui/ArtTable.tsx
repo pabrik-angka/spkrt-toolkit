@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
-import { ART_COLUMNS, parseCell } from "../domain/art-model"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ART_COLUMN_LABELS, ART_COLUMNS, parseCell } from "../domain/art-model"
 import type { ArtCell, ArtColumn, ArtRow } from "../domain/types"
 
 const ARM_MS = 5000
@@ -28,27 +29,58 @@ function ArtCellInput({ id, rtId, index, col, value, onCellChange }: ArtCellInpu
     }
   }, [value, focused, rtId, index])
 
+  // Tooltip mengikuti fokus (Base UI tidak membukanya lewat ketukan); Escape menutupnya sampai fokus berikutnya.
+  const [dismissed, setDismissed] = useState(false)
+  // Batas atas tooltip: bawah judul sticky, agar header dan judul tidak menutupinya.
+  const [topLimit, setTopLimit] = useState(0)
+  const labelId = `${id}-label`
+  const label = ART_COLUMN_LABELS[col]
+
   return (
-    <Input
-      id={id}
-      type="text"
-      inputMode="numeric"
-      autoComplete="off"
-      data-role={`s-cell-${col}`}
-      aria-label={`ART ${index + 1} kolom (${col.slice(1)})`}
-      value={text}
-      onFocus={() => setFocused(true)}
-      onChange={(event) => {
-        const raw = event.target.value
-        setText(raw)
-        onCellChange(index, col, parseCell(raw))
-      }}
-      onBlur={() => {
-        setFocused(false)
-        setText(cellText(value))
-      }}
-      className="px-1 text-center font-mono tabular-nums"
-    />
+    <>
+      <Tooltip
+        open={focused && !dismissed}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason === "escape-key") setDismissed(true)
+        }}
+      >
+        <TooltipTrigger
+          id={id}
+          render={
+            <Input
+              id={id}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              data-role={`s-cell-${col}`}
+              aria-label={`ART ${index + 1} kolom (${col.slice(1)})`}
+              aria-describedby={labelId}
+              value={text}
+              onFocus={(event) => {
+                const title = event.currentTarget.closest('[data-role="panel-art"]')?.querySelector('[data-role="page-title"]')
+                setTopLimit(title?.getBoundingClientRect().bottom ?? 0)
+                setDismissed(false)
+                setFocused(true)
+              }}
+              onChange={(event) => {
+                const raw = event.target.value
+                setText(raw)
+                onCellChange(index, col, parseCell(raw))
+              }}
+              onBlur={() => {
+                setFocused(false)
+                setText(cellText(value))
+              }}
+              className="px-1 text-center font-mono tabular-nums"
+            />
+          }
+        />
+        <TooltipContent collisionPadding={{ top: topLimit, right: 8, bottom: 8, left: 8 }}>{label}</TooltipContent>
+      </Tooltip>
+      <span id={labelId} hidden>
+        {label}
+      </span>
+    </>
   )
 }
 

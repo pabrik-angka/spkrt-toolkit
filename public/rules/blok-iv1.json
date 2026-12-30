@@ -212,6 +212,8 @@
       "label": "Jumlah ART umur < 5 tahun",
       "untuk": "balita",
       "where": { "k": "k5", "op": "lt", "value": 5 }
-    }
+    },
+    { "id": "ART-BEKERJA", "label": "Jumlah ART berstatus Bekerja", "where": { "k": "k12", "op": "eq", "value": 1 } },
+    { "id": "ART-PENGUSAHA", "label": "Jumlah ART berstatus Pengusaha", "where": { "k": "k13", "op": "eq", "value": 2 } }
   ]
 }

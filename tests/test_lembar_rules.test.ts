@@ -125,7 +125,7 @@ const EXPECTED_IDS = [
   "S4-KAWIN-UMUR",
 ];
 
-test("rules/blok-iv1.json lolos validateRuleSet dan sesuai tabel spec (15 aturan, 13 domain, 6 rekap)", () => {
+test("rules/blok-iv1.json lolos validateRuleSet dan sesuai tabel spec (15 aturan, 13 domain, 8 rekap)", () => {
   const file = readRulesFile();
   assert.doesNotThrow(() => validateRuleSet(file));
   assert.equal(file.versi, 1);
@@ -145,7 +145,7 @@ test("rules/blok-iv1.json lolos validateRuleSet dan sesuai tabel spec (15 aturan
     k14: [1, 7],
     k15: [1, 3],
   });
-  assert.deepEqual(file.rekap.map((r) => r.id), ["ART-TOTAL", "ART-LAKI", "ART-PEREMPUAN", "ART-SEKOLAH", "ART-WANITA-DEWASA", "ART-BALITA"]);
+  assert.deepEqual(file.rekap.map((r) => r.id), ["ART-TOTAL", "ART-LAKI", "ART-PEREMPUAN", "ART-SEKOLAH", "ART-WANITA-DEWASA", "ART-BALITA", "ART-BEKERJA", "ART-PENGUSAHA"]);
   const level = Object.fromEntries(file.rules.map((r) => [r.id, r.level]));
   const per = Object.fromEntries(file.rules.map((r) => [r.id, r.per]));
   assert.deepEqual(
@@ -511,7 +511,17 @@ test("computeRekap: sel '?' dilaporkan belum pasti, tidak dihitung diam-diam", (
 test("computeRekap: RT tanpa baris menghasilkan semua jumlah 0 dan tidakPasti 0", () => {
   for (const data of [{ art: [] }, {}]) {
     const rekap = computeRekap(real(), data);
-    assert.equal(rekap.length, 6);
+    assert.equal(rekap.length, 8);
     assert.ok(rekap.every((r) => r.jumlah === 0 && r.tidakPasti === 0));
   }
+});
+
+test("computeRekap: ART Bekerja (k12 = 1) dan Pengusaha (k13 = 2), sel '?' dilaporkan belum pasti", () => {
+  const x = byId(
+    computeRekap(real(), rt(R({ k12: 1, k13: 2 }), R({ k12: 1, k13: 1 }), R({ k12: 2 }), R({ k12: "?", k13: "?" }))),
+  );
+  assert.equal(x["ART-BEKERJA"].label, "Jumlah ART berstatus Bekerja");
+  assert.equal(x["ART-PENGUSAHA"].label, "Jumlah ART berstatus Pengusaha");
+  assert.deepEqual([x["ART-BEKERJA"].jumlah, x["ART-BEKERJA"].tidakPasti], [2, 1]);
+  assert.deepEqual([x["ART-PENGUSAHA"].jumlah, x["ART-PENGUSAHA"].tidakPasti], [1, 1]);
 });

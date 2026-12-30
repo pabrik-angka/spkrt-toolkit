@@ -133,6 +133,13 @@ test("T-077 putaran 2: dialog Tambah RUTA dipakai bersama, toast status, judul h
   assert.match(read("src/app/App.tsx"), /app-header-bar/);
 });
 
+test("T-090: komponen tooltip terpasang berlatar primary dan teks kolom ART disimpan di art-model", () => {
+  const tooltip = fs.readFileSync(path.join(ROOT, "src/components/ui/tooltip.tsx"), "utf8");
+  assert.match(tooltip, /bg-primary/);
+  assert.match(tooltip, /text-primary-foreground/);
+  assert.match(fs.readFileSync(path.join(ROOT, "src/features/lembar/domain/art-model.ts"), "utf8"), /ART_COLUMN_LABELS/);
+});
+
 test("kompatibilitas RT format lama T-038: terbaca utuh beserta dicek dan dipulihkan oleh heal", async () => {
   const primary = createMemoryBackend();
   const secondary = createMemoryBackend();

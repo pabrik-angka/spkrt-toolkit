@@ -926,14 +926,14 @@ export async function run({ page, context, baseUrl, timeout }) {
     );
   await group(
     "U10",
-    ["s-rekap memuat enam s-rekap-item dengan angka data contoh: 5, 2, 3, 1, 2, 2", "sel '?' pada kolom rekap dilaporkan 'belum pasti', tidak dihitung diam-diam"],
+    ["s-rekap memuat delapan s-rekap-item dengan angka data contoh: 5, 2, 3, 1, 2, 2, 0, 0", "sel '?' pada kolom rekap dilaporkan 'belum pasti', tidak dihitung diam-diam"],
     async () => {
       if (u10SetupError) throw new Error(`persiapan gagal: ${u10SetupError}`);
       await at("s-rekap").waitFor({ state: "visible", timeout: ACT });
-      await until(async () => (await at("s-rekap-item").count()) === 6);
+      await until(async () => (await at("s-rekap-item").count()) === 8);
       const base = await rekapMap();
       const num = (id, map) => (map[id] ?? "").match(/(\d+)\s*(\(\+(\d+) belum pasti\))?\s*$/);
-      const wanted = { "ART-TOTAL": 5, "ART-LAKI": 2, "ART-PEREMPUAN": 3, "ART-SEKOLAH": 1, "ART-WANITA-DEWASA": 2, "ART-BALITA": 2 };
+      const wanted = { "ART-TOTAL": 5, "ART-LAKI": 2, "ART-PEREMPUAN": 3, "ART-SEKOLAH": 1, "ART-WANITA-DEWASA": 2, "ART-BALITA": 2, "ART-BEKERJA": 0, "ART-PENGUSAHA": 0 };
       const baseOk = Object.entries(wanted).every(([id, n]) => {
         const m = num(id, base);
         return m && Number(m[1]) === n && !m[2];
@@ -948,7 +948,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       const uncertainOk =
         laki && Number(laki[1]) === 2 && Number(laki[3]) === 1 && perempuan && Number(perempuan[1]) === 2 && Number(perempuan[3]) === 1 && dewasa && Number(dewasa[1]) === 2 && !dewasa[2] && total && Number(total[1]) === 5 && !total[2];
       return [
-        [baseOk && Object.keys(base).length === 6, `rekap=${JSON.stringify(base)}`],
+        [baseOk && Object.keys(base).length === 8, `rekap=${JSON.stringify(base)}`],
         [Boolean(uncertainOk), `laki="${after["ART-LAKI"]}" perempuan="${after["ART-PEREMPUAN"]}" dewasa="${after["ART-WANITA-DEWASA"]}"`],
       ];
     },
@@ -2379,6 +2379,141 @@ export async function run({ page, context, baseUrl, timeout }) {
         [addHeight >= 43.5 && addBelow && addAfter === 0, `tinggi=${addHeight} posisi=${JSON.stringify(addPos)} sesudah=${addAfter}`],
         [art.ok && closeHeight >= 43.5, `${JSON.stringify(art)} tutup=${closeHeight}`],
         [docs.every((d) => d.ok), JSON.stringify(docs)],
+      ];
+    },
+  );
+
+  // ---------- V11 & TT1-TT3 (T-090, D-098): posisi kotak draf dan tooltip nama kolom ----------
+  const COLUMN_LABELS = {
+    k3: "Hubungan dengan Kepala Rumah Tangga",
+    k4: "Jenis Kelamin",
+    k5: "Umur (Tahun)",
+    k6: "Status Perkawinan",
+    k7: "Partisipasi Sekolah",
+    k8: "Jenjang Pendidikan Tertinggi yang Sedang/Pernah Diikuti",
+    k9: "Ijazah/STTB Tertinggi yang Dimiliki",
+    k10: "Sarana Angkutan yang Biasa Digunakan untuk Sekolah",
+    k11: "Cara Pemesanan Sarana Angkutan untuk Sekolah",
+    k12: "Apakah Bekerja dalam Periode Survei",
+    k13: "Status Pekerjaan Utama",
+    k14: "Sarana Angkutan yang Biasa Digunakan untuk Bekerja",
+    k15: "Cara Pemesanan Sarana Angkutan untuk Bekerja",
+  };
+  const tooltip = () => page.locator('[data-slot="tooltip-content"]');
+  const openTooltipRt = async (label) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openApp(label, { open: false });
+    await pick(1);
+    await addRt("01");
+    await at("s-art-add").click({ timeout: ACT });
+  };
+  const tooltipState = (col) =>
+    until(async () => {
+      if ((await tooltip().count()) !== 1) return null;
+      await drainAnimations(tooltip());
+      return page.evaluate((name) => {
+        const tip = document.querySelector('[data-slot="tooltip-content"]');
+        const input = document.querySelector(`[data-role="s-cell-${name}"]`);
+        const t = tip.getBoundingClientRect();
+        const i = input.getBoundingClientRect();
+        const described = input.getAttribute("aria-describedby");
+        const covers = [
+          document.querySelector('[data-role="app-header-bar"]'),
+          document.querySelector('[data-role="panel-art"] [data-role="page-title"]'),
+        ].map((n) => n.getBoundingClientRect().bottom);
+        return {
+          text: tip.textContent.trim(),
+          focused: document.activeElement === input,
+          described: described ? document.getElementById(described)?.textContent : null,
+          label: input.getAttribute("aria-label"),
+          inside: t.left >= 0 && t.right <= window.innerWidth && t.top >= Math.max(...covers) - 1 && t.bottom <= window.innerHeight,
+          placed: t.bottom <= i.top + 1 || t.top >= i.bottom - 1,
+          above: t.bottom <= i.top + 1,
+          width: Math.round(t.width),
+          passThrough: getComputedStyle(tip).pointerEvents === "none",
+        };
+      }, col);
+    });
+
+  await group("V11", ["draf scan: urutan tabel, Tambah ART, kotak s-scan-draft, lalu Rekap; kotak di luar fieldset"], async () => {
+    await openScan("V11");
+    await scanDraft();
+    const order = await page.evaluate(() => {
+      const list = document.querySelector('[data-role="s-art-list"]');
+      const add = document.querySelector('[data-role="s-art-add"]');
+      const box = document.querySelector('[data-role="s-scan-draft"]');
+      const rekap = document.querySelector('[data-role="s-rekap"]');
+      const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return { sorted: after(list, add) && after(add, box) && after(box, rekap), outside: box.closest("fieldset") === null };
+    });
+    return [[order.sorted && order.outside, JSON.stringify(order)]];
+  });
+
+  await group("V12", ["kotak s-scan-draft bergaya kartu Temuan dengan badge Peringatan"], async () => {
+    await openScan("V12");
+    await scanDraft();
+    const box = await page.evaluate(() => {
+      const node = document.querySelector('[data-role="s-scan-draft"]');
+      return {
+        badge: node.querySelector('[data-slot="badge"]')?.textContent.trim() ?? null,
+        stripe: getComputedStyle(node).borderLeftWidth,
+      };
+    });
+    return [[box.badge === "Peringatan" && box.stripe === "4px", JSON.stringify(box)]];
+  });
+
+  await group(
+    "TT1",
+    ["fokus tiap kolom (3)-(15) menampilkan satu tooltip bertulisan persis, di dalam layar 360 px, tanpa mengganggu input", "ketikan tetap masuk, tooltip hilang saat blur dan Escape, Tab membuka tooltip kolom berikutnya"],
+    async () => {
+      await openTooltipRt("TT1");
+      const bad = [];
+      for (const [col, text] of Object.entries(COLUMN_LABELS)) {
+        await cell(0, col).click({ timeout: ACT });
+        const s = await tooltipState(col);
+        const ok =
+          s && s.text === text && s.focused && s.described === text && s.label === `ART 1 kolom (${col.slice(1)})` && s.inside && s.placed && s.width <= 256 && s.passThrough;
+        if (!ok) bad.push({ col, ...s });
+      }
+      await cell(0, "k3").click({ timeout: ACT });
+      await page.keyboard.type("1");
+      const value = await cell(0, "k3").inputValue();
+      await page.keyboard.press("Escape");
+      const escaped = await until(async () => (await tooltip().count()) === 0);
+      await page.keyboard.press("Tab");
+      const next = await tooltipState("k4");
+      await cell(0, "k4").blur();
+      const blurred = await until(async () => (await tooltip().count()) === 0);
+      return [
+        [bad.length === 0, JSON.stringify(bad)],
+        [value === "1" && escaped === true && next?.text === COLUMN_LABELS.k4 && blurred === true, `k3=${value} escape=${escaped} tab=${next?.text} blur=${blurred}`],
+      ];
+    },
+  );
+
+  await group(
+    "TT2",
+    ["input tepat di bawah judul sticky: tooltip tidak tertutup header atau judul", "kontras tooltip >= 4,5:1 di tema terang dan gelap"],
+    async () => {
+      await openTooltipRt("TT2");
+      await page.evaluate(() => {
+        const input = document.querySelector('[data-role="s-cell-k8"]');
+        const title = document.querySelector('[data-role="panel-art"] [data-role="page-title"]');
+        document.querySelector('[data-role="panel-art"]').style.minHeight = "200vh";
+        window.scrollBy(0, input.getBoundingClientRect().top - title.getBoundingClientRect().height - 64 - 4);
+      });
+      await cell(0, "k8").focus();
+      const s = await tooltipState("k8");
+      const ratios = [];
+      for (const dark of [false, true]) {
+        await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+        ratios.push(await ratioOf(tooltip()));
+      }
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await page.setViewportSize({ width: 390, height: 844 });
+      return [
+        [Boolean(s) && s.inside && s.placed && !s.above, JSON.stringify(s)],
+        [ratios.every((r) => r >= 4.5), JSON.stringify(ratios)],
       ];
     },
   );
