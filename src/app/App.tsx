@@ -272,9 +272,12 @@ function AppShell() {
         <Panel view="dashboard" active={route.view === "dashboard"}>
           <div className="flex flex-col gap-4 p-3">
             {route.view === "dashboard" ? (
-              <PeriodeDashboard onRutaAdded={(nomor) => handleNavigate({ view: "art", nomor })} />
-            ) : null}
-            <BelumTersedia />
+              <PeriodeDashboard onRutaAdded={(nomor) => handleNavigate({ view: "art", nomor })}>
+                <BelumTersedia />
+              </PeriodeDashboard>
+            ) : (
+              <BelumTersedia />
+            )}
           </div>
         </Panel>
         <Panel view="bantuan" active={route.view === "bantuan"}>

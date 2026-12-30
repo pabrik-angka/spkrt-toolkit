@@ -2289,6 +2289,15 @@ export async function run({ page, context, baseUrl, timeout }) {
       await openDashboard();
       await at("dash-ruta-add").waitFor({ state: "visible", timeout: ACT });
       const addHeight = (await at("dash-ruta-add").boundingBox())?.height ?? 0;
+      const addPos = await page.evaluate(() => {
+        const panel = document.querySelector('[data-role="panel-dashboard"]');
+        const box = panel.querySelector('[data-slot="empty"]').getBoundingClientRect();
+        const add = panel.querySelector('[data-role="dash-ruta-add"]').getBoundingClientRect();
+        const nav = panel.querySelector('[data-role="dash-triwulan"]').getBoundingClientRect();
+        return { navBottom: nav.bottom, boxTop: box.top, boxBottom: box.bottom, boxLeft: box.left, addTop: add.top, addLeft: add.left };
+      });
+      const addBelow =
+        addPos.navBottom <= addPos.boxTop && addPos.boxBottom <= addPos.addTop && Math.abs(addPos.addLeft - addPos.boxLeft) <= 1;
 
       const brand = [];
       await openDrawer();
@@ -2367,7 +2376,7 @@ export async function run({ page, context, baseUrl, timeout }) {
       await page.setViewportSize({ width: 390, height: 844 });
       return [
         [brand.every(Boolean), JSON.stringify(brand)],
-        [addHeight >= 43.5 && addAfter === 0, `tinggi=${addHeight} sesudah=${addAfter}`],
+        [addHeight >= 43.5 && addBelow && addAfter === 0, `tinggi=${addHeight} posisi=${JSON.stringify(addPos)} sesudah=${addAfter}`],
         [art.ok && closeHeight >= 43.5, `${JSON.stringify(art)} tutup=${closeHeight}`],
         [docs.every((d) => d.ok), JSON.stringify(docs)],
       ];

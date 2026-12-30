@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { PlusIcon } from "lucide-react"
 import { SplitNav } from "@/components/common/SplitNav"
 import {
@@ -20,7 +20,14 @@ const ROMAN = ["I", "II", "III", "IV"] as const
 const QUARTERS: readonly Triwulan[] = [1, 2, 3, 4]
 
 /** Pemilih triwulan aktif di Dashboard dengan konfirmasi saat memilih di luar periode berjalan. */
-export function PeriodeDashboard({ onRutaAdded }: { onRutaAdded: (nomor: number) => void }) {
+export function PeriodeDashboard({
+  onRutaAdded,
+  children,
+}: {
+  onRutaAdded: (nomor: number) => void
+  /** Isi Dashboard, dirender di antara pemilih triwulan dan tombol Tambah RUTA. */
+  children?: ReactNode
+}) {
   const labelId = useId()
   const { triwulan, setTriwulan, guard, now, rts, listLoaded, listError } = useLembarInternal()
   const [addOpen, setAddOpen] = useState(false)
@@ -44,17 +51,21 @@ export function PeriodeDashboard({ onRutaAdded }: { onRutaAdded: (nomor: number)
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <span id={labelId} className="text-sm font-medium text-foreground">
-        Triwulan
-      </span>
-      <SplitNav
-        data-role="dash-triwulan"
-        aria-labelledby={labelId}
-        items={items}
-        value={String(triwulan)}
-        onSelect={handleSelect}
-      />
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <span id={labelId} className="text-sm font-medium text-foreground">
+          Triwulan
+        </span>
+        <SplitNav
+          data-role="dash-triwulan"
+          aria-labelledby={labelId}
+          items={items}
+          value={String(triwulan)}
+          onSelect={handleSelect}
+        />
+      </div>
+
+      {children}
 
       {listLoaded && listError === "" && rts.length === 0 ? (
         <Button type="button" data-role="dash-ruta-add" className="self-start" onClick={() => setAddOpen(true)}>
