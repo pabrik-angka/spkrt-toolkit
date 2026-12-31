@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { dashboardStats } from "../domain/stats"
+import { JadwalCard } from "./JadwalCard"
 
 type Temuan = { level: "error" | "warning"; dicek?: boolean }
 type Ruta = { id: string; nomorRt: string; art: readonly unknown[] }
@@ -122,6 +123,9 @@ export function DashboardPage<T extends Ruta>({
         </section>
       </Kartu>
       <Kartu urutan={1}>
+        <JadwalCard />
+      </Kartu>
+      <Kartu urutan={2}>
         <section data-role="dash-cadangan" aria-label="Cadangan" className="flex flex-col gap-3 rounded-xl border p-4">
           <h2 className="font-heading text-base font-semibold">Cadangan</h2>
           {cadangan}

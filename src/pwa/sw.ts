@@ -121,7 +121,8 @@ sw.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   const scope = sw.registration.scope;
   if (!url.href.startsWith(scope)) return;
-  if (url.href.startsWith(scopeUrl("./data/"))) return;
+  // data/ diurus halaman sendiri, kecuali jadwal.json yang di-precache (T-079).
+  if (url.href.startsWith(scopeUrl("./data/")) && url.href !== scopeUrl("./data/jadwal.json")) return;
   if (url.pathname === new URL("./sw.js", scope).pathname) return;
 
   const key = request.mode === "navigate" ? scopeUrl("./index.html") : request.url;

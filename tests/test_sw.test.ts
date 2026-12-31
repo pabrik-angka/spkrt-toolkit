@@ -228,6 +228,25 @@ test("1 precache menyimpan self.__WB_MANIFEST saja, tanpa URL CDN, ke spkrt-shel
   assert.ok(cacheName2 && cacheName2 !== cacheName, "perubahan manifest harus mengubah hash nama cache");
 });
 
+test("8 data/jadwal.json di-precache dan tersaji offline; berkas data/ lain tidak dicegat (T-079)", async () => {
+  const sw = loadServiceWorker({ manifest: [...DEFAULT_MANIFEST, { url: "data/jadwal.json", revision: "rev-jadwal" }] });
+  await sw.install();
+  sw.setFetch(() => Promise.reject(new TypeError("offline")));
+  const url = `${SCOPE}data/jadwal.json`;
+  const jadwal = await sw.dispatchFetch(url);
+  assert.equal(jadwal.intercepted, true);
+  assert.equal(await jadwal.response!.text(), `v1 ${url}`);
+  for (const lain of ["data/hierarchy.json", "data/master-komoditas.sqlite", "data/jadwal.json.bak"]) {
+    assert.equal((await sw.dispatchFetch(`${SCOPE}${lain}`)).intercepted, false, lain);
+  }
+});
+
+test("9 konfigurasi precache hanya mengecualikan data/ selain jadwal.json (T-079)", () => {
+  const config = fs.readFileSync(path.join(ROOT, "vite.config.ts"), "utf8");
+  assert.match(config, /entry\.url === 'data\/jadwal\.json'/);
+  assert.doesNotMatch(config, /'data\/(\*\*|!)/);
+});
+
 test("2 install gagal bila satu aset precache gagal diambil (atomik)", async () => {
   const ok = versioned("v1");
   const sw = loadServiceWorker({

@@ -1,6 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dashboardStats } from "../src/features/dashboard/domain/stats.ts";
+import { acaraPada, parseJadwal } from "../src/features/dashboard/domain/jadwal.ts";
+
+// Zona di timur UTC: tengah malam lokal masih tanggal sebelumnya menurut UTC.
+process.env.TZ = "Asia/Jakarta";
+
+test("parseJadwal membuang tanggal tak sah, judul kosong, dan baris rusak", () => {
+  const sah = { tanggal: "2027-02-28", judul: "Sah" };
+  const hasil = parseJadwal([
+    sah,
+    { tanggal: "2027-02-30", judul: "Tanggal tak ada" },
+    { tanggal: "2027-2-1", judul: "Format salah" },
+    { tanggal: "2027-03-01", judul: "   " },
+    { tanggal: "2027-03-01" },
+    { judul: "Tanpa tanggal" },
+    null,
+    "teks",
+  ]);
+  assert.deepEqual(hasil, [sah]);
+});
+
+test("parseJadwal: masukan bukan array menjadi []", () => {
+  for (const raw of [null, undefined, {}, "[]", 1]) assert.deepEqual(parseJadwal(raw), []);
+});
+
+test("acaraPada memakai tanggal lokal, bukan UTC", () => {
+  const list = [
+    { tanggal: "2027-01-14", judul: "Kemarin" },
+    { tanggal: "2027-01-15", judul: "Hari ini" },
+  ];
+  for (const jam of [0, 23]) {
+    assert.deepEqual(acaraPada(list, new Date(2027, 0, 15, jam, 30)), [list[1]]);
+  }
+});
 
 type Temuan = { level: "error" | "warning"; dicek?: boolean };
 const rt = (nomorRt: string, baris: number, temuan: Temuan[] = []) => ({

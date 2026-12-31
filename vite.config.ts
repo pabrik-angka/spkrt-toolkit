@@ -21,7 +21,14 @@ export default defineConfig({
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,woff,woff2,json,wasm}'],
         // worker1 dibawa paket sqlite-wasm, tetapi db-worker memakai API oo1 (D-084).
-        globIgnores: ['data/**', '**/node_modules/**', '**/sqlite3-worker1-bundler-friendly-*.js'],
+        globIgnores: ['**/node_modules/**', '**/sqlite3-worker1-bundler-friendly-*.js'],
+        // Dari data/ hanya jadwal.json yang di-precache (T-079). Pola !() di globIgnores ikut membuang jadwal.json.
+        manifestTransforms: [
+          (entries) => ({
+            manifest: entries.filter((entry) => !entry.url.startsWith('data/') || entry.url === 'data/jadwal.json'),
+            warnings: [],
+          }),
+        ],
       },
     }),
   ],

@@ -674,14 +674,14 @@ export async function run({ page, context, baseUrl, timeout }) {
     ];
   });
 
-  await check("B3", "cache spkrt-shell-v14 terhapus saat aktivasi, spkrt-data-v1 selamat, dan cache shell tanpa /data/", async () => {
+  await check("B3", "cache spkrt-shell-v14 terhapus saat aktivasi, spkrt-data-v1 selamat, dan dari /data/ hanya jadwal.json", async () => {
     const r = await inspectShell();
     const data = r.paths.filter((p) => p.startsWith("/data/"));
     return [
       r.shells.length === 1 &&
         !r.keys.includes(OLD_SHELL_CACHE) &&
         r.keys.includes(DATA_CACHE) &&
-        data.length === 0,
+        data.join(",") === "/data/jadwal.json",
       `keys=${r.keys} data=${data}`,
     ];
   });
@@ -870,6 +870,22 @@ export async function run({ page, context, baseUrl, timeout }) {
       probeFailed && swBlocked > before && reply?.ok === false && r.shells.length === 1 && r.missing.length === 0,
       `probeFailed=${probeFailed} balasan=${JSON.stringify(reply)} request SW yang digagalkan=${swBlocked - before} shells=${r.shells} missing=${r.missing}`,
     ];
+  });
+
+  await check("C9", "Dashboard offline: kartu Jadwal memuat jadwal.json dari cache", async () => {
+    await openDrawer();
+    await page.locator(role("nav-dashboard")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
+    await page.waitForFunction(
+      () => document.querySelector('[data-role="dash-acara"]')?.textContent?.includes("Tidak ada acara."),
+      null,
+      { timeout },
+    );
+    const acara = await text("dash-acara");
+    await openDrawer();
+    await page.locator(role("nav-cari")).click({ timeout: ACT_MS });
+    await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
+    return [!acara.includes("tidak bisa dimuat"), acara];
   });
 
   // ---------- Fase D: online lagi ----------

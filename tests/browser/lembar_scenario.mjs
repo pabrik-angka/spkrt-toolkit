@@ -2596,6 +2596,84 @@ export async function run({ page, context, baseUrl, timeout }) {
     },
   );
 
+  // ---------- K1-K2 (T-079, D-086): kartu Jadwal ----------
+  const jadwalUrl = `${baseUrl}/data/jadwal.json`;
+  const dua = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const hariIni = `${now.getFullYear()}-${dua(now.getMonth() + 1)}-${dua(now.getDate())}`;
+  const openJadwal = async (label, body) => {
+    await page.unroute(jadwalUrl).catch(() => {});
+    await page.route(jadwalUrl, (route) => route.fulfill({ status: 200, contentType: "application/json", body }));
+    await openApp(label);
+    await at("dash-jadwal").waitFor({ state: "visible", timeout: ACT });
+  };
+  const acaraText = async () => ((await at("dash-acara").textContent()) ?? "").trim();
+
+  await group(
+    "K1",
+    [
+      "kartu Jadwal di antara Ruta dan Cadangan; awal hari ini; baris rusak dilewati",
+      "tanggal berjadwal bertitik dan ber-aria-label; tanggal lain menampilkan 'Tidak ada acara.'",
+      "sel tanggal dan tombol bulan >= 44 px, 360 px tanpa gulir samping di dua tema",
+      "geser bulan dan pilih tanggal tidak mengubah periode aktif",
+    ],
+    async () => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await openJadwal(
+        "K1",
+        JSON.stringify([{ tanggal: hariIni, judul: "Acara uji" }, { tanggal: "2027-02-30", judul: "Rusak" }, { judul: "Tanpa tanggal" }]),
+      );
+      await until(async () => (await acaraText()).includes("Acara uji"));
+      const first = await acaraText();
+      const order = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-role="dash-ruta"], [data-role="dash-jadwal"], [data-role="dash-cadangan"]')].map((n) => n.getAttribute("data-role")).join(","),
+      );
+      const today = page.locator(`${role("dash-jadwal")} td[data-today="true"]`).first();
+      const dot = await today.evaluate((td) => getComputedStyle(td, "::after").width);
+      const aria = (await today.locator("button").getAttribute("aria-label")) ?? "";
+      const layout = [];
+      for (const dark of [false, true]) {
+        await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+        layout.push(
+          await page.evaluate(() => {
+            const card = document.querySelector('[data-role="dash-jadwal"]');
+            const sizes = [...card.querySelectorAll("table button, nav button")].map((n) => n.getBoundingClientRect());
+            return {
+              min: Math.min(...sizes.map((r) => Math.min(r.width, r.height))),
+              scroll: document.documentElement.scrollWidth,
+              inner: window.innerWidth,
+              clipped: card.scrollWidth > card.clientWidth,
+            };
+          }),
+        );
+      }
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      const pressed = () => page.locator(`${role("dash-triwulan")} button[aria-pressed="true"]`).getAttribute("data-triwulan");
+      const before = await pressed();
+      await page.locator(`${role("dash-jadwal")} td:not([data-today]):not([data-outside]) button`).first().click({ timeout: ACT });
+      const other = await acaraText();
+      await page.locator(`${role("dash-jadwal")} button[aria-label="Bulan berikutnya"]`).click({ timeout: ACT });
+      await page.locator(`${role("dash-jadwal")} td:not([data-outside]) button`).nth(10).click({ timeout: ACT });
+      const after = await pressed();
+      await page.setViewportSize({ width: 390, height: 844 });
+      return [
+        [order === "dash-ruta,dash-jadwal,dash-cadangan" && first.includes("Acara uji") && !first.includes("Rusak"), `urutan=${order} acara="${first}"`],
+        [dot === "6px" && aria.includes("ada acara") && other.includes("Tidak ada acara."), `titik=${dot} aria="${aria}" lain="${other}"`],
+        [layout.every((l) => l.min >= 43.5 && l.scroll <= l.inner && !l.clipped), JSON.stringify(layout)],
+        [before === after, `periode=${before}/${after}`],
+      ];
+    },
+  );
+
+  await group("K2", ["jadwal.json rusak: pesan galat di kartu, Dashboard tetap tampil"], async () => {
+    await openJadwal("K2", "{rusak");
+    await until(async () => (await acaraText()).includes("tidak bisa dimuat"));
+    const text = await acaraText();
+    const cards = [await at("dash-ruta").isVisible(), await at("dash-cadangan").isVisible()];
+    await page.unroute(jadwalUrl);
+    return [[text.includes("tidak bisa dimuat") && cards.every(Boolean), `acara="${text}" kartu=${cards}`]];
+  });
+
   // ---------- G1: sinyal browser ----------
   const iconDecodes = await page
     .evaluate(async (urls) => {

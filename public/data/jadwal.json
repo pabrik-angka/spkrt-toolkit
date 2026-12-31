@@ -1,0 +1,11 @@
+[
+  { "tanggal": "2027-01-01", "jenis": "BL", "judul": "Menyerahkan dokumen BL dan BLp (bulan ke-1) ke 10 responden dan menjelaskan tata cara pengisian dokumen" },
+  { "tanggal": "2027-01-04", "jenis": "HR", "judul": "M1: Pendataan HR, target 2 Ruta" },
+  { "tanggal": "2027-01-11", "jenis": "HR", "judul": "M2: Pendataan HR, target 2 Ruta" },
+  { "tanggal": "2027-01-15", "jenis": "BL", "judul": "Mengunjungi responden dan memeriksa hasil pengisian BL dan BLp (bulan ke-1)" },
+  { "tanggal": "2027-01-18", "jenis": "HR", "judul": "M3: Pendataan HR, target 3 Ruta" },
+  { "tanggal": "2027-01-25", "jenis": "HR", "judul": "M4: Pendataan HR, target 3 Ruta" },
+  { "tanggal": "2027-02-01", "jenis": "BL", "judul": "Mengambil BL dan BLp (bulan ke-1) dan menyerahkan BL dan BLp (bulan ke-2)" },
+  { "tanggal": "2027-02-15", "jenis": "BL", "judul": "Mengunjungi responden dan memeriksa hasil pengisian BL dan BLp (bulan ke-2)" },
+  { "tanggal": "2027-03-01", "jenis": "BL", "judul": "Mengambil BL dan BLp (bulan ke-2) dan menyerahkan BL dan BLp (bulan ke-3)" }
+]
