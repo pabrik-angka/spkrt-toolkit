@@ -25,149 +25,132 @@
 3. Baris dengan `kode` `01xxxxxxxx` atau `10xxxxxxxx` pada sumber **Dokumen BL**, atau baris dengan `kode` di luar `011–015`/`101` pada sumber **Dokumen HR**, harus ditahan oleh guard agar salah pilih sumber tidak lolos diam-diam (diuji di Task 3 & Task 4).
 4. Baris BL dengan `kodeTerbaca` 10 digit dari kotak formulir harus terverifikasi terhadap DB dan tetap dapat diisi otomatis bila kata nama cocok (tanpa terhalang `kualitas === ""`), namun tidak boleh otomatis mengisi kode bila `jenis` bertentangan (diuji di Task 3).
 5. Membuka layar awal **Pencarian Kode** tidak boleh mengaktifkan `LembarProvider` (IndexedDB / fetch `blok-iv1.json`) sampai Scan Dokumen benar-benar dibuka (diuji di Task 4).
+6. Kode hasil baca Gemini tidak boleh menjadi kode terpilih tanpa verifikasi DB (diuji di Task 3).
+7. Harga `15.000,00` tidak boleh menjadi `1500000` (diuji di Task 1).
+8. Menambah lembar HR melewati 200 baris harus ditolak, bukan dipotong diam-diam (diuji di Task 2).
 
 ---
 
-### Task 1: Model HR (`hr-model.ts`), Model BL (`bl-model.ts`), dan `RtDoc` `versi: 2` (`rt-store.ts`)
+### Task 1: Pengubah baris scan ke model HR/BL dan operasi lembar BL (T-085)
+
+**Prasyarat:** T-096 done.
+
+**Sudah ada di `main`, jangan dibuat ulang:** `hr-model.ts` (`splitJumlah`, `parseRupiah`, `normalizeSatuan`, `createEmptyLk`, `normalizeLk`), `bl-model.ts` (`parseInteger`, `parseJumlah`, `parseKode`, `normalizeSatuan`, `normalizeBlRow`, `normalizeBlData`, `setBlLembar`, `removeBlLembar`), tipe `LkData`/`BlData`, dan `rt-store.ts` (`lk`, `bl`, ekspor versi 2, bentrok) dari T-041 dan T-081.
 
 **Files:**
-- Create: `src/features/lembar/domain/hr-model.ts`, `src/features/lembar/domain/bl-model.ts`, `tests/test_lk_model.test.ts`, `tests/test_lembar_bl_model.test.ts`
-- Modify: `src/features/lembar/domain/types.ts`, `src/features/lembar/data/rt-store.ts`, `tests/test_lembar_store.test.ts`
+- Modify: `src/features/lembar/domain/hr-model.ts`, `src/features/lembar/domain/bl-model.ts`, `tests/test_lk_model.test.ts`, `tests/test_lembar_bl_model.test.ts`
 
-**Interfaces:**
-- Consumes: `UNREADABLE` dari `./art-model.ts`; `formatNomorRuta` dari `./ruta.ts`.
-- Produces (`hr-model.ts`):
-  - `export type Hari = 1 | 2 | 3 | 4 | 5 | 6 | 7`
-  - `export type HrEntry = { kode: string | null; nama: string; namaKual: string; jumlah: number | null; satuan: string; nilai: number | null; cara: 1 | 2 | null; pasar: 1 | 2 | 3 | 4 | 5 | null }`
-  - `export type LkData = { hari: Partial<Record<Hari, HrEntry[]>>; konversi: Record<string, number>; pasar: Record<string, number> }`
-  - `splitJumlah(text: unknown): { jumlah: number | null; satuan: string }`
-  - `parseRupiah(text: unknown): number | null`
-  - `normalizeSatuan(text: unknown): string`
-  - `createEmptyLk(): LkData`
-  - `normalizeLk(raw: unknown): LkData`
-  - `toHrEntries(rows: readonly { kode?: string | null; masterNama?: string; masterKual?: string; jenis?: string; kualitas?: string; jumlah?: string; nilai?: string; cara?: string; pasar?: string }[]): HrEntry[]`
-- Produces (`bl-model.ts`):
-  - `export type BulanBl = 1 | 2`
-  - `export const BL_COLUMNS: readonly ["tgl", "no", "kode", "nama", "jumlah", "satuan", "harga", "nilai", "cara", "pasar"]`
-  - `export type BlRow = { tgl: number | "?" | null; no: number | "?" | null; kode: string; nama: string; jumlah: number | "?" | null; satuan: string; harga: number | "?" | null; nilai: number | "?" | null; cara: number | "?" | null; pasar: number | "?" | null }`
-  - `export type BlLembar = { bulan: BulanBl; lembar: number; diubah: string; rows: BlRow[] }`
-  - `export type BlData = Record<string, BlLembar>`
-  - `blKey(bulan: BulanBl, lembar: number): string`
-  - `parseInteger(text: unknown): number | "?" | null`
-  - `parseJumlah(text: unknown): number | "?" | null`
-  - `parseKode(text: unknown): string`
-  - `normalizeBlRow(raw: unknown): BlRow`
-  - `normalizeBlData(raw: unknown): BlData`
-  - `nextBlLembarNumber(bl: BlData, bulan: BulanBl): number`
-  - `setBlLembar(rt: RtDoc, bulan: BulanBl, lembar: number, rows: BlRow[], now?: () => Date): RtDoc`
-  - `replaceBlBulan(rt: RtDoc, bulan: BulanBl, rows: BlRow[], now?: () => Date): RtDoc`
+**Interfaces (Produces):**
+- `hr-model.ts`: `MAX_ENTRI_HARI = 200` (mengekspor batas yang sudah dipakai `normalizeLk`) dan `toHrEntries(rows: readonly { kode?: string | null; masterNama?: string; masterKual?: string; jenis?: string; kualitas?: string; jumlah?: string; nilai?: string; cara?: string; pasar?: string }[]): HrEntry[]`
+- `bl-model.ts`:
+  - `nextBlLembarNumber(bl: BlData, bulan: BulanBl): number` (nomor terbesar bulan itu + 1; kosong = 1)
+  - `replaceBlBulan(rt: RtDoc, bulan: BulanBl, rows: BlRow[], now?: () => Date): RtDoc` (hapus semua lembar bulan itu beserta kunci `dicek`-nya lewat `removeBlLembar`, lalu `setBlLembar` nomor 1)
   - `toBlRows(rows: readonly { tgl?: string; no?: string; kode?: string | null; jenis?: string; kualitas?: string; jumlah?: string; harga?: string; nilai?: string; cara?: string; pasar?: string }[]): BlRow[]`
-- Produces (`types.ts` & `rt-store.ts`):
-  - `RtDoc` menambah `lk: LkData; bl: BlData;`
-  - `EXPORT_VERSION = 2` (impor menerima `1` dan `2`), `sameContent` membandingkan `[art, dicek, lk, bl]`.
 
-- [ ] **Step 1: Tulis tes unit merah (`test_lk_model.test.ts`, `test_lembar_bl_model.test.ts`, dan pembaruan `test_lembar_store.test.ts`)**
+**Aturan pemetaan:**
+- `toHrEntries`: `nama` = `masterNama || jenis`, `namaKual` = `masterKual || kualitas`; `jumlah`/`satuan` dari `splitJumlah`; `nilai` dari `parseRupiah`; `cara` hanya 1-2, `pasar` hanya 1-5, selain itu `null`.
+- `toBlRows`: `nama` = `jenis` + `kualitas` (maks 120). Kolom `jumlah` dipisah dengan `splitJumlah`; teks terisi yang jumlahnya tak pasti menjadi `"?"`, teks kosong `null`; `satuan` lewat `normalizeSatuan` milik BL (huruf besar; sinonim HR ikut berlaku, mis. "gram" menjadi "G").
+- `toBlRows`: `harga` dan `nilai` memakai `parseRupiah`, BUKAN `parseInteger` (kosong `null`, tak terbaca `"?"`). `tgl`, `no`, `cara`, `pasar` memakai `parseInteger`.
+- Kedua fungsi membuang baris yang seluruh isinya kosong dan membatasi 200 baris.
+- `setBlCell` (edit manual) memakai cara baca yang sama untuk `harga` dan `nilai`: kosong `null`, selain itu `parseRupiah`, gagal `"?"`. Satu pembantu dipakai bersama `toBlRows`. Nilai bukan teks tetap diteruskan seperti sekarang.
 
-Di `tests/test_lk_model.test.ts`:
-- `splitJumlah("2 kg") -> { jumlah: 2, satuan: "kg" }`, `"2,5 Kg." -> { jumlah: 2.5, satuan: "kg" }`, `"1/2 kg" -> { jumlah: 0.5, satuan: "kg" }`, `"1.500 gr" -> { jumlah: 1500, satuan: "g" }`, `"secukupnya" -> { jumlah: null, satuan: "secukupnya" }`.
-- `parseRupiah("Rp 15.000,-") === 15000`, `parseRupiah("?") === null`.
-- `normalizeSatuan("Kilogram") === "kg"`, `"gram"/"gr" -> "g"`, `"liter"/"ltr" -> "l"`.
-- `toHrEntries` memakai `masterNama`/`masterKual` dan fallback ke `jenis`/`kualitas`; `cara` di luar `1..2` -> `null`; `pasar` di luar `1..5` -> `null`; baris kosong seluruhnya dibuang.
+- [ ] **Step 1: Tambah tes merah**
 
-Di `tests/test_lembar_bl_model.test.ts`:
-- `parseInteger("125,000") === 125000`, `"2.500.000" === 2500000`, `"" === null`, `"abc" === "?"`.
-- `parseJumlah("1,5") === 1.5`, `"0.25" === 0.25`, `"" === null`, `"kg" === "?"`.
-- `parseKode("121 100 5001") === "1211005001"`, `"" === ""`, `"12110O5001" === "?"`.
-- `toBlRows` menggabungkan `jenis` + `kualitas` menjadi `nama` maks 120 karakter, membuang `keterangan`, membatasi 200 baris.
-- `nextBlLembarNumber`: jika `bl` berisi `"1-1"` dan `"1-3"`, mengembalikan `4`; untuk bulan `2` kosong mengembalikan `1`.
-- `replaceBlBulan(rt, 1, rows)` menghapus `"1-1"`, `"1-2"`, menyimpan `"1-1"` baru, dan mempertahankan `"2-1"` serta `art`/`lk` tidak berubah.
+`test_lk_model.test.ts`: aturan `toHrEntries` di atas, termasuk `jumlah: "2 x 500 gr"` menjadi `jumlah: null`.
 
-Di `tests/test_lembar_store.test.ts`:
-- Perbarui ekspektasi kunci `createRt` (baris 137) dan `normalizeRt` (baris 220) agar memuat `lk` dan `bl`, serta ekspektasi `EXPORT_VERSION` `versi: 2` (baris 489, 551 ubah uji versi asing ke `versi: 3`, baris 619).
-- Tambah tes: dokumen `versi: 1` tanpa `lk`/`bl` tetap terimpor (`lk` kosong, `bl: {}`); ekspor `versi: 2` pulang-pergi mempertahankan `lk` dan `bl`; dua salinan di `createFallbackBackend` yang hanya berbeda di `lk` atau `bl` tercatat di `conflicts()`.
+`test_lembar_bl_model.test.ts`:
+- `toBlRows`: `jumlah: "1 BULAN"` menjadi `jumlah: 1, satuan: "BULAN"`; `"2 x 500 gr"` menjadi `jumlah: "?"`; `""` menjadi `null`.
+- `toBlRows`: `harga: "15.000,00"` dan `"Rp 15.000,-"` menjadi `15000`; `"1.000,500"` menjadi `"?"`.
+- `nextBlLembarNumber`: `"1-1"` dan `"1-3"` memberi `4`; bulan 2 kosong memberi `1`.
+- `replaceBlBulan`: menghapus `"1-1"`, `"1-2"` dan kunci `dicek`-nya; `"2-1"`, `art`, `lk` tidak berubah.
+- `setBlCell` kolom `harga` dan `nilai`: `"15.000,00"` menjadi `15000`; `"1.000,500"` menjadi `"?"`; `""` menjadi `null`. Tes lama tetap lulus tanpa diubah.
 
-- [ ] **Step 2: Jalankan tes dan pastikan merah tepat pada modul/fitur baru**
+- [ ] **Step 2: Jalankan dan pastikan merah**
 
-Run: `node --test tests/test_lk_model.test.ts tests/test_lembar_bl_model.test.ts tests/test_lembar_store.test.ts`
-Expected: FAIL karena `hr-model.ts`, `bl-model.ts`, dan `lk`/`bl` di `rt-store.ts` belum ada.
+Run: `node --test tests/test_lk_model.test.ts tests/test_lembar_bl_model.test.ts`
+Expected: tes lama PASS, tes baru FAIL karena fungsi belum diekspor.
 
-- [ ] **Step 3: Implementasikan `hr-model.ts`, `bl-model.ts`, `types.ts`, dan pembaruan `rt-store.ts`**
+- [ ] **Step 3: Implementasikan fungsi di atas**
 
-- Pastikan semua impor di `domain/` dan `data/` relatif berakhiran `.ts` tanpa React.
-- Pada `rt-store.ts`: `EXPORT_VERSION = 2`, `parseImport` menerima `data.versi !== 1 && data.versi !== 2`, `sameContent` membandingkan `JSON.stringify([a.art, a.dicek, a.lk, a.bl])`. `normalizeRt` membuang properti di luar model (`nama`, `alamat`, `keterangan`).
-
-- [ ] **Step 4: Jalankan verifikasi**
+- [ ] **Step 4: Verifikasi**
 
 Run: `npm run typecheck && npm test`
-Expected: `typecheck` exit 0; seluruh `tests/*.test.ts` (termasuk `test_architecture.test.ts`) PASS.
+Expected: exit 0, semua PASS.
 
-- [ ] **Step 5: Stage berkas Task 1**
+- [ ] **Step 5: Stage**
 
-Run: `git add -- src/features/lembar/domain/hr-model.ts src/features/lembar/domain/bl-model.ts src/features/lembar/domain/types.ts src/features/lembar/data/rt-store.ts tests/test_lk_model.test.ts tests/test_lembar_bl_model.test.ts tests/test_lembar_store.test.ts`
+Run: `git add -- src/features/lembar/domain/hr-model.ts src/features/lembar/domain/bl-model.ts tests/test_lk_model.test.ts tests/test_lembar_bl_model.test.ts`
 
 ---
 
-### Task 2: `LembarProvider.saveScanToRt`, Ringkasan Bentrok `RtConflict`, dan Ekspor Fitur
+### Task 2: `LembarProvider.saveScanToRt`, ringkasan bentrok, dan ekspor fitur (T-086)
+
+**Sudah ada di `main`:** `sameContent` di `rt-store.ts` dan perbandingan `acknowledge` di `LembarProvider.tsx` sudah mencakup `lk` dan `bl`; `RtConflict.tsx` sudah menyebut jumlah hari HR terisi.
 
 **Files:**
+- Create: `src/features/lembar/domain/scan-apply.ts`, `tests/test_lembar_save_scan.test.ts`
 - Modify: `src/features/lembar/domain/types.ts`, `src/features/lembar/ui/LembarProvider.tsx`, `src/features/lembar/ui/RtConflict.tsx`, `src/features/lembar/index.ts`
-- Create: `tests/test_lembar_save_scan.test.ts`
-- Test: `tests/test_lembar_view.test.ts`, `tests/test_architecture.test.ts`
 
 **Interfaces:**
-- Consumes: `Hari`, `HrEntry`, `BulanBl`, `BlRow`, `replaceBlBulan`, `setBlLembar`, `nextBlLembarNumber`, `createRt`, `formatNomorRuta`, `TAHUN` (Task 1).
+- Consumes: `MAX_ENTRI_HARI`, `toHrEntries`, `toBlRows`, `nextBlLembarNumber`, `replaceBlBulan` (Task 1); `setBlLembar`, `createRt`, `formatNomorRuta`, `TAHUN`.
 - Produces:
-  - `SaveScanPayload` di `types.ts` & diekspor di `src/features/lembar/index.ts`:
-    `{ nomorRt: number; source: "hr"; hari: Hari; mode: "append" | "replace"; entries: HrEntry[] } | { nomorRt: number; source: "bl"; bulan: BulanBl; mode: "append" | "replace"; rows: BlRow[] }`
-  - `SaveScanResult = { ok: true; id: string } | { ok: false; reason: string }`
+  - `types.ts`: `SaveScanPayload = { nomorRt: number; source: "hr"; hari: Hari; mode: "append" | "replace"; entries: HrEntry[] } | { nomorRt: number; source: "bl"; bulan: BulanBl; mode: "append" | "replace"; rows: BlRow[] }`; `SaveScanResult = { ok: true; id: string } | { ok: false; reason: string }`
+  - `scan-apply.ts`: `applyScanPayload(rt: RtDoc, payload: SaveScanPayload, now?: () => Date): RtDoc`. HR `append` yang membuat satu hari melebihi `MAX_ENTRI_HARI` melempar `RangeError` (tanpa ini `normalizeLk` memotong baris diam-diam saat dimuat ulang).
   - `LembarApi.saveScanToRt(payload: SaveScanPayload): Promise<SaveScanResult>`
-  - `src/features/lembar/index.ts` mengekspor ulang `toHrEntries`, `toBlRows`, `type SaveScanPayload`, `type SaveScanResult`, `type Hari`, `type BulanBl`.
+  - `index.ts` mengekspor `toHrEntries`, `toBlRows`, dan tipe `SaveScanPayload`, `SaveScanResult`, `Hari`, `BulanBl`.
 
 - [ ] **Step 1: Tulis tes merah `tests/test_lembar_save_scan.test.ts`**
 
-Menguji helper murni aplikasi payload simpan scan pada `RtDoc` (ekspor fungsi murni `applyScanPayload(rt: RtDoc, payload: SaveScanPayload, now?: () => Date): RtDoc` dari `LembarProvider.tsx` atau `domain/scan-apply.ts` agar dapat diuji di Node tanpa DOM):
-- HR `append`: menambah `entries` ke `lk.hari[2]` yang sudah ada; HR `replace`: mengganti `lk.hari[2]` tanpa mengubah `lk.hari[1]`.
-- BL `append`: menambah ke lembar berikutnya (`"1-2"` jika `"1-1"` sudah ada); BL `replace`: menghapus `"1-1"`, `"1-2"`, menyimpan `"1-1"` baru, dan membiarkan `"2-1"` utuh.
-- Periksa `LembarProvider.tsx` memiliki `saveScanToRt` (auto-buat RUTA jika `nomorRt` belum ada di `triwulan` aktif, tolak jika `isBlocked(id)`, dan `sameContent` mencakup `lk` serta `bl` pada `acknowledge`).
+- HR `append` menambah ke `lk.hari[2]`; `replace` mengganti `lk.hari[2]` tanpa mengubah `lk.hari[1]`.
+- HR `append` 150 + 60 baris melempar `RangeError` dan `rt` asal tidak berubah.
+- BL `append` menulis `"1-2"` bila `"1-1"` ada; `replace` menyisakan `"1-1"` baru dan membiarkan `"2-1"`.
 
-- [ ] **Step 2: Jalankan tes dan pastikan merah**
+- [ ] **Step 2: Jalankan dan pastikan merah**
 
 Run: `node --test tests/test_lembar_save_scan.test.ts`
-Expected: FAIL karena `applyScanPayload` / `saveScanToRt` belum ada.
+Expected: FAIL karena `scan-apply.ts` belum ada.
 
-- [ ] **Step 3: Implementasikan `saveScanToRt`, perbarui `sameContent` di `LembarProvider.tsx`, `RtConflict.tsx`, dan `index.ts`**
+- [ ] **Step 3: Implementasikan**
 
-- Di `LembarProvider.tsx`:
-  - `acknowledge` memakai `[shown.art, shown.dicek, shown.lk, shown.bl]` vs `[utama.art, utama.dicek, utama.lk, utama.bl]`.
-  - `saveScanToRt(payload)`: `await gate.promise; await refreshPromiseRef.current;`. Jika `importingRef.current`, kembalikan `{ ok: false, reason: "Sedang mengimpor data." }`. Cari RT dengan `tahun === TAHUN && triwulan === period && Number(rt.nomorRt) === payload.nomorRt`. Jika tidak ada, buat `createRt({ tahun: TAHUN, triwulan: period, nomorRt: formatNomorRuta(payload.nomorRt), now })`, masukkan ke `rtMapRef`, lalu lanjut simpan; jika ada dan `isBlocked(existing.id)`, kembalikan `{ ok: false, reason: ... }`. Simpan lewat `saveRtWith(applyScanPayload(target, payload, now))` dan kembalikan `{ ok: true, id }` (atau `{ ok: false, reason: "Gagal menyimpan data ke perangkat." }` bila `false`).
-- Di `RtConflict.tsx`: `summary(rt)` meringkas jumlah baris ART, total entri HR (`lk`), dan jumlah lembar BL (`bl`).
+`saveScanToRt`: tunggu `gate.promise` dan `refreshPromiseRef.current`. Tolak dengan alasan bila sedang impor, `nomorRt` di luar 1-10, atau `isBlocked(id)`. Cari RT triwulan aktif; bila tidak ada, buat dengan `createRt` dan masukkan ke `rtMapRef` (`saveRtWith` mensyaratkannya). Panggil `saveRtWith(applyScanPayload(...))`. Bila gagal (hasil `false` atau `RangeError`), RT yang baru dibuat harus dihapus lagi dari `rtMapRef` agar tidak tersisa RUTA kosong di layar.
 
-- [ ] **Step 4: Jalankan verifikasi**
+`RtConflict.tsx`: tambahkan jumlah lembar BL ke `summary(rt)`; teks hari HR tetap.
 
-Run: `npm run typecheck && npm test`
-Expected: `typecheck` exit 0; seluruh `tests/*.test.ts` PASS.
+- [ ] **Step 4: Verifikasi**
 
-- [ ] **Step 5: Stage berkas Task 2**
+Run: `npm run typecheck && npm test && npm run build && node tools/webcheck.mjs run tests/browser/lembar_scenario.mjs --root dist`
+Expected: exit 0, semua PASS.
 
-Run: `git add -- src/features/lembar/domain/types.ts src/features/lembar/ui/LembarProvider.tsx src/features/lembar/ui/RtConflict.tsx src/features/lembar/index.ts tests/test_lembar_save_scan.test.ts`
+- [ ] **Step 5: Stage**
+
+Run: `git add -- src/features/lembar/domain/scan-apply.ts src/features/lembar/domain/types.ts src/features/lembar/ui/LembarProvider.tsx src/features/lembar/ui/RtConflict.tsx src/features/lembar/index.ts tests/test_lembar_save_scan.test.ts`
 
 ---
 
 ### Task 3: `SCAN_DOC_SPEC`, Perluasan `ScanRow`, Verifikasi `kodeTerbaca`, dan Modul Murni `save-guard.ts`
 
 **Files:**
-- Create: `src/features/scan/domain/save-guard.ts`, `tests/test_scan_save_guard.test.ts`
-- Modify: `src/services/gemini/gemini.ts`, `src/features/scan/domain/types.ts`, `src/features/scan/domain/rows.ts`, `src/features/scan/domain/match.ts`, `src/features/scan/data/store.ts`, `tests/test_scan_gemini.test.ts`, `tests/test_scan_rows.test.ts`, `tests/test_scan_match.test.ts`
+- Create: `src/features/scan/domain/save-guard.ts`, `tests/test_scan_save_guard.test.ts`, `src/lib/kelompok.ts`
+- Modify: `src/services/gemini/gemini.ts`, `src/features/scan/domain/types.ts`, `src/features/scan/domain/rows.ts`, `src/features/scan/domain/match.ts`, `src/features/scan/data/store.ts`, `src/features/scan/ui/ResultTable.tsx`, `tests/test_scan_gemini.test.ts`, `tests/test_scan_rows.test.ts`, `tests/test_scan_match.test.ts`, `src/app/App.tsx`
 
 **Interfaces:**
 - Consumes: `FIELDS`, `type TableSpec` (`gemini.ts`); `buildKode`, `formatCommodityCard` (`lib/kode.ts`, `lib/format.ts`).
 - Produces:
   - `gemini.ts`: `SCAN_DOC_FIELDS = Object.freeze(["sumber", "tgl", "no", "kode", "jenis", "kualitas", "jumlah", "harga", "nilai", "cara", "pasar"])`, `SCAN_DOC_SPEC: Readonly<TableSpec>`.
-  - `scan/domain/types.ts`: `ScanSource = "hr" | "bl"`, `ScanTextField = "no" | "jenis" | "kualitas" | "jumlah" | "nilai" | "cara" | "pasar" | "tgl" | "harga" | "kodeTerbaca"`, `CodeChoice = { kode: string | null; lk: PageBadge | null; s: PageBadge | null; nama?: string; namaKual?: string }`, `ScanRow` (memuat `masterNama`, `masterKual`, `detectedSource`), `SaveTargetRtSummary`, `SaveScanInput`, `SaveScanContext`.
+  - `scan/domain/types.ts`: `ScanSource = "hr" | "bl"`; `TextField` yang sudah ada diperluas dengan `"tgl" | "harga" | "kodeTerbaca"` (nama tipe tetap); `CodeChoice` menambah `nama?: string; namaKual?: string`; `ScanRow` menambah `masterNama: string; masterKual: string; detectedSource: ScanSource | null`.
+    - `SaveTargetRtSummary = { nomorRt: number; blocked: boolean; hariRows: Partial<Record<number, number>>; bulanLembar: Partial<Record<number, number>> }`
+    - `SaveScanInput = { nomorRt: number; source: ScanSource; hari?: number; bulan?: number; mode: "append" | "replace"; rows: ScanRow[] }`
+    - `SaveScanContext = { triwulan: number; rts: SaveTargetRtSummary[]; save(input: SaveScanInput): Promise<{ ok: true } | { ok: false; reason: string }> }`
+  - `rows.ts`: `SCAN_TEXT_FIELDS` (7 kolom lama + `tgl`, `harga`, `kodeTerbaca`) menggantikan `FIELDS` di `createRow`, `normalizeRow`, `editField`.
+  - `createRow`: kolom Gemini `kode` masuk ke `kodeTerbaca`, TIDAK PERNAH ke `row.kode` (itu kode terpilih); `sumber` masuk ke `detectedSource` (hanya `"hr"`/`"bl"`, selain itu `null`).
+  - `chooseCode` menyalin `choice.nama`/`namaKual` ke `masterNama`/`masterKual` (kosong bila tidak ada).
+  - `needsAttention`: baris `detectedSource === "bl"` tidak mewajibkan `kualitas` (formulir BL tidak punya kolom itu).
+  - `ResultTable.tsx`: di task ini hanya menambah tiga label di `LABELS` agar typecheck lulus.
+  - `lib/kelompok.ts`: `KELOMPOK_LK`, dipindah apa adanya dari `App.tsx` (pasangan kode dan label). `App.tsx` dan `save-guard.ts` mengimpornya; `save-guard.ts` lewat impor relatif berakhiran `.ts`.
   - `scan/domain/match.ts`: `verifyScannedCode(db: MatchDb, kodeTerbaca: string, jenis: string): Promise<{ auto: Candidate | null; extra: Candidate[] }>`
   - `scan/domain/save-guard.ts`:
     - `detectBatchSource(rows: readonly Pick<ScanRow, "detectedSource" | "tgl" | "harga" | "kodeTerbaca">[]): ScanSource | null`
-    - `isHrGroupCode(kode: string): boolean` (`011`–`015`, `101`)
+    - `isHrGroupCode(kode: string): boolean` (`011`–`015`, `101`), membaca `KELOMPOK_LK`
     - `isBlGroupCode(kode: string): boolean` (`02`–`09`, `11`, `12`)
     - `evaluateSaveGuard(input: { rows: readonly ScanRow[]; source: ScanSource | null; detectedSource: ScanSource | null; targetBlocked: boolean }): { blockers: string[]; warnings: string[]; canSave: boolean }`
 
@@ -175,6 +158,8 @@ Run: `git add -- src/features/lembar/domain/types.ts src/features/lembar/ui/Lemb
 
 - `tests/test_scan_gemini.test.ts`: `SCAN_DOC_SPEC` beku, `fields` berisi 11 kolom termasuk `sumber`, `tgl`, `kode`, `harga`; prompt menyebut pengabaian kolom `Keterangan` dan pembedaan HR vs BL; `KOMODITAS_SNAPSHOT` tetap identik.
 - `tests/test_scan_rows.test.ts`: `createRow` & `normalizeRow` menjaga `tgl`, `harga`, `kodeTerbaca`, `masterNama`, `masterKual`, `detectedSource`; `chooseCode` menyimpan `nama` & `namaKual` ke `masterNama`/`masterKual`; `editField` untuk `"tgl"`, `"harga"`, `"kodeTerbaca"` tidak membatalkan `kode`, sedangkan `"jenis"`/`"kualitas"` membatalkan `kode` dan `masterNama`/`masterKual`; `saveDraft`/`loadDraft` mempertahankan kolom baru tanpa merusak tes lama.
+  - `createRow({ kode: "0742001008", sumber: "bl" })` memberi `kodeTerbaca: "0742001008"`, `kode: null`, `detectedSource: "bl"`.
+  - Baris BL berkode dengan `kualitas: ""` dan kolom wajib lain terisi: `needsAttention` = `false`; baris HR yang sama: `true`.
 - `tests/test_scan_match.test.ts`: `verifyScannedCode`: kode 10 digit `0742001008` yang ada di DB dengan `jenis` cocok ("BCA") -> `auto` terisi meski `kualitas` kosong; kode yang ada di DB tetapi `jenis` bertentangan ("SABUN MANDI") -> `auto: null` dan kandidat tetap muncul di `extra[0]`; kode tidak ada di DB -> `auto: null, extra: []`.
 - `tests/test_scan_save_guard.test.ts`:
   - `detectBatchSource`: semua `"bl"` -> `"bl"`; campur `"hr"` + `"bl"` -> `null`; tanpa label tetapi ada `tgl`/`harga` -> `"bl"`.
@@ -204,22 +189,23 @@ Expected: `typecheck` exit 0; seluruh `tests/*.test.ts` PASS.
 
 - [ ] **Step 5: Stage berkas Task 3**
 
-Run: `git add -- src/services/gemini/gemini.ts src/features/scan/domain/types.ts src/features/scan/domain/rows.ts src/features/scan/domain/match.ts src/features/scan/domain/save-guard.ts src/features/scan/data/store.ts tests/test_scan_gemini.test.ts tests/test_scan_rows.test.ts tests/test_scan_match.test.ts tests/test_scan_save_guard.test.ts`
+Run: `git add -- src/lib/kelompok.ts src/app/App.tsx src/services/gemini/gemini.ts src/features/scan/domain/types.ts src/features/scan/domain/rows.ts src/features/scan/domain/match.ts src/features/scan/domain/save-guard.ts src/features/scan/data/store.ts src/features/scan/ui/ResultTable.tsx tests/test_scan_gemini.test.ts tests/test_scan_rows.test.ts tests/test_scan_match.test.ts tests/test_scan_save_guard.test.ts`
 
 ---
 
 ### Task 4: UI `SaveScanSheet.tsx`, Detail `ResultTable.tsx`, Integrasi `ScanDialog.tsx` & `App.tsx`
 
 **Files:**
-- Create: `src/features/scan/ui/SaveScanSheet.tsx`
+- Create: `src/features/scan/ui/SaveScanSheet.tsx`, `src/app/ScanSaveBridge.tsx`
 - Modify: `src/features/scan/ui/ResultTable.tsx`, `src/features/scan/ui/ScanDialog.tsx`, `src/features/scan/index.ts`, `src/app/App.tsx`, `tests/test_scan_view.test.ts`, `tests/browser/scan_scenario.mjs`
 
 **Interfaces:**
-- Consumes: `Sheet`, `SheetContent`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetFooter` (`@/components/ui/sheet`); `NativeSelect`, `NativeSelectOption` (`@/components/ui/native-select`); `Button` (`@/components/ui/button`); `Alert`, `AlertDescription` (`@/components/ui/alert`); `Badge` (`@/components/ui/badge`); `evaluateSaveGuard`, `detectBatchSource` (`../domain/save-guard`); `useLembar`, `toHrEntries`, `toBlRows` (`@/features/lembar`).
+- Consumes: `Sheet`, `SheetContent`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetFooter` (`@/components/ui/sheet`); `NativeSelect`, `NativeSelectOption` (`@/components/ui/native-select`); `Button` (`@/components/ui/button`); `Alert`, `AlertDescription` (`@/components/ui/alert`); `Badge` (`@/components/ui/badge`); `evaluateSaveGuard`, `detectBatchSource` (`../domain/save-guard`); tipe `SaveScanContext`, `SaveScanInput` (`../domain/types`). `SaveScanSheet` TIDAK mengimpor `@/features/lembar`; `useLembar`, `toHrEntries`, `toBlRows` hanya dipakai di `src/app/ScanSaveBridge.tsx`.
 - Produces:
   - `SaveScanSheet` (`data-role="save-scan-sheet"`, `side="bottom"`, `overscroll-contain` pada isi scroll): `open`, `rows`, `detectedSource`, `saveContext`, `lastSelection`, `onSelectionChange`, `onSaved(keepOpenForNext: boolean)`, `onClose()`.
   - `ScanDialogProps` menambah `saveContext?: SaveScanContext` (opsional agar penggunaan mandiri tetap jalan).
-  - `App.tsx` memasang jembatan lazy `ScanSaveBridge` ketika `scanOpen` pernah terbuka agar `LembarProvider` tidak aktif di layar awal Pencarian Kode.
+  - `src/app/ScanSaveBridge.tsx` (tanpa tampilan) memanggil `useLembar()` lalu mengirim `SaveScanContext` ke atas lewat callback. `App.tsx` hanya memasangnya setelah `scanOpen` pernah terbuka dan meneruskan konteks ke `ScanDialog`. `ScanDialog` tidak dibungkus olehnya, agar tidak di-mount ulang dan kehilangan state.
+  - `features/scan/index.ts` mengekspor tipe `SaveScanContext` dan `SaveScanInput` (`app` hanya boleh mengimpor fitur lewat index).
 
 **`data-role` baru di `SaveScanSheet` & `ScanDialog`:**
 `scan-save-open`, `save-scan-sheet`, `save-periode`, `save-source-hr`, `save-source-bl`, `save-guard`, `save-ruta`, `save-hari-1`..`save-hari-7`, `save-bulan-1`, `save-bulan-2`, `save-mode-append`, `save-mode-replace`, `save-error`, `save-and-rescan`, `save-and-close`.
@@ -255,8 +241,8 @@ Expected: `S1`–`S17` PASS, `S18`–`S23` FAIL.
   - `readTable({ imageBase64, apiKey, spec: SCAN_DOC_SPEC })`.
   - Pada `matchRows`: panggil `verifyScannedCode` jika `row.kodeTerbaca` 10 digit, baru gabungkan dengan `findCandidates` dan `pickAuto`.
   - Bungkus tombol `Hapus semua` (`scan-clear`) dan `Simpan ke RUTA` (`data-role="scan-save-open"`) dalam bar `sticky bottom-0 z-10 bg-background border-t border-border pt-2 pb-1` (saat `rows.length > 0`), dan tambahkan fungsi `clearDraftAfterSave` yang membersihkan `rows`, `sheetIndex`, `lastImageRef`, serta `store.saveDraft([])`.
-- Di `App.tsx`:
-  - Buat komponen kecil `ScanSaveBridge` yang hanya dirender bila `lembarActive` bernilai `true` (diubah ke `true` saat `scanOpen` menjadi `true`), memanggil `useLembar()`, dan meneruskan `saveContext` stabil ke `ScanDialog`.
+- Di `ScanSaveBridge.tsx` dan `App.tsx`:
+  - `ScanSaveBridge`: `save(input)` menunggu `lembar.ready`, mengubah `input.rows` dengan `toHrEntries`/`toBlRows` menjadi `SaveScanPayload`, lalu memanggil `saveScanToRt`. `blocked` diisi dari `isBlocked(rt.id)`. Bila opsi tambah/timpa tidak tampil, `SaveScanSheet` mengirim `mode: "append"`. Saat hasil `ok: false`, baris dan draf scan dipertahankan dan `reason` tampil di `save-error`.
 
 - [ ] **Step 4: Verifikasi penuh semua pengujian**
 
@@ -274,7 +260,7 @@ Expected: seluruh test dan skenario webcheck PASS (`fail=0`, exit code `0`), beb
 
 - [ ] **Step 5: Stage seluruh berkas Task 4**
 
-Run: `git add -- src/features/scan/ui/SaveScanSheet.tsx src/features/scan/ui/ResultTable.tsx src/features/scan/ui/ScanDialog.tsx src/features/scan/index.ts src/app/App.tsx tests/test_scan_view.test.ts tests/browser/scan_scenario.mjs`
+Run: `git add -- src/app/ScanSaveBridge.tsx src/features/scan/ui/SaveScanSheet.tsx src/features/scan/ui/ResultTable.tsx src/features/scan/ui/ScanDialog.tsx src/features/scan/index.ts src/app/App.tsx tests/test_scan_view.test.ts tests/browser/scan_scenario.mjs`
 
 ---
 
@@ -293,5 +279,5 @@ Run: `git add -- src/features/scan/ui/SaveScanSheet.tsx src/features/scan/ui/Res
   - Simpan bertingkat (`RtDoc.lk` + `RtDoc.bl`, `versi: 2`, deteksi bentrok) tercakup di Task 1 & Task 2.
   - Pemisahan fitur (`scan` tidak mengimpor `lembar`, jembatan lewat `App.tsx`, `LembarProvider` tetap lazy di layar awal) tercakup di Task 4.
 - **Type consistency:** `SaveScanPayload`, `SaveScanResult`, `Hari`, `BulanBl`, `HrEntry`, `BlRow`, `ScanRow`, `SaveScanContext`, dan seluruh `data-role` konsisten di seluruh Task 1–4.
-- **Review Focus coverage:** Semua 5 poin Review Focus memiliki tes eksplisit di task pemiliknya (`test_lembar_store.test.ts`, `test_lembar_save_scan.test.ts`, `test_scan_save_guard.test.ts`, `test_scan_match.test.ts`, `scan_scenario.mjs` `S18`–`S23`).
+- **Review Focus coverage:** Semua 8 poin Review Focus memiliki tes di task pemiliknya (poin 1 sudah tercakup T-081; lainnya a.l. `test_lembar_bl_model.test.ts`, `test_scan_rows.test.ts`, `test_lembar_store.test.ts`, `test_lembar_save_scan.test.ts`, `test_scan_save_guard.test.ts`, `test_scan_match.test.ts`, `scan_scenario.mjs` `S18`–`S23`).
 - **Proportion:** Plan fokus pada tanda tangan, perilaku, `data-role`, dan assertion tes tanpa menyalin badan implementasi penuh.
