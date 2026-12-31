@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ART_COLUMNS, createArtRow } from "../src/features/lembar/domain/art-model.ts";
+import { createBlRow } from "../src/features/lembar/domain/bl-model.ts";
 import {
   ImportError,
   StoreUnavailableError,
@@ -132,7 +133,7 @@ test("rtId membentuk id tahun-Ttriwulan-nomorRt", () => {
   assert.equal(rtId(2027, 4, "120"), "2027-T4-120");
 });
 
-test("createRt membuat dokumen kosong dengan tepat delapan kunci model", () => {
+test("createRt membuat dokumen kosong dengan tepat sembilan kunci model", () => {
   const rt = createRt({ tahun: 2027, triwulan: 1, nomorRt: "03", now: fixedNow() });
   assert.deepEqual(rt, {
     id: "2027-T1-03",
@@ -140,6 +141,7 @@ test("createRt membuat dokumen kosong dengan tepat delapan kunci model", () => {
     triwulan: 1,
     nomorRt: "03",
     art: [],
+    bl: {},
     dicek: [],
     dibuat: NOW_ISO,
     diubah: NOW_ISO,
@@ -217,7 +219,7 @@ test("normalizeRt: tidak ada kunci selain model (kunci nama dan alamat dibuang d
     alamat: "Jl. Mawar",
     art: [{ ...createArtRow(), nama: "Siti", alamat: "Jl. Melati", k3: 1 }],
   });
-  assert.deepEqual(Object.keys(rt), ["id", "tahun", "triwulan", "nomorRt", "art", "dicek", "dibuat", "diubah"]);
+  assert.deepEqual(Object.keys(rt), ["id", "tahun", "triwulan", "nomorRt", "art", "bl", "dicek", "dibuat", "diubah"]);
   assert.deepEqual(Object.keys(rt.art[0]), [...ART_COLUMNS]);
   assert.doesNotMatch(JSON.stringify(rt), /Budi|Siti|Mawar|Melati/);
 });
@@ -479,14 +481,14 @@ test("importAll: galat tulis di tengah impor diteruskan, tidak dilaporkan sebaga
 
 // ---------- ekspor dan impor ----------
 
-test("exportAll menghasilkan berkas versi 1 dengan app, format, diekspor, dan rts", async () => {
+test("exportAll menghasilkan berkas versi 2 dengan app, format, diekspor, dan rts", async () => {
   const store = newStore(fixedNow("2027-04-01T00:00:00.000Z"));
   await store.save(rtWith("1"));
   await store.save(rtWith("2"));
   const parsed = JSON.parse(await store.exportAll());
   assert.equal(parsed.app, "spkrt-toolkit");
   assert.equal(parsed.format, "lembar-bantu");
-  assert.equal(parsed.versi, 1);
+  assert.equal(parsed.versi, 2);
   assert.equal(parsed.diekspor, "2027-04-01T00:00:00.000Z");
   assert.deepEqual(parsed.rts.map((rt: RtDoc) => rt.id), ["2027-T1-01", "2027-T1-02"]);
 });
@@ -548,7 +550,7 @@ test("importAll menolak berkas yang bukan JSON, format salah, versi asing, atau 
     "[]",
     JSON.stringify({ ...valid, format: "lain" }),
     JSON.stringify({ ...valid, app: "aplikasi-lain" }),
-    JSON.stringify({ ...valid, versi: 2 }),
+    JSON.stringify({ ...valid, versi: 3 }),
     JSON.stringify({ ...valid, versi: undefined }),
     JSON.stringify({ ...valid, rts: "bukan larik" }),
     JSON.stringify({ ...valid, rts: undefined }),
@@ -616,7 +618,7 @@ test("buildExport(rts, now) sama persis dengan exportAll() untuk RT yang sama da
   const parsed = JSON.parse(buildExport([rts[0]], now));
   assert.deepEqual(
     { app: parsed.app, format: parsed.format, versi: parsed.versi, diekspor: parsed.diekspor },
-    { app: "spkrt-toolkit", format: "lembar-bantu", versi: 1, diekspor: "2027-04-01T00:00:00.000Z" },
+    { app: "spkrt-toolkit", format: "lembar-bantu", versi: 2, diekspor: "2027-04-01T00:00:00.000Z" },
   );
   assert.deepEqual(parsed.rts, [rts[0]]);
 });
@@ -1292,6 +1294,67 @@ test("bertingkat: dipakai lewat createRtStore, RT tersimpan di cadangan tetap te
   assert.equal(store.status(), "cadangan");
   assert.deepEqual(ids(await store.list()), ["2027-T1-03"]);
   assert.deepEqual(JSON.parse(await store.exportAll()).rts.map((rt: RtDoc) => rt.id), ["2027-T1-03"]);
+});
+
+// ---------- lembar BL di dokumen RT (D-103) ----------
+
+const blOf = (harga: number) => ({
+  "1-1": { bulan: 1 as const, lembar: 1, diubah: T1, rows: [{ ...createBlRow(), harga }] },
+});
+/** Dokumen tersimpan sebelum T-041: tanpa bidang `bl`. */
+const tanpaBl = () => {
+  const { bl: _bl, ...old } = filled();
+  return old as StoredDoc;
+};
+
+test("createRt memuat bl kosong; normalizeRt menormalkan bl", () => {
+  assert.deepEqual(makeRt().bl, {});
+  assert.deepEqual(normalized(tanpaBl()).bl, {});
+  const rt = normalized({ ...makeRt(), bl: { salah: blOf(5)["1-1"], "5-1": { bulan: 5, lembar: 1, rows: [] } } });
+  assert.deepEqual(rt.bl, blOf(5));
+});
+
+test("bl: dokumen lama tanpa bl tidak bentrok dengan salinan ber-bl kosong", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put(tanpaBl());
+  await secondary.put({ ...filled(), tanpaUtama: true } as StoredDoc);
+  const fb = createFallbackBackend(primary, secondary);
+  assert.deepEqual(await fb.conflicts(), []);
+});
+
+test("bl: salinan yang hanya berbeda di bl tercatat bentrok dan tidak terhapus", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put({ ...filled(), bl: blOf(1000) } as StoredDoc);
+  await secondary.put({ ...filled(), bl: blOf(2000), tanpaUtama: true } as StoredDoc);
+  const fb = createFallbackBackend(primary, secondary);
+  assert.deepEqual(ids(await fb.conflicts()), [RT_ID]);
+  assert.equal(await fb.heal(), 0);
+  await fb.put({ ...filled(), bl: blOf(1000) } as StoredDoc);
+  assert.equal(await markedOf(secondary, RT_ID), true);
+});
+
+test("removeArtRow tidak menggeser atau menghapus kunci dicek berawalan BL", () => {
+  const rt = {
+    ...makeRt(),
+    art: [createArtRow(), createArtRow()],
+    dicek: ["BL1-1/A#0", "BL1-1/A#1", "A#0", "A#1"],
+  };
+  assert.deepEqual(removeArtRow(rt, 0).dicek, ["BL1-1/A#0", "BL1-1/A#1", "A#0"]);
+});
+
+test("bl: ekspor versi 2 pulang-pergi mempertahankan bl; impor versi 1 tetap diterima", async () => {
+  const source = newStore();
+  await source.save(rtWith("1", { bl: blOf(3000) }));
+  const target = newStore();
+  await target.importAll(await source.exportAll());
+  assert.deepEqual((await target.get("2027-T1-01"))!.bl, blOf(3000));
+
+  const { bl: _bl, ...old } = rtWith("2");
+  const v1 = JSON.stringify({ app: "spkrt-toolkit", format: "lembar-bantu", versi: 1, diekspor: NOW_ISO, rts: [old] });
+  assert.deepEqual(await target.importAll(v1), { ditambah: 1, diganti: 0, dilewati: 0, ditolak: 0 });
+  assert.deepEqual((await target.get("2027-T1-02"))!.bl, {});
 });
 
 // ---------- normalisasi nomor ruta data lama (D-086) ----------

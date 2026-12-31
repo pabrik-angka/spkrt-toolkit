@@ -5,11 +5,20 @@
 // simpan tidak pernah ditelan. Hanya kode angka dan metadata RT yang disimpan: tidak ada nama atau alamat.
 
 import { ART_COLUMNS, createArtRow, normalizeArtRow } from "../domain/art-model.ts";
+import { normalizeBlData } from "../domain/bl-model.ts";
 import { formatNomorRuta } from "../domain/ruta.ts";
 import type { ArtCell, ArtColumn, ArtRow, RtDoc } from "../domain/types.ts";
 
 /** `tanpaUtama` menandai salinan cadangan yang dibuat saat penyimpanan utama tidak bisa dibuka (D-058). */
-type StoredDoc = { id: string; nomorRt?: unknown; diubah?: string; art?: unknown; dicek?: unknown; tanpaUtama?: boolean };
+type StoredDoc = {
+  id: string;
+  nomorRt?: unknown;
+  diubah?: string;
+  art?: unknown;
+  bl?: unknown;
+  dicek?: unknown;
+  tanpaUtama?: boolean;
+};
 
 export type ConflictChoice = "utama" | "cadangan";
 export type Conflict<T = StoredDoc> = { id: string; utama: T; cadangan: T };
@@ -37,7 +46,9 @@ const STORE_NAME = "rt";
 const LS_PREFIX = "spkrt-lembar-rt:";
 const EXPORT_APP = "spkrt-toolkit";
 const EXPORT_FORMAT = "lembar-bantu";
-const EXPORT_VERSION = 1;
+const EXPORT_VERSION = 2;
+/** Versi 1 (tanpa `bl`) tetap bisa diimpor. */
+const IMPORT_VERSIONS: unknown[] = [1, EXPORT_VERSION];
 
 export class StoreUnavailableError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -95,7 +106,8 @@ const newer = (a: StoredDoc, b: StoredDoc) => (timeOf(b?.diubah) > timeOf(a?.diu
 /** Gabungan baca utama (`a`) dan cadangan (`b`): salinan bertanda tidak pernah mengalahkan versi utama. */
 const prefer = (a: StoredDoc, b: StoredDoc) => (b.tanpaUtama ? a : newer(a, b));
 
-const sameContent = (a: StoredDoc, b: StoredDoc) => JSON.stringify([a.art, a.dicek]) === JSON.stringify([b.art, b.dicek]);
+const contentOf = (doc: StoredDoc) => JSON.stringify([doc.art, doc.dicek, normalizeBlData(doc.bl)]);
+const sameContent = (a: StoredDoc, b: StoredDoc) => contentOf(a) === contentOf(b);
 
 const unmark = (item: StoredDoc) => {
   const clean = { ...item };
@@ -125,7 +137,8 @@ export function createRt({
   if (!isNomorRt(nomorRt)) throw new RangeError("Nomor RT harus teks 1-3 digit.");
   const baku = formatNomorRuta(Number(nomorRt));
   const stamp = now().toISOString();
-  return { id: rtId(tahun, triwulan, baku), tahun, triwulan, nomorRt: baku, art: [], dicek: [], dibuat: stamp, diubah: stamp };
+  const id = rtId(tahun, triwulan, baku);
+  return { id, tahun, triwulan, nomorRt: baku, art: [], bl: {}, dicek: [], dibuat: stamp, diubah: stamp };
 }
 
 /**
@@ -143,6 +156,7 @@ export function normalizeRt(raw: unknown): RtDoc | null {
     triwulan,
     nomorRt: baku,
     art: Array.isArray(raw.art) ? raw.art.map(normalizeArtRow) : [],
+    bl: normalizeBlData(raw.bl),
     dicek: Array.isArray(raw.dicek) ? raw.dicek.filter((key): key is string => typeof key === "string") : [],
     dibuat: isoOrEmpty(raw.dibuat),
     diubah: isoOrEmpty(raw.diubah),
@@ -193,6 +207,8 @@ const ROW_KEY = /^(.*#)(\d+)$/s;
 export function removeArtRow<T extends { art?: ArtRow[]; dicek?: string[] }>(rt: T, row: number) {
   assertRow(rt, row);
   const dicek = (Array.isArray(rt.dicek) ? rt.dicek : []).flatMap((key: string) => {
+    // Kunci lembar BL (`BL<bulan>-<lembar>/...#<baris>`) bukan milik baris ART.
+    if (key.startsWith("BL")) return [key];
     const match = ROW_KEY.exec(key);
     if (!match) return [key];
     const index = Number(match[2]);
@@ -337,7 +353,7 @@ export function createLocalStorageBackend(
  * Backend bertingkat: tulis ke `primary`; bila gagal, tulis ke `secondary`; bila keduanya gagal, tolak.
  * `primary` boleh null (IndexedDB tidak bisa dibuka). Penulisan primer yang berhasil menghapus salinan
  * sekunder dengan id sama. Baca dari kedua sisi dan pilih `diubah` terbaru (seri: primer).
- * Kecuali salinan bertanda yang id-nya juga ada di primer dengan `art`/`dicek` berbeda (bentrok, D-058):
+ * Kecuali salinan bertanda yang id-nya juga ada di primer dengan `art`/`dicek`/`bl` berbeda (bentrok, D-058):
  * versi primer yang dipakai, salinan tidak ditimpa atau dihapus, dan petugas memilih lewat `resolve()`.
  * `status()` mengikuti hasil penulisan terakhir; `heal()` memulihkan salinan sekunder ke primer.
  */
@@ -529,7 +545,7 @@ function parseImport(text: unknown): unknown[] {
   if (data.app !== EXPORT_APP || data.format !== EXPORT_FORMAT) {
     throw new ImportError("Berkas ini bukan cadangan Lembar Bantu SPKRT Toolkit.");
   }
-  if (data.versi !== EXPORT_VERSION) {
+  if (!IMPORT_VERSIONS.includes(data.versi)) {
     throw new ImportError(`Versi berkas cadangan (${String(data.versi)}) tidak didukung oleh aplikasi ini.`);
   }
   if (!Array.isArray(data.rts)) throw new ImportError("Berkas cadangan tidak memuat daftar RT.");

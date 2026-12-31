@@ -4,12 +4,33 @@ export type ArtColumn = `k${number}`;
 export type ArtCell = number | "?" | null;
 export type ArtRow = Record<ArtColumn, ArtCell>;
 
+export type BulanBl = 1 | 2;
+export type BlCell = number | "?" | null;
+
+export type BlRow = {
+  tgl: BlCell;
+  no: BlCell;
+  kode: string;
+  nama: string;
+  jumlah: BlCell;
+  satuan: string;
+  harga: BlCell;
+  nilai: BlCell;
+  cara: BlCell;
+  pasar: BlCell;
+};
+
+export type BlLembar = { bulan: BulanBl; lembar: number; diubah: string; rows: BlRow[] };
+/** Kunci: `<bulan>-<lembar>`. */
+export type BlData = Record<string, BlLembar>;
+
 export type RtDoc = {
   id: string;
   tahun: number;
   triwulan: number;
   nomorRt: string;
   art: ArtRow[];
+  bl: BlData;
   dicek: string[];
   dibuat: string;
   diubah: string;

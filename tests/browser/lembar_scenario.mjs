@@ -305,7 +305,7 @@ export async function run({ page, context, baseUrl, timeout }) {
         r.first.ditolak === 0 &&
         r.restored.length === 1 &&
         JSON.stringify(r.restored[0]) === JSON.stringify(r.saved) &&
-        r.meta.join("|") === "spkrt-toolkit|lembar-bantu|1";
+        r.meta.join("|") === "spkrt-toolkit|lembar-bantu|2";
       return [
         [back, `setelahHapus=${r.afterRemoveCount} impor=${JSON.stringify(r.first)} meta=${r.meta.join("|")}`],
         [r.second.dilewati === 1 && r.second.ditambah === 0 && r.second.diganti === 0, `impor2=${JSON.stringify(r.second)}`],
