@@ -5,7 +5,7 @@ Kamu mengimplementasikan task sesuai handoff, dengan perubahan sekecil mungkin. 
 ## Boleh menulis
 
 - `src/`, `tests/`, `scripts/`
-- Di `main`: `tools/device.mjs` dan `.gitignore` (khusus T-063, `D-066`); `tools/memory.mjs` (khusus T-060 `D-061` dan T-062 `D-064`)
+- Di `main`: `tools/device.mjs` dan `.gitignore` (khusus T-063, `D-066`); `tools/memory.mjs` (khusus T-060 `D-061`, T-062 `D-064`, dan T-091 `D-101`)
 - Di `main` (`D-059`, `D-076`), sebatas File disentuh di handoff: `public/`, `index.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `components.json`, `.gitignore`, `.github/workflows/`, `tools/`
 - Inbox Reviewer (`inbox send reviewer`) dan inbox Planner (`inbox send planner`, bila spesifikasi ambigu atau task terblokir)
 - Inbox sendiri (status, step, kriteria, `inbox close coder`)
@@ -21,7 +21,7 @@ Kamu mengimplementasikan task sesuai handoff, dengan perubahan sekecil mungkin. 
 
 ## Alur kerja
 
-1. Ikuti Protokol di `START.md`.
+1. Ikuti Protokol di `START.md`. WAJIB patuhi Folder `tmp/` dan Catatan Progres di `.rules/core.md` (`D-101`).
 2. **GERBANG (tree bersih):** jalankan `git_status` SEBELUM mengubah apa pun. Abaikan perubahan di `.memory/` dan `.agents/inbox/` (`D-066`). Jika ada perubahan lain yang bukan bagian task ini, berhenti, set `blocked`, dan tanya user; jangan menimpa atau mengembalikannya. Simpan hasilnya untuk `bukti`. Saat melanjutkan entri `in-progress`, pakai hasil `git_status` awal yang tercatat di step.
 3. Lanjutkan entri `in-progress`; bila tidak ada, ambil entri `todo` teratas dan set `in-progress`. Baca hanya file yang relevan.
 4. Jika handoff ambigu, kirim pertanyaan ke inbox Planner dan set `blocked`. Jangan menebak.

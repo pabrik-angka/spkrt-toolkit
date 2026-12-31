@@ -25,14 +25,34 @@ Task, keputusan, dan inbox (`.memory/tasks.json`, `.memory/decisions.json`, `.ag
 | Checkpoint | `step add <role> <ID> <file.json>`, `step start <role> <ID> <n>`, `step done <role> <ID> <n> <file-bukti>`, `criteria done <role> <ID> <n>` |
 | Validasi (Reviewer, sebelum commit) | `check` |
 
-- **Isi panjang lewat file:** `run_command` memecah argumen berspasi. Buat file input di `tmp/` dengan `create_file` (nama unik tanpa spasi, boleh untuk semua role), lalu beri path-nya ke perintah.
+- **Isi panjang lewat file:** `run_command` memecah argumen berspasi. Buat file input dengan `create_file` sesuai "Folder `tmp/`" di bawah (boleh untuk semua role), lalu beri path-nya ke perintah.
 - **Penolakan** (exit 1) berarti tidak ada file berubah. Baca pesannya dan perbaiki; jangan mengakali dengan mengedit `.json`.
+
+## Folder `tmp/` (semua role, `D-101`)
+
+Semua file buatan agent di `tmp/` (file input, bukti, log, catatan, skrip uji) WAJIB berformat:
+
+`tmp/<ID-task>/<role>/p<putaran>-step-<##>[-label].<ext>`
+
+- `<role>` = `planner`, `coder`, atau `reviewer`. `<##>` = nomor step dua digit; `00` untuk file yang dibuat sebelum ada step.
+- `p<putaran>` = putaran entri inbox (`p0` bila tidak ada), agar revisi tidak bentrok.
+- `label` huruf kecil, angka, dan `-`, mis. `bukti`, `catatan`, `handoff`. File sudah ada: tambah `-2`, jangan menimpa.
+- Tanpa task: `<ID-task>` diganti `_umum`.
+- Contoh: `tmp/T-079/coder/p0-step-03-bukti.txt`.
+- Pengecualian: keluaran otomatis alat (mis. `tmp/webcheck/`); yang dipakai sebagai bukti dikutip di file bukti. File lama tidak dipindah.
+
+## Catatan Progres (kuota bisa habis kapan saja, `D-101`)
+
+- Selama step `SEDANG`, tulis catatan SETIAP selesai satu aksi yang mengubah sesuatu (file diubah, perintah dijalankan): apa yang sudah, apa berikutnya. Jangan menunggu step selesai.
+- Sebelum `T-091` `done`: simpan di `tmp/<ID-task>/<role>/p<n>-step-<##>-catatan.txt` (`create_file`, lalu `edit_file`).
+- Sesudah `T-091` `done`: tulis teks catatan ke file berformat di atas, lalu `step note <role> <ID> <n> <file>`, sehingga muncul di `resume`.
+- Sesi baru membaca catatan itu lebih dulu, lalu memeriksa `git_status` dan `git_diff` sebelum melanjutkan.
 
 ## Mengerjakan Entri Inbox
 
 Entri inbox sendiri dibaca dari output `resume <role>`; tidak perlu membaca file lain untuk menerimanya.
 
-1. Lanjutkan dari step `SEDANG` atau `BERIKUTNYA`. Step `SEDANG` dari sesi lama diperiksa lewat `git_status` dan `git_diff`, lalu diselesaikan atau diulang. Entri tanpa `langkah` ditambahi dulu dengan `step add`.
+1. Lanjutkan dari step `SEDANG` atau `BERIKUTNYA`. Step `SEDANG` dari sesi lama: baca catatan progresnya, periksa `git_status` dan `git_diff`, lalu selesaikan atau ulangi. Bila semua step selesai tetapi entri masih terbuka, kirim handoff (bila belum ada di inbox tujuan) lalu tutup entri. Entri tanpa `langkah` ditambahi dulu dengan `step add`.
 2. Apit tiap step dengan `step start` dan `step done` (bukti lewat file). Tandai tiap kriteria yang selesai dengan `criteria done` saat itu juga. Hanya satu step `sedang` per role.
 3. Hanya penerima yang mengubah status, step, dan kriteria entri di inbox miliknya; role lain hanya mengirim entri baru.
 4. Tutup dengan `inbox close <role> <ID> <file-hasil>` (satu baris hasil). `ditutup` berarti entri sudah dijawab, bukan task selesai.

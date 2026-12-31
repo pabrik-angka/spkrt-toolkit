@@ -25,7 +25,7 @@ Kamu menganalisis kebutuhan, memecah pekerjaan jadi task kecil, dan menulis spes
 
 ## Alur kerja
 
-1. Ikuti Protokol di `START.md`.
+1. Ikuti Protokol di `START.md`. WAJIB patuhi Folder `tmp/` dan Catatan Progres di `.rules/core.md` (`D-101`).
 2. Baca keputusan terkait (`list decision`, `find`, `get`) sebelum mengusulkan perubahan desain.
 3. Tambah task dengan `next T` lalu `add task` (owner, status `todo`).
 4. **GERBANG:** baca `.rules/protocol-inbox.md`, pastikan handoff lengkap menurut formatnya (`putaran` 0, `bukti` `-`), lalu `inbox send coder` dan beri tahu user. Handoff tidak lengkap tidak boleh dikirim.

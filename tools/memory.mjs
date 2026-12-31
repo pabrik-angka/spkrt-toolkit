@@ -3,7 +3,7 @@
 // Spec: docs/superpowers/specs/2026-12-22-memory-hybrid-design.md
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(process.env.MEMORY_ROOT || join(dirname(fileURLToPath(import.meta.url)), ".."));
@@ -282,6 +282,30 @@ function stepStart(store, role, id, n) {
   return save(store, role);
 }
 
+function findRunningStep(store, role, id, n) {
+  const entry = activeEntry(store, role, id);
+  const step = findStep(entry, n);
+  if (step.status !== "sedang") refuse(`step ${n} belum sedang (status: ${step.status})`);
+  return { entry, step };
+}
+
+// Bukti wajib tmp/<ID>/<role>/p<putaran>-step-<##>[-label].<ext> (D-101).
+function checkEvidencePath(file, entry, role, n) {
+  const prefix = `tmp/${entry.id}/${role}/p${entry.putaran ?? 0}-step-${String(n).padStart(2, "0")}`;
+  const path = relative(ROOT, resolve(file)).replaceAll("\\", "/");
+  if (!path.startsWith(prefix) || !/^(-[a-z0-9-]+)?\.[A-Za-z0-9]+$/.test(path.slice(prefix.length))) {
+    refuse(`format bukti salah: ${file}; harus ${prefix}[-label].<ext>`);
+  }
+}
+
+function stepNote(store, role, id, n, file) {
+  const { step } = findRunningStep(store, role, id, n);
+  const catatan = readText(file).trim();
+  if (!catatan) refuse("catatan kosong");
+  step.catatan = step.catatan ? `${step.catatan}\n${catatan}` : catatan;
+  return save(store, role);
+}
+
 function completeStep(step, bukti) {
   step.status = "selesai";
   step.bukti = bukti;
@@ -289,9 +313,9 @@ function completeStep(step, bukti) {
 }
 
 function stepDone(store, role, id, n, file) {
-  const step = findStep(activeEntry(store, role, id), n);
-  if (step.status !== "sedang") refuse(`step ${n} belum sedang (status: ${step.status})`);
+  const { entry, step } = findRunningStep(store, role, id, n);
   const bukti = readText(file).trim();
+  checkEvidencePath(file, entry, role, step.n);
   if (!bukti) refuse("bukti kosong");
   completeStep(step, bukti);
   return save(store, role);
@@ -317,6 +341,16 @@ function inboxClose(store, role, id, file) {
   return save(store, role);
 }
 
+// Catatan dan berkas berubah untuk step yang terputus di sesi sebelumnya.
+function printProgress(step) {
+  if (step.catatan) console.log(`CATATAN:\n${step.catatan}`);
+  const before = new Set((step.awal || "").split("\n"));
+  const changed = gitStatus().split("\n").filter(Boolean);
+  if (!changed.length) return;
+  const marked = changed.map((line) => `${before.has(line) ? " " : "*"} ${line}`);
+  console.log(`BERKAS BERUBAH (* = baru sejak awal step):\n${marked.join("\n")}`);
+}
+
 function resume(store, role) {
   const entries = activeInbox(store, role);
   const entry =
@@ -331,7 +365,10 @@ function resume(store, role) {
     // Isi entri sudah ada di baris JSON; penanda cukup menyebut nomor step.
     const next = runningStep(entry) || stepsOf(entry).find((s) => s.status === "todo");
     if (next) console.log(`${next.status === "sedang" ? "SEDANG" : "BERIKUTNYA"} ${next.n}`);
-    else if (!stepsOf(entry).length) console.log("BERIKUTNYA: belum ada langkah (tambahkan dengan step add)");
+    else if (stepsOf(entry).length) {
+      console.log("SEMUA STEP SELESAI: kirim handoff (bila belum ada di inbox tujuan), lalu inbox close");
+    } else console.log("BERIKUTNYA: belum ada langkah (tambahkan dengan step add)");
+    if (next?.status === "sedang") printProgress(next);
   }
   if (entries.some(runningStep)) return;
   // Pembanding: keadaan saat step selesai terakhir.
@@ -426,8 +463,9 @@ const COMMANDS = {
   step(store, [sub, role, id, a, b]) {
     if (sub === "add") return stepAdd(store, role, id, a);
     if (sub === "start") return stepStart(store, role, id, a);
+    if (sub === "note") return stepNote(store, role, id, a, b);
     if (sub === "done") return stepDone(store, role, id, a, b);
-    return refuse("pakai: step add|start|done ...");
+    return refuse("pakai: step add|start|note|done ...");
   },
   criteria: (store, [sub, role, id, n]) =>
     sub === "done" ? criteriaDone(store, role, id, n) : refuse("pakai: criteria done <role> <ID> <n>"),

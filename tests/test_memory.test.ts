@@ -19,7 +19,7 @@ type Rec = {
   keputusan: string;
   hasil: string;
   kriteria: { selesai: boolean }[];
-  langkah: { n: number; teks: string; status: string; bukti: string; awal: string; akhir: string }[];
+  langkah: { n: number; teks: string; status: string; bukti: string; awal: string; akhir: string; catatan?: string }[];
 };
 
 const run = (root: string, ...args: string[]) =>
@@ -140,7 +140,12 @@ test("rename EPERM: gagal tanpa merusak berkas mana pun", { skip: process.platfo
 // ---------- Task 2 ----------
 
 const inboxPath = (role: string) => `.agents/inbox/${role}.json`;
-const BUKTI = () => input("tes lulus 8/8");
+// Bukti wajib berada di tmp/<ID>/<role>/ di dalam root (D-101).
+function bukti(root: string, role: string, id: string, n: number, text = "tes lulus 8/8") {
+  const path = `tmp/${id}/${role}/p0-step-0${n}-bukti.txt`;
+  put(root, path, text);
+  return join(root, path);
+}
 
 // Entri di inbox role; langkah ditambahkan lewat step add.
 function work(root: string, role: string, id: string, steps = ["satu", "dua", "tiga"], dari = "planner") {
@@ -149,7 +154,7 @@ function work(root: string, role: string, id: string, steps = ["satu", "dua", "t
 }
 function finish(root: string, role: string, id: string, n: number) {
   ok(root, "step", "start", role, id, String(n));
-  ok(root, "step", "done", role, id, String(n), BUKTI());
+  ok(root, "step", "done", role, id, String(n), bukti(root, role, id, n));
 }
 const sendBack = (id = "T-1") => ["inbox", "send", "reviewer", input({ id, dari: "coder", tujuan: "review" })];
 
@@ -167,10 +172,10 @@ test("step start kedua ditolak selama ada step sedang", () => {
 test("step done ditolak bila belum sedang atau bukti kosong", () => {
   const root = newRoot();
   work(root, "coder", "T-1");
-  refused(root, ["step", "done", "coder", "T-1", "1", BUKTI()], /belum sedang/);
+  refused(root, ["step", "done", "coder", "T-1", "1", bukti(root, "coder", "T-1", 1)], /belum sedang/);
   ok(root, "step", "start", "coder", "T-1", "1");
-  refused(root, ["step", "done", "coder", "T-1", "1", input("  \n")], /bukti/);
-  ok(root, "step", "done", "coder", "T-1", "1", BUKTI());
+  refused(root, ["step", "done", "coder", "T-1", "1", bukti(root, "coder", "T-1", 1, "  \n")], /bukti kosong/);
+  ok(root, "step", "done", "coder", "T-1", "1", bukti(root, "coder", "T-1", 1));
   const [entry] = records(root, inboxPath("coder"));
   assert.deepEqual([entry.status, entry.langkah[0].status, entry.langkah[0].bukti], ["in-progress", "selesai", "tes lulus 8/8"]);
   refused(root, ["step", "start", "coder", "T-1", "1"], /selesai/);
@@ -291,7 +296,7 @@ test("resume memperingatkan perubahan tanpa step", () => {
   assert.match(ok(root, "resume", "coder"), /^PERINGATAN:.*src\/a\.js/m);
   ok(root, "step", "start", "coder", "T-1", "1");
   assert.doesNotMatch(ok(root, "resume", "coder"), /PERINGATAN/);
-  ok(root, "step", "done", "coder", "T-1", "1", BUKTI());
+  ok(root, "step", "done", "coder", "T-1", "1", bukti(root, "coder", "T-1", 1));
   const [step] = records(root, inboxPath("coder"))[0].langkah;
   assert.match(step.awal, /src\/a\.js/);
   assert.match(step.akhir, /src\/a\.js/);
@@ -340,7 +345,7 @@ test("dua entri aktif ber-ID sama ditolak", () => {
   for (const args of [
     ["step", "add", "coder", "T-1", input(["x"])],
     ["step", "start", "coder", "T-1", "1"],
-    ["step", "done", "coder", "T-1", "1", BUKTI()],
+    ["step", "done", "coder", "T-1", "1", bukti(root, "coder", "T-1", 1)],
     ["inbox", "close", "coder", "T-1", input("h")],
   ]) {
     refused(root, args, /2 entri aktif/);
@@ -424,4 +429,77 @@ test("next memberi ID bebas berikutnya, termasuk dari task done dan inbox", () =
   assert.equal(ok(root, "next", "F"), "F-005\n");
   refused(root, ["next"], /pakai: next/);
   refused(root, ["next", "D-"], /pakai: next/);
+});
+
+// ---------- catatan progres dan format tmp (D-101) ----------
+
+test("step note menambah catatan hanya pada step sedang; berkas kosong ditolak", () => {
+  const root = newRoot();
+  work(root, "coder", "T-1");
+  refused(root, ["step", "note", "coder", "T-1", "1", input("a")], /belum sedang/);
+  ok(root, "step", "start", "coder", "T-1", "1");
+  const before = raw(root, inboxPath("coder"));
+  refused(root, ["step", "note", "coder", "T-1", "1", input("  \n")], /catatan kosong/);
+  assert.equal(raw(root, inboxPath("coder")), before);
+  ok(root, "step", "note", "coder", "T-1", "1", input("sudah a\n"));
+  ok(root, "step", "note", "coder", "T-1", "1", input("sudah b"));
+  assert.equal(records(root, inboxPath("coder"))[0].langkah[0].catatan, "sudah a\nsudah b");
+});
+
+test("resume step sedang menampilkan catatan lalu berkas berubah, yang baru ditandai", () => {
+  const root = gitRoot();
+  work(root, "coder", "T-1");
+  put(root, "src/lama.js", "1");
+  ok(root, "step", "start", "coder", "T-1", "1");
+  put(root, "src/baru.js", "2");
+  ok(root, "step", "note", "coder", "T-1", "1", input("berikutnya: tulis tes"));
+  const out = ok(root, "resume", "coder");
+  assert.match(
+    out,
+    /\nSEDANG 1\nCATATAN:\nberikutnya: tulis tes\nBERKAS BERUBAH \(\* = baru sejak awal step\):\n\* \?\? src\/baru\.js\n  \?\? src\/lama\.js\n$/,
+  );
+});
+
+test("resume: semua step selesai tetapi entri terbuka mencetak petunjuk", () => {
+  const root = newRoot();
+  work(root, "coder", "T-1", ["satu"]);
+  finish(root, "coder", "T-1", 1);
+  assert.match(ok(root, "resume", "coder"), /\nSEMUA STEP SELESAI: kirim handoff .*inbox close/);
+});
+
+test("step done menolak bukti di luar format tmp tanpa mengubah berkas", () => {
+  const root = newRoot();
+  work(root, "coder", "T-1");
+  ok(root, "step", "start", "coder", "T-1", "1");
+  const before = raw(root, inboxPath("coder"));
+  const paths = [
+    "bukti.txt",
+    "tmp/bukti.txt",
+    "tmp/T-2/coder/p0-step-01.txt",
+    "tmp/T-1/reviewer/p0-step-01.txt",
+    "tmp/T-1/coder/p1-step-01.txt",
+    "tmp/T-1/coder/p0-step-02.txt",
+    "tmp/T-1/coder/p0-step-1.txt",
+    "tmp/T-1/coder/p0-step-01-Bukti.txt",
+    "tmp/T-1/coder/p0-step-01",
+  ];
+  for (const path of paths) {
+    put(root, path, "x");
+    refused(root, ["step", "done", "coder", "T-1", "1", join(root, path)], /format bukti/);
+  }
+  refused(root, ["step", "done", "coder", "T-1", "1", input("x")], /format bukti/);
+  assert.equal(raw(root, inboxPath("coder")), before);
+  put(root, "tmp/T-1/coder/p0-step-01.log", "x");
+  ok(root, "step", "done", "coder", "T-1", "1", join(root, "tmp/T-1/coder/p0-step-01.log"));
+});
+
+test("entri lama tanpa field catatan tetap terbaca", () => {
+  const root = newRoot();
+  const step = { n: 1, teks: "satu", status: "sedang", bukti: "", awal: "", akhir: "" };
+  const entry = { id: "T-1", status: "in-progress", langkah: [step] };
+  put(root, inboxPath("coder"), `[\n${JSON.stringify(entry)}\n]\n`);
+  assert.match(ok(root, "resume", "coder"), /\nSEDANG 1\n$/);
+  ok(root, "check");
+  ok(root, "step", "note", "coder", "T-1", "1", input("lanjut"));
+  assert.equal(records(root, inboxPath("coder"))[0].langkah[0].catatan, "lanjut");
 });

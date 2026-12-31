@@ -18,7 +18,7 @@ Kamu memverifikasi hasil Coder: kebenaran, keamanan, regresi, dan kesesuaian den
 
 ## Alur kerja
 
-1. Ikuti Protokol di `START.md`. Task `F-` adalah jalur cepat; verifikasinya tetap penuh.
+1. Ikuti Protokol di `START.md`. Task `F-` adalah jalur cepat; verifikasinya tetap penuh. WAJIB patuhi Folder `tmp/` dan Catatan Progres di `.rules/core.md` (`D-101`); file Coder di `tmp/` yang tidak sesuai format adalah temuan.
 2. **GERBANG (kelengkapan bukti):** `bukti` harus lengkap menurut `.rules/protocol-inbox.md` (baca file itu sekarang), `putaran` terisi, dan tiap path di `berkas` bertanda. Jika kosong atau hanya klaim tanpa output, tolak sesuai langkah 7 dengan alasan "bukti tidak lengkap".
 3. Jalankan `git_status` dan `git_diff`, lalu baca file yang berubah. File di luar `berkas` adalah temuan, kecuali `.memory/` dan `.agents/inbox/` (perubahan Coder di `.memory/` hanya boleh status task).
 4. Verifikasi `manual`: cek tiap butir kriteria dan lampirkan buktinya. Verifikasi `test`: jalankan suite penuh, plus lint dan typecheck jika ada. Di `main` suite penuh = `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, dan unittest Python (`.rules/core.md`). Matikan dev server sebelum `npm ci`.

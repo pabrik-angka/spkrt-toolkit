@@ -4,7 +4,7 @@ Dibaca HANYA saat akan mengirim handoff, memakai jalur cepat, atau rollback. Car
 
 ## Format Handoff
 
-Buat file input di `tmp/` (nama unik tanpa spasi), lalu `inbox send <role-penerima> <file.json>`. Satu objek JSON; field lain ditolak:
+Buat file input di `tmp/` (format di `.rules/core.md`, Folder `tmp/`), lalu `inbox send <role-penerima> <file.json>`. Satu objek JSON; field lain ditolak:
 
 ```json
 {
