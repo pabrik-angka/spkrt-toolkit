@@ -877,7 +877,11 @@ export async function run({ page, context, baseUrl, timeout }) {
     await page.locator(role("nav-dashboard")).click({ timeout: ACT_MS });
     await page.locator(role("nav-cari")).waitFor({ state: "hidden", timeout: ACT_MS });
     await page.waitForFunction(
-      () => document.querySelector('[data-role="dash-acara"]')?.textContent?.includes("Tidak ada acara."),
+      () => {
+        // Selesai memuat, apa pun isi jadwal.json pada hari pengujian.
+        const el = document.querySelector('[data-role="dash-acara"]');
+        return Boolean(el) && !el.querySelector('[aria-label="Memuat jadwal"]') && !el.textContent.includes("Memuat jadwal");
+      },
       null,
       { timeout },
     );

@@ -2674,6 +2674,83 @@ export async function run({ page, context, baseUrl, timeout }) {
     return [[text.includes("tidak bisa dimuat") && cards.every(Boolean), `acara="${text}" kartu=${cards}`]];
   });
 
+  // ---------- K3 (T-093): kartu Dashboard seragam, Skeleton, kalender selebar kartu ----------
+  await group(
+    "K3",
+    [
+      "kartu Ruta, Jadwal, Cadangan memakai Card; data-role dan nama region tetap",
+      "selama jadwal.json dimuat tampil Skeleton role=status 'Memuat jadwal', hilang sesudah termuat",
+      "360 dan 576 px: lebar kalender = area isi kartu (selisih <= 1 px), sel persegi",
+      "360 dan 576 px: sel dan tombol bulan >= 44 px, tanpa gulir samping di dua tema",
+    ],
+    async () => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      let lepas;
+      const tahan = new Promise((resolve) => (lepas = resolve));
+      await page.unroute(jadwalUrl).catch(() => {});
+      await page.route(jadwalUrl, async (route) => {
+        await tahan;
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      });
+      let skeleton;
+      try {
+        await openApp("K3");
+        await at("dash-jadwal").waitFor({ state: "visible", timeout: ACT });
+        skeleton = await at("dash-acara").evaluate((el) => {
+          const node = el.querySelector('[role="status"][aria-label="Memuat jadwal"]');
+          return Boolean(node) && (node.matches('[data-slot="skeleton"]') || Boolean(node.querySelector('[data-slot="skeleton"]')));
+        });
+      } finally {
+        lepas();
+      }
+      await until(async () => (await at("dash-acara").locator('[aria-label="Memuat jadwal"]').count()) === 0);
+      const kartu = await page.evaluate(() =>
+        [
+          ["dash-ruta", "Ruta"],
+          ["dash-jadwal", "Jadwal"],
+          ["dash-cadangan", "Cadangan"],
+        ].map(([role, nama]) => {
+          const node = document.querySelector(`[data-role="${role}"]`);
+          return Boolean(node?.matches('[data-slot="card"][role="region"]')) && node.getAttribute("aria-label") === nama;
+        }),
+      );
+      const ukuran = [];
+      for (const width of [360, 576]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const dark of [false, true]) {
+          await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+          ukuran.push(
+            await page.evaluate(() => {
+              const card = document.querySelector('[data-role="dash-jadwal"]');
+              const content = card.querySelector('[data-slot="card-content"]');
+              const style = getComputedStyle(content);
+              const isi = content.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+              const sel = [...card.querySelectorAll("table button")].map((n) => n.getBoundingClientRect());
+              const semua = [...sel, ...[...card.querySelectorAll("nav button")].map((n) => n.getBoundingClientRect())];
+              return {
+                lebar: window.innerWidth,
+                isi,
+                grid: card.querySelector("table").getBoundingClientRect().width,
+                miring: Math.max(...sel.map((r) => Math.abs(r.width - r.height))),
+                min: Math.min(...semua.map((r) => Math.min(r.width, r.height))),
+                scroll: document.documentElement.scrollWidth,
+              };
+            }),
+          );
+        }
+      }
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.unroute(jadwalUrl);
+      return [
+        [kartu.every(Boolean), `card=${kartu}`],
+        [skeleton, `skeleton=${skeleton}`],
+        [ukuran.every((u) => Math.abs(u.grid - u.isi) <= 1 && u.miring <= 1), JSON.stringify(ukuran)],
+        [ukuran.every((u) => u.min >= 43.5 && u.scroll <= u.lebar), JSON.stringify(ukuran)],
+      ];
+    },
+  );
+
   // ---------- G1: sinyal browser ----------
   const iconDecodes = await page
     .evaluate(async (urls) => {

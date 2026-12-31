@@ -25,6 +25,7 @@ __pycache__/
 # Node dan hasil build Vite (D-059). doc/scan/ sudah tercakup doc/ di bawah.
 node_modules/
 dist/
+tsconfig.tsbuildinfo
 
 # Artefak uji web (snapshot/screenshot Playwright MCP)
 .playwright-mcp/

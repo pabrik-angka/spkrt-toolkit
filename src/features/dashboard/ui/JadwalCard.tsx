@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { acaraPada, parseJadwal, tanggalLokal, type Acara, type JenisDokumen } from "../domain/jadwal"
 
 const tanggalPanjang = (date: Date) =>
@@ -66,7 +67,7 @@ export function JadwalCard() {
           selected={tanggal}
           onSelect={setTanggal}
           defaultMonth={tanggal}
-          className="mx-auto bg-transparent p-0"
+          className="w-full bg-transparent p-0"
           modifiers={{
             acara: berjadwal,
             netral: berjadwal.filter((date) => !jenisTunggal(date)),
@@ -109,7 +110,7 @@ export function JadwalCard() {
               </AlertDescription>
             </Alert>
           ) : jadwal === null ? (
-            <p className="text-muted-foreground">Memuat jadwal...</p>
+            <Skeleton role="status" aria-label="Memuat jadwal" className="h-10 w-full" />
           ) : acara.length === 0 ? (
             <p className="text-muted-foreground">Tidak ada acara.</p>
           ) : (

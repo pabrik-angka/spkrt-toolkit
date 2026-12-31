@@ -3,6 +3,7 @@ import { Effect } from "@animate-ui/react/primitives/effects/effect"
 import { useReducedMotion } from "motion/react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { dashboardStats } from "../domain/stats"
 import { JadwalCard } from "./JadwalCard"
@@ -68,68 +69,78 @@ export function DashboardPage<T extends Ruta>({
   return (
     <div className="flex flex-col gap-4">
       <Kartu urutan={0}>
-        <section data-role="dash-ruta" aria-label="Ruta" className="flex flex-col gap-3 rounded-xl border p-4">
-          <h2 className="font-heading text-base font-semibold">Ruta</h2>
-          {listError ? (
-            <Alert role="alert" variant="destructive">
-              <AlertDescription>{listError}</AlertDescription>
-            </Alert>
-          ) : (
-            <>
-              <p data-role="dash-didata" className="text-sm">
-                {loaded ? `Ruta didata ${stats.didata} dari ${stats.total}` : "Ruta didata: memuat..."}
-              </p>
-              <Progress data-role="dash-progres" aria-label="Ruta didata" value={progres} />
-              {rulesError ? (
-                <Alert role="alert" variant="destructive">
-                  <AlertDescription>{rulesError}</AlertDescription>
-                </Alert>
-              ) : loaded ? (
-                <div className="grid grid-cols-2 gap-2">
-                  {(["error", "warning"] as const).map((level) => (
-                    <Button
-                      key={level}
-                      type="button"
-                      variant={dipilih === level ? "secondary" : "outline"}
-                      data-role={`dash-${level}`}
-                      aria-expanded={dipilih === level}
-                      disabled={stats[level] === 0}
-                      onClick={() => setDipilih(dipilih === level ? null : level)}
-                    >
-                      {`${stats[level]} ${LEVEL_LABEL[level]}`}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-              {bermasalah.length > 0 ? (
-                <ul className="flex flex-col gap-1">
-                  {bermasalah.map((rt) => (
-                    <li key={rt.id}>
+        <Card data-role="dash-ruta" role="region" aria-label="Ruta">
+          <CardHeader>
+            <CardTitle>
+              <h2 className="font-heading text-base font-semibold">Ruta</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {listError ? (
+              <Alert role="alert" variant="destructive">
+                <AlertDescription>{listError}</AlertDescription>
+              </Alert>
+            ) : (
+              <>
+                <p data-role="dash-didata" className="text-sm">
+                  {loaded ? `Ruta didata ${stats.didata} dari ${stats.total}` : "Ruta didata: memuat..."}
+                </p>
+                <Progress data-role="dash-progres" aria-label="Ruta didata" value={progres} />
+                {rulesError ? (
+                  <Alert role="alert" variant="destructive">
+                    <AlertDescription>{rulesError}</AlertDescription>
+                  </Alert>
+                ) : loaded ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["error", "warning"] as const).map((level) => (
                       <Button
+                        key={level}
                         type="button"
-                        variant="ghost"
-                        className="w-full justify-start"
-                        data-role="dash-temuan-row"
-                        onClick={() => onOpenRingkasan(rt)}
+                        variant={dipilih === level ? "secondary" : "outline"}
+                        data-role={`dash-${level}`}
+                        aria-expanded={dipilih === level}
+                        disabled={stats[level] === 0}
+                        onClick={() => setDipilih(dipilih === level ? null : level)}
                       >
-                        {`RUTA ${rt.nomorRt} - buka Ringkasan`}
+                        {`${stats[level]} ${LEVEL_LABEL[level]}`}
                       </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </>
-          )}
-        </section>
+                    ))}
+                  </div>
+                ) : null}
+                {bermasalah.length > 0 ? (
+                  <ul className="flex flex-col gap-1">
+                    {bermasalah.map((rt) => (
+                      <li key={rt.id}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="w-full justify-start"
+                          data-role="dash-temuan-row"
+                          onClick={() => onOpenRingkasan(rt)}
+                        >
+                          {`RUTA ${rt.nomorRt} - buka Ringkasan`}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </>
+            )}
+          </CardContent>
+        </Card>
       </Kartu>
       <Kartu urutan={1}>
         <JadwalCard />
       </Kartu>
       <Kartu urutan={2}>
-        <section data-role="dash-cadangan" aria-label="Cadangan" className="flex flex-col gap-3 rounded-xl border p-4">
-          <h2 className="font-heading text-base font-semibold">Cadangan</h2>
-          {cadangan}
-        </section>
+        <Card data-role="dash-cadangan" role="region" aria-label="Cadangan">
+          <CardHeader>
+            <CardTitle>
+              <h2 className="font-heading text-base font-semibold">Cadangan</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">{cadangan}</CardContent>
+        </Card>
       </Kartu>
     </div>
   )
