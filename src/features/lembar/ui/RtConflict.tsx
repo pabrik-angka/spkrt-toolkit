@@ -8,7 +8,8 @@ const ARM_MS = 5000
 
 const changedAt = (iso: string) => (iso ? new Date(iso).toLocaleString("id-ID") : "tidak diketahui")
 
-const summary = (rt: RtDoc) => `${rt.art.length} baris ART, diubah ${changedAt(rt.diubah)}`
+const summary = (rt: RtDoc) =>
+  `${rt.art.length} baris ART, ${Object.keys(rt.lk.hari).length} hari HR terisi, diubah ${changedAt(rt.diubah)}`
 
 export interface RtConflictProps {
   conflict: Conflict<RtDoc>

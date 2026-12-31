@@ -1,11 +1,13 @@
 // src/features/lembar/data/rt-store.ts — penyimpanan bertingkat dokumen RT Lembar Bantu (D-054, D-055). Tanpa DOM.
 // Satu dokumen per RT per triwulan: { id, tahun, triwulan, nomorRt, art, dicek, dibuat, diubah }.
+// Juga `bl` (D-103) dan `lk`, entri HR per hari (D-105).
 // Tingkat simpan: IndexedDB `spkrt-lembar` (utama), localStorage `spkrt-lembar-rt:<id>` (cadangan), lalu
 // alternatif manual di layar. Status simpan ("utama" | "cadangan" | "gagal") selalu bisa dibaca, dan galat
 // simpan tidak pernah ditelan. Hanya kode angka dan metadata RT yang disimpan: tidak ada nama atau alamat.
 
 import { ART_COLUMNS, createArtRow, normalizeArtRow } from "../domain/art-model.ts";
 import { normalizeBlData } from "../domain/bl-model.ts";
+import { createEmptyLk, normalizeLk } from "../domain/hr-model.ts";
 import { formatNomorRuta } from "../domain/ruta.ts";
 import type { ArtCell, ArtColumn, ArtRow, RtDoc } from "../domain/types.ts";
 
@@ -16,6 +18,7 @@ type StoredDoc = {
   diubah?: string;
   art?: unknown;
   bl?: unknown;
+  lk?: unknown;
   dicek?: unknown;
   tanpaUtama?: boolean;
 };
@@ -106,7 +109,7 @@ const newer = (a: StoredDoc, b: StoredDoc) => (timeOf(b?.diubah) > timeOf(a?.diu
 /** Gabungan baca utama (`a`) dan cadangan (`b`): salinan bertanda tidak pernah mengalahkan versi utama. */
 const prefer = (a: StoredDoc, b: StoredDoc) => (b.tanpaUtama ? a : newer(a, b));
 
-const contentOf = (doc: StoredDoc) => JSON.stringify([doc.art, doc.dicek, normalizeBlData(doc.bl)]);
+const contentOf = (doc: StoredDoc) => JSON.stringify([doc.art, doc.dicek, normalizeBlData(doc.bl), normalizeLk(doc.lk)]);
 const sameContent = (a: StoredDoc, b: StoredDoc) => contentOf(a) === contentOf(b);
 
 const unmark = (item: StoredDoc) => {
@@ -138,7 +141,7 @@ export function createRt({
   const baku = formatNomorRuta(Number(nomorRt));
   const stamp = now().toISOString();
   const id = rtId(tahun, triwulan, baku);
-  return { id, tahun, triwulan, nomorRt: baku, art: [], bl: {}, dicek: [], dibuat: stamp, diubah: stamp };
+  return { id, tahun, triwulan, nomorRt: baku, art: [], bl: {}, lk: createEmptyLk(), dicek: [], dibuat: stamp, diubah: stamp };
 }
 
 /**
@@ -157,6 +160,7 @@ export function normalizeRt(raw: unknown): RtDoc | null {
     nomorRt: baku,
     art: Array.isArray(raw.art) ? raw.art.map(normalizeArtRow) : [],
     bl: normalizeBlData(raw.bl),
+    lk: normalizeLk(raw.lk),
     dicek: Array.isArray(raw.dicek) ? raw.dicek.filter((key): key is string => typeof key === "string") : [],
     dibuat: isoOrEmpty(raw.dibuat),
     diubah: isoOrEmpty(raw.diubah),
@@ -353,7 +357,7 @@ export function createLocalStorageBackend(
  * Backend bertingkat: tulis ke `primary`; bila gagal, tulis ke `secondary`; bila keduanya gagal, tolak.
  * `primary` boleh null (IndexedDB tidak bisa dibuka). Penulisan primer yang berhasil menghapus salinan
  * sekunder dengan id sama. Baca dari kedua sisi dan pilih `diubah` terbaru (seri: primer).
- * Kecuali salinan bertanda yang id-nya juga ada di primer dengan `art`/`dicek`/`bl` berbeda (bentrok, D-058):
+ * Kecuali salinan bertanda yang id-nya juga ada di primer dengan `art`/`dicek`/`bl`/`lk` berbeda (bentrok, D-058):
  * versi primer yang dipakai, salinan tidak ditimpa atau dihapus, dan petugas memilih lewat `resolve()`.
  * `status()` mengikuti hasil penulisan terakhir; `heal()` memulihkan salinan sekunder ke primer.
  */

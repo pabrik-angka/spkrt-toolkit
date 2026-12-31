@@ -4,6 +4,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { copyText, downloadText } from "../src/features/lembar/data/transfer.ts";
+import { createBlRow } from "../src/features/lembar/domain/bl-model.ts";
+import {
+  buildExport,
+  createMemoryBackend,
+  createRt,
+  createRtStore,
+  ImportError,
+} from "../src/features/lembar/data/rt-store.ts";
+
+test("teks cadangan yang disalin pulang-pergi mempertahankan lk dan bl; versi 3 ditolak", async () => {
+  const now = () => new Date("2027-01-15T08:00:00.000Z");
+  const rt = {
+    ...createRt({ tahun: 2027, triwulan: 1, nomorRt: "1", now }),
+    bl: { "1-1": { bulan: 1 as const, lembar: 1, diubah: "", rows: [{ ...createBlRow(), harga: 3000 }] } },
+    lk: {
+      hari: {
+        3: [
+          { kode: "0111001001", nama: "Beras", namaKual: "Medium", jumlah: 0.5, satuan: "kg", nilai: 8000, cara: 2 as const, pasar: null },
+        ],
+      },
+      konversi: { "0111001001|kg": 1 },
+      pasar: {},
+    },
+  };
+  const written: string[] = [];
+  const nav = { clipboard: { writeText: async (text: string) => written.push(text) } };
+  assert.equal(await copyText(buildExport([rt], now), nav), true);
+  assert.equal(JSON.parse(written[0]).versi, 2);
+
+  const store = createRtStore(createMemoryBackend(), { now });
+  await store.importAll(written[0]);
+  const stored = (await store.get("2027-T1-01"))!;
+  assert.deepEqual(stored.lk, rt.lk);
+  assert.deepEqual(stored.bl, rt.bl);
+
+  const v3 = JSON.stringify({ ...JSON.parse(written[0]), versi: 3 });
+  await assert.rejects(store.importAll(v3), ImportError);
+});
 
 test("copyText: clipboard menerima menghasilkan true dan menulis teks persis", async () => {
   const written: string[] = [];

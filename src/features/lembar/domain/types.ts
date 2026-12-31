@@ -24,6 +24,25 @@ export type BlLembar = { bulan: BulanBl; lembar: number; diubah: string; rows: B
 /** Kunci: `<bulan>-<lembar>`. */
 export type BlData = Record<string, BlLembar>;
 
+/** Satu baris HR: hanya data komoditas dan angka, tanpa nama orang atau alamat (D-086). */
+export type HrEntry = {
+  kode: string | null;
+  nama: string;
+  namaKual: string;
+  jumlah: number | null;
+  satuan: string;
+  nilai: number | null;
+  cara: 1 | 2 | null;
+  pasar: 1 | 2 | 3 | 4 | 5 | null;
+};
+export type Hari = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** Kunci `konversi`: `<kode>|<satuan>`; kunci `pasar`: `<kode>|<cara>`. */
+export type LkData = {
+  hari: Partial<Record<Hari, HrEntry[]>>;
+  konversi: Record<string, number>;
+  pasar: Record<string, number>;
+};
+
 export type RtDoc = {
   id: string;
   tahun: number;
@@ -31,6 +50,7 @@ export type RtDoc = {
   nomorRt: string;
   art: ArtRow[];
   bl: BlData;
+  lk: LkData;
   dicek: string[];
   dibuat: string;
   diubah: string;

@@ -133,7 +133,7 @@ test("rtId membentuk id tahun-Ttriwulan-nomorRt", () => {
   assert.equal(rtId(2027, 4, "120"), "2027-T4-120");
 });
 
-test("createRt membuat dokumen kosong dengan tepat sembilan kunci model", () => {
+test("createRt membuat dokumen kosong dengan tepat sepuluh kunci model", () => {
   const rt = createRt({ tahun: 2027, triwulan: 1, nomorRt: "03", now: fixedNow() });
   assert.deepEqual(rt, {
     id: "2027-T1-03",
@@ -142,6 +142,7 @@ test("createRt membuat dokumen kosong dengan tepat sembilan kunci model", () => 
     nomorRt: "03",
     art: [],
     bl: {},
+    lk: { hari: {}, konversi: {}, pasar: {} },
     dicek: [],
     dibuat: NOW_ISO,
     diubah: NOW_ISO,
@@ -219,7 +220,7 @@ test("normalizeRt: tidak ada kunci selain model (kunci nama dan alamat dibuang d
     alamat: "Jl. Mawar",
     art: [{ ...createArtRow(), nama: "Siti", alamat: "Jl. Melati", k3: 1 }],
   });
-  assert.deepEqual(Object.keys(rt), ["id", "tahun", "triwulan", "nomorRt", "art", "bl", "dicek", "dibuat", "diubah"]);
+  assert.deepEqual(Object.keys(rt), ["id", "tahun", "triwulan", "nomorRt", "art", "bl", "lk", "dicek", "dibuat", "diubah"]);
   assert.deepEqual(Object.keys(rt.art[0]), [...ART_COLUMNS]);
   assert.doesNotMatch(JSON.stringify(rt), /Budi|Siti|Mawar|Melati/);
 });
@@ -1355,6 +1356,52 @@ test("bl: ekspor versi 2 pulang-pergi mempertahankan bl; impor versi 1 tetap dit
   const v1 = JSON.stringify({ app: "spkrt-toolkit", format: "lembar-bantu", versi: 1, diekspor: NOW_ISO, rts: [old] });
   assert.deepEqual(await target.importAll(v1), { ditambah: 1, diganti: 0, dilewati: 0, ditolak: 0 });
   assert.deepEqual((await target.get("2027-T1-02"))!.bl, {});
+});
+
+// ---------- entri HR di dokumen RT (D-105) ----------
+
+const lkOf = (nilai: number) => ({
+  hari: {
+    1: [
+      { kode: "0111001001", nama: "Beras", namaKual: "Medium", jumlah: 2, satuan: "kg", nilai, cara: 1 as const, pasar: 1 as const },
+    ],
+  },
+  konversi: { "0111001001|kg": 1 },
+  pasar: { "0111001001|1": 2 },
+});
+const LK_KOSONG = { hari: {}, konversi: {}, pasar: {} };
+/** Dokumen tersimpan sebelum T-081: tanpa bidang `lk`. */
+const tanpaLk = () => {
+  const { lk: _lk, ...old } = filled();
+  return old as StoredDoc;
+};
+
+test("createRt memuat lk kosong; normalizeRt menormalkan lk", () => {
+  assert.deepEqual(makeRt().lk, LK_KOSONG);
+  assert.deepEqual(normalized(tanpaLk()).lk, LK_KOSONG);
+  const rt = normalized({ ...makeRt(), lk: { ...lkOf(5), nama: "Budi", hari: { ...lkOf(5).hari, 9: [] } } });
+  assert.deepEqual(rt.lk, lkOf(5));
+});
+
+test("lk: dokumen lama tanpa lk tidak bentrok dengan salinan ber-lk kosong", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put(tanpaLk());
+  await secondary.put({ ...filled(), tanpaUtama: true } as StoredDoc);
+  const fb = createFallbackBackend(primary, secondary);
+  assert.deepEqual(await fb.conflicts(), []);
+});
+
+test("lk: salinan yang hanya berbeda di lk tercatat bentrok dan tidak terhapus", async () => {
+  const primary = createMemoryBackend();
+  const secondary = createMemoryBackend();
+  await primary.put({ ...filled(), lk: lkOf(1000) } as StoredDoc);
+  await secondary.put({ ...filled(), lk: lkOf(2000), tanpaUtama: true } as StoredDoc);
+  const fb = createFallbackBackend(primary, secondary);
+  assert.deepEqual(ids(await fb.conflicts()), [RT_ID]);
+  assert.equal(await fb.heal(), 0);
+  await fb.put({ ...filled(), lk: lkOf(1000) } as StoredDoc);
+  assert.equal(await markedOf(secondary, RT_ID), true);
 });
 
 // ---------- normalisasi nomor ruta data lama (D-086) ----------

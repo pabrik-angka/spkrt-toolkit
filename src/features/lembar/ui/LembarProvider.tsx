@@ -292,7 +292,10 @@ export function LembarProvider({
           const shown = rtMapRef.current.get(id)
           if (!shown || unsavedRef.current.has(id)) continue
           if (utama.tahun !== TAHUN || utama.triwulan !== nextTriwulan) continue
-          if (JSON.stringify([shown.art, shown.dicek]) === JSON.stringify([utama.art, utama.dicek])) {
+          if (
+            JSON.stringify([shown.art, shown.dicek, shown.lk, shown.bl]) ===
+            JSON.stringify([utama.art, utama.dicek, utama.lk, utama.bl])
+          ) {
             store.acknowledge(id)
           }
         }
