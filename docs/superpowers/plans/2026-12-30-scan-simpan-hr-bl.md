@@ -104,6 +104,10 @@ Run: `git add -- src/features/lembar/domain/hr-model.ts src/features/lembar/doma
 - HR `append` menambah ke `lk.hari[2]`; `replace` mengganti `lk.hari[2]` tanpa mengubah `lk.hari[1]`.
 - HR `append` 150 + 60 baris melempar `RangeError` dan `rt` asal tidak berubah.
 - BL `append` menulis `"1-2"` bila `"1-1"` ada; `replace` menyisakan `"1-1"` baru dan membiarkan `"2-1"`.
+- BL `append` bila `"1-999"` sudah ada melempar `RangeError` dan `rt` asal tidak berubah (`D-110`).
+- `entries` atau `rows` kosong melempar `RangeError` pada `append` maupun `replace`, sehingga data lama tidak terhapus (`D-110`).
+
+`LembarApi` diambil lewat `useLembar()`, yang menyalin field satu per satu: `saveScanToRt` harus ditambahkan juga di sana. Triwulan aktif dibaca sebelum `await` pertama. `RangeError` menjadi `{ ok: false, reason }` dengan pesan galatnya.
 
 - [ ] **Step 2: Jalankan dan pastikan merah**
 
