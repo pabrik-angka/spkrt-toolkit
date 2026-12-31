@@ -31,6 +31,16 @@ export function normalizeSatuan(text: string): string {
   return SINONIM.get(clean) ?? clean.slice(0, MAX_SATUAN).trimEnd();
 }
 
+/** Seperti normalizeSatuan, tetapi teks berangka tanpa huruf (mis. "1-2") tidak dibuang. */
+function teksSatuan(text: string): string {
+  const satuan = normalizeSatuan(text);
+  if (satuan || !/\d/.test(text)) return satuan;
+  return text.trim().replace(/\s+/g, " ").slice(0, MAX_SATUAN).trimEnd();
+}
+
+// Angka lain di teks satuan: berdiri sendiri, atau sesudah pengali "x". Angka pada "m3" tidak termasuk.
+const ANGKA_GANDA = /(^|[^a-z0-9])\d|(^|[^a-z])x\s*\d/i;
+
 // Titik ribuan hanya bila angka depannya bukan 0, supaya "0.500" tetap desimal.
 const RIBUAN = /^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
 
@@ -50,19 +60,21 @@ export function splitJumlah(text: string): { jumlah: number | null; satuan: stri
     const [, utuh, angka, penyebut, satuan] = match;
     const bagian = parseAngka(angka);
     const jumlah = Number(utuh ?? 0) + (penyebut === undefined ? bagian : bagian / Number(penyebut));
-    if (Number.isFinite(jumlah)) return { jumlah, satuan: normalizeSatuan(satuan ?? "") };
+    if (Number.isFinite(jumlah) && !ANGKA_GANDA.test(satuan ?? "")) {
+      return { jumlah, satuan: normalizeSatuan(satuan ?? "") };
+    }
   }
-  return { jumlah: null, satuan: normalizeSatuan(clean) };
+  return { jumlah: null, satuan: teksSatuan(clean) };
 }
 
-/** Rupiah bulat: "Rp", ",-", ",00", dan pemisah ribuan dibuang; selain itu null. */
+/** Rupiah bulat: "Rp", ",-", ",00", dan pemisah ribuan (satu jenis) dibuang; selain itu null. */
 export function parseRupiah(text: string): number | null {
   if (typeof text !== "string") return null;
   const clean = text
     .replace(/\s/g, "")
     .replace(/^rp\.?/i, "")
     .replace(/[.,](-|00)$/, "");
-  if (!/^(\d{1,3}([.,]\d{3})+|\d+)$/.test(clean)) return null;
+  if (!/^(\d{1,3}(\.\d{3})+|\d{1,3}(,\d{3})+|\d+)$/.test(clean)) return null;
   const value = Number(clean.replace(/[.,]/g, ""));
   return Number.isSafeInteger(value) ? value : null;
 }
@@ -75,12 +87,13 @@ const nama = (value: unknown) => (typeof value === "string" ? value.slice(0, MAX
 
 function normalizeEntry(raw: Record<string, unknown>): HrEntry {
   const { kode, jumlah, nilai, cara, pasar } = raw;
+  const jumlahSah = typeof jumlah === "number" && Number.isFinite(jumlah) && jumlah >= 0 ? jumlah : null;
   return {
     kode: typeof kode === "string" && /^\d{10}$/.test(kode) ? kode : null,
     nama: nama(raw.nama),
     namaKual: nama(raw.namaKual),
-    jumlah: typeof jumlah === "number" && Number.isFinite(jumlah) && jumlah >= 0 ? jumlah : null,
-    satuan: typeof raw.satuan === "string" ? normalizeSatuan(raw.satuan) : "",
+    jumlah: jumlahSah,
+    satuan: typeof raw.satuan !== "string" ? "" : (jumlahSah === null ? teksSatuan : normalizeSatuan)(raw.satuan),
     nilai: Number.isSafeInteger(nilai) && (nilai as number) >= 0 ? (nilai as number) : null,
     cara: cara === 1 || cara === 2 ? cara : null,
     pasar: pasar === 1 || pasar === 2 || pasar === 3 || pasar === 4 || pasar === 5 ? pasar : null,

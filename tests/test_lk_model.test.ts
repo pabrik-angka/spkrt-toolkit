@@ -102,3 +102,35 @@ test("normalizeLk: urutan kunci konversi dan pasar baku", () => {
   const b = normalizeLk({ konversi: { [`${KODE}|kg`]: 2, [`${KODE}|ons`]: 1 } });
   assert.equal(JSON.stringify(a), JSON.stringify(b));
 });
+
+test("splitJumlah: angka ganda tidak ditebak, teks utuh dipertahankan (T-096)", () => {
+  for (const text of ["2 x 500 gr", "2x500gr", "2 kg x 3"]) {
+    assert.deepEqual(splitJumlah(text), { jumlah: null, satuan: text }, text);
+  }
+});
+
+test("splitJumlah: angka yang menempel pada huruf satuan tetap terbaca (T-096)", () => {
+  assert.deepEqual(splitJumlah("2 m3"), { jumlah: 2, satuan: "m3" });
+});
+
+test("splitJumlah: teks berangka tanpa huruf tidak hilang (T-096)", () => {
+  assert.deepEqual(splitJumlah("1-2"), { jumlah: null, satuan: "1-2" });
+  assert.deepEqual(splitJumlah("?"), { jumlah: null, satuan: "" });
+  assert.deepEqual(splitJumlah(""), { jumlah: null, satuan: "" });
+});
+
+test("normalizeLk mempertahankan satuan berangka pada jumlah null (T-096)", () => {
+  const raw = { hari: { 1: [{ ...entry, jumlah: null, satuan: "1-2" }] } };
+  const sekali = normalizeLk(raw);
+  assert.equal(sekali.hari[1]?.[0]?.satuan, "1-2");
+  assert.equal(normalizeLk(JSON.parse(JSON.stringify(sekali))).hari[1]?.[0]?.satuan, "1-2");
+});
+
+test("parseRupiah menolak pemisah ribuan campuran (T-096)", () => {
+  assert.equal(parseRupiah("1.000,500"), null);
+  assert.equal(parseRupiah("1,000.500"), null);
+  assert.equal(parseRupiah("Rp 15.000,-"), 15000);
+  assert.equal(parseRupiah("Rp. 1.250.000"), 1250000);
+  assert.equal(parseRupiah("1.000,00"), 1000);
+  assert.equal(parseRupiah("15000"), 15000);
+});
