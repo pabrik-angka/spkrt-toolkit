@@ -1,6 +1,7 @@
 // src/features/lembar/domain/bl-model.ts — model baris BL dan lembar BL di dokumen RT (D-056, D-103). Tanpa DOM.
 // Nilai tak sah menjadi null (angka) atau "" (teks). Kolom Keterangan, nama responden, dan alamat tidak disimpan.
 
+import { parseRupiah, splitJumlah } from "./hr-model.ts";
 import type { BlCell, BlData, BlRow, BulanBl, RtDoc } from "./types.ts";
 
 export type { BlCell, BlData, BlLembar, BlRow, BulanBl } from "./types.ts";
@@ -52,6 +53,11 @@ export function normalizeSatuan(text: unknown): string {
   if (typeof text !== "string") return "";
   const clean = text.trim().replace(/\s+/g, " ").toUpperCase();
   return /[A-Z]/.test(clean) ? clean.slice(0, MAX_SATUAN).trimEnd() : "";
+}
+
+/** Harga dan nilai: kosong null, tak terbaca "?". Dipakai toBlRows dan setBlCell. */
+function parseRupiahCell(text: string): BlCell {
+  return text.trim() === "" ? null : (parseRupiah(text) ?? "?");
 }
 
 // ---------- baris ----------
@@ -149,6 +155,7 @@ export function removeBlLembar(rt: RtDoc, bulan: BulanBl, lembar: number): RtDoc
 function parseCellValue(col: BlColumn, value: unknown): unknown {
   if (typeof value !== "string" || col === "nama" || col === "satuan") return value;
   if (col === "kode") return parseKode(value);
+  if (col === "harga" || col === "nilai") return parseRupiahCell(value);
   return col === "jumlah" ? parseJumlah(value) : parseInteger(value);
 }
 
@@ -172,6 +179,67 @@ export function setBlCell(
     index === row ? normalizeBlRow({ ...current, [col]: parseCellValue(col, value) }) : current,
   );
   return { ...rt, bl: { ...bl, [key]: { ...entry, rows } } };
+}
+
+export function nextBlLembarNumber(bl: BlData, bulan: BulanBl): number {
+  const nomor = Object.values(normalizeBlData(bl))
+    .filter((entry) => entry.bulan === bulan)
+    .map((entry) => entry.lembar);
+  return Math.max(0, ...nomor) + 1;
+}
+
+/** Menghapus semua lembar bulan itu beserta tanda dicek-nya, lalu menulis lembar 1. */
+export function replaceBlBulan(
+  rt: RtDoc,
+  bulan: BulanBl,
+  rows: BlRow[],
+  now: () => Date = () => new Date(),
+): RtDoc {
+  const kosong = Object.values(normalizeBlData(rt.bl))
+    .filter((entry) => entry.bulan === bulan)
+    .reduce((doc, entry) => removeBlLembar(doc, bulan, entry.lembar), rt);
+  return setBlLembar(kosong, bulan, 1, rows, now);
+}
+
+// ---------- baris scan ----------
+
+type ScanBlRow = {
+  tgl?: string;
+  no?: string;
+  kode?: string | null;
+  jenis?: string;
+  kualitas?: string;
+  jumlah?: string;
+  harga?: string;
+  nilai?: string;
+  cara?: string;
+  pasar?: string;
+};
+
+/** Baris yang seluruh isinya kosong dibuang, lalu dibatasi 200 baris. */
+export function toBlRows(rows: readonly ScanBlRow[]): BlRow[] {
+  return rows
+    .filter((row) =>
+      [row.tgl, row.no, row.kode, row.jenis, row.kualitas, row.jumlah, row.harga, row.nilai, row.cara, row.pasar]
+        .some((value) => value?.trim()),
+    )
+    .slice(0, MAX_ROWS)
+    .map((row) => {
+      const teksJumlah = row.jumlah?.trim() ?? "";
+      const { jumlah, satuan } = splitJumlah(teksJumlah);
+      return normalizeBlRow({
+        tgl: parseInteger(row.tgl),
+        no: parseInteger(row.no),
+        kode: parseKode(row.kode),
+        nama: [row.jenis?.trim(), row.kualitas?.trim()].filter(Boolean).join(" "),
+        jumlah: jumlah ?? (teksJumlah ? "?" : null),
+        satuan,
+        harga: parseRupiahCell(row.harga ?? ""),
+        nilai: parseRupiahCell(row.nilai ?? ""),
+        cara: parseInteger(row.cara),
+        pasar: parseInteger(row.pasar),
+      });
+    });
 }
 
 export const listBlLembar = (rt: RtDoc): { bulan: BulanBl; lembar: number; jumlahBaris: number }[] =>

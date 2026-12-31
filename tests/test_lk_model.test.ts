@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createEmptyLk,
+  MAX_ENTRI_HARI,
   normalizeLk,
   normalizeSatuan,
   parseRupiah,
   splitJumlah,
+  toHrEntries,
 } from "../src/features/lembar/domain/hr-model.ts";
 
 const KODE = "0111001001";
@@ -133,4 +135,46 @@ test("parseRupiah menolak pemisah ribuan campuran (T-096)", () => {
   assert.equal(parseRupiah("Rp. 1.250.000"), 1250000);
   assert.equal(parseRupiah("1.000,00"), 1000);
   assert.equal(parseRupiah("15000"), 15000);
+});
+
+test("toHrEntries memetakan baris scan ke entri HR (T-085)", () => {
+  const [hasil] = toHrEntries([
+    {
+      kode: KODE,
+      masterNama: "Beras",
+      masterKual: "Medium",
+      jenis: "brs",
+      kualitas: "sedang",
+      jumlah: "2 Kg",
+      nilai: "Rp 30.000,-",
+      cara: "1",
+      pasar: "4",
+    },
+  ]);
+  assert.deepEqual(hasil, entry);
+});
+
+test("toHrEntries: fallback nama, jumlah ganda, serta cara dan pasar di luar rentang (T-085)", () => {
+  const [hasil] = toHrEntries([
+    { kode: null, jenis: "Gula", kualitas: "Pasir", jumlah: "2 x 500 gr", cara: "3", pasar: "6" },
+  ]);
+  assert.deepEqual(hasil, {
+    kode: null,
+    nama: "Gula",
+    namaKual: "Pasir",
+    jumlah: null,
+    satuan: "2 x 500 gr",
+    nilai: null,
+    cara: null,
+    pasar: null,
+  });
+});
+
+test("toHrEntries membuang baris kosong lalu membatasi 200 baris (T-085)", () => {
+  assert.equal(MAX_ENTRI_HARI, 200);
+  const kosong = { kode: null, jenis: " ", jumlah: "", nilai: "" };
+  const isi = Array.from({ length: 250 }, (_, i) => ({ jenis: `Barang ${i}` }));
+  const hasil = toHrEntries([kosong, {}, ...isi]);
+  assert.equal(hasil.length, 200);
+  assert.equal(hasil[0]?.nama, "Barang 0");
 });

@@ -6,7 +6,7 @@ import type { Hari, HrEntry, LkData } from "./types.ts";
 export type { Hari, HrEntry, LkData } from "./types.ts";
 
 const HARI: readonly Hari[] = [1, 2, 3, 4, 5, 6, 7];
-const MAX_ENTRI = 200;
+export const MAX_ENTRI_HARI = 200;
 const MAX_SATUAN = 20;
 const MAX_NAMA = 120;
 
@@ -120,7 +120,7 @@ export function normalizeLk(raw: unknown): LkData {
   for (const nomor of HARI) {
     const list = hari[nomor];
     if (!Array.isArray(list)) continue;
-    const entries = list.filter(isPlainObject).slice(0, MAX_ENTRI).map(normalizeEntry);
+    const entries = list.filter(isPlainObject).slice(0, MAX_ENTRI_HARI).map(normalizeEntry);
     if (entries.length > 0) lk.hari[nomor] = entries;
   }
   lk.konversi = angkaPerKunci(raw.konversi, (key, value) => /^\d{10}\|./.test(key) && value > 0);
@@ -129,4 +129,41 @@ export function normalizeLk(raw: unknown): LkData {
     (key, value) => /^\d{10}\|[12]$/.test(key) && Number.isInteger(value) && value >= 1 && value <= 5,
   );
   return lk;
+}
+
+// ---------- baris scan ----------
+
+type ScanHrRow = {
+  kode?: string | null;
+  masterNama?: string;
+  masterKual?: string;
+  jenis?: string;
+  kualitas?: string;
+  jumlah?: string;
+  nilai?: string;
+  cara?: string;
+  pasar?: string;
+};
+
+const angkaBulat = (text = "") => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null);
+
+/** Baris yang seluruh isinya kosong dibuang, lalu dibatasi MAX_ENTRI_HARI. */
+export function toHrEntries(rows: readonly ScanHrRow[]): HrEntry[] {
+  return rows
+    .filter((row) =>
+      [row.kode, row.masterNama, row.masterKual, row.jenis, row.kualitas, row.jumlah, row.nilai, row.cara, row.pasar]
+        .some((value) => value?.trim()),
+    )
+    .slice(0, MAX_ENTRI_HARI)
+    .map((row) =>
+      normalizeEntry({
+        ...splitJumlah(row.jumlah ?? ""),
+        kode: row.kode,
+        nama: row.masterNama || row.jenis,
+        namaKual: row.masterKual || row.kualitas,
+        nilai: parseRupiah(row.nilai ?? ""),
+        cara: angkaBulat(row.cara),
+        pasar: angkaBulat(row.pasar),
+      }),
+    );
 }

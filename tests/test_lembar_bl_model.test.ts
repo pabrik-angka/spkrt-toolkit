@@ -5,6 +5,7 @@ import {
   blKey,
   createBlRow,
   listBlLembar,
+  nextBlLembarNumber,
   nilaiHitung,
   normalizeBlData,
   normalizeBlRow,
@@ -14,9 +15,11 @@ import {
   parseKode,
   pasarEfektif,
   removeBlLembar,
+  replaceBlBulan,
   setBlCell,
   setBlLembar,
   splitKode,
+  toBlRows,
 } from "../src/features/lembar/domain/bl-model.ts";
 import type { BlRow, BulanBl } from "../src/features/lembar/domain/bl-model.ts";
 import { createRt } from "../src/features/lembar/data/rt-store.ts";
@@ -131,4 +134,69 @@ test("normalizeBlData membuang entri tak sah, menghitung ulang kunci, dan mengur
   assert.deepEqual(Object.keys(data), ["1-2", "1-10", "2-1"]);
   assert.deepEqual(data["1-2"], { bulan: 1, lembar: 2, diubah: "", rows: [createBlRow()] });
   assert.deepEqual(normalizeBlData(undefined), {});
+});
+
+test("toBlRows memetakan baris scan ke baris BL (T-085)", () => {
+  const [hasil] = toBlRows([
+    {
+      tgl: "5", no: "2", kode: "1211005001", jenis: "Sewa", kualitas: "Rumah",
+      jumlah: "1 BULAN", harga: "15.000,00", nilai: "Rp 15.000,-", cara: "1", pasar: "4",
+    },
+  ]);
+  assert.deepEqual(hasil, {
+    tgl: 5, no: 2, kode: "1211005001", nama: "Sewa Rumah",
+    jumlah: 1, satuan: "BULAN", harga: 15000, nilai: 15000, cara: 1, pasar: 4,
+  });
+});
+
+test("toBlRows: isian tak pasti menjadi ?, kosong menjadi null (T-085)", () => {
+  const [ganda, kosong] = toBlRows([
+    { jenis: "Gula", jumlah: "2 x 500 gr", harga: "1.000,500", nilai: "lima" },
+    { jenis: "Garam", jumlah: "", harga: "" },
+  ]);
+  assert.equal(ganda?.jumlah, "?");
+  assert.equal(ganda?.harga, "?");
+  assert.equal(ganda?.nilai, "?");
+  assert.equal(kosong?.jumlah, null);
+  assert.equal(kosong?.harga, null);
+  assert.equal(kosong?.nilai, null);
+  assert.equal(toBlRows([{ jumlah: "500 gram" }])[0]?.satuan, "G");
+});
+
+test("toBlRows membuang baris kosong lalu membatasi 200 baris (T-085)", () => {
+  const isi = Array.from({ length: 250 }, (_, i) => ({ jenis: `Barang ${i}` }));
+  const hasil = toBlRows([{ kode: null, jenis: " ", jumlah: "" }, {}, ...isi]);
+  assert.equal(hasil.length, 200);
+  assert.equal(hasil[0]?.nama, "Barang 0");
+});
+
+test("nextBlLembarNumber memakai nomor terbesar bulan itu ditambah satu (T-085)", () => {
+  let rt = setBlLembar(baseRt(), 1, 1, [row()], now);
+  rt = setBlLembar(rt, 1, 3, [row()], now);
+  assert.equal(nextBlLembarNumber(rt.bl, 1), 4);
+  assert.equal(nextBlLembarNumber(rt.bl, 2), 1);
+});
+
+test("replaceBlBulan mengganti semua lembar satu bulan saja (T-085)", () => {
+  let rt = setBlLembar(baseRt(), 1, 1, [row({ no: 1 })], now);
+  rt = setBlLembar(rt, 1, 2, [row({ no: 2 })], now);
+  rt = setBlLembar(rt, 2, 1, [row({ no: 3 })], now);
+  rt = { ...rt, dicek: ["BL1-1/A#0", "BL1-2/A#0", "BL2-1/A#0", "S4#1"] };
+  const next = replaceBlBulan(rt, 1, [row({ no: 9 })], now);
+  assert.deepEqual(Object.keys(next.bl), ["1-1", "2-1"]);
+  assert.equal(next.bl["1-1"].rows[0].no, 9);
+  assert.deepEqual(next.bl["2-1"], rt.bl["2-1"]);
+  assert.deepEqual(next.dicek, ["BL2-1/A#0", "S4#1"]);
+  assert.deepEqual(next.art, rt.art);
+  assert.deepEqual(next.lk, rt.lk);
+  assert.deepEqual(Object.keys(rt.bl), ["1-1", "1-2", "2-1"], "RT lama tidak berubah");
+});
+
+test("setBlCell membaca harga dan nilai sebagai rupiah (T-085)", () => {
+  const rt = setBlLembar(baseRt(), 1, 1, [row({ harga: 1, nilai: 1 })], now);
+  for (const col of ["harga", "nilai"] as const) {
+    assert.equal(setBlCell(rt, 1, 1, 0, col, "15.000,00").bl["1-1"].rows[0][col], 15000, col);
+    assert.equal(setBlCell(rt, 1, 1, 0, col, "1.000,500").bl["1-1"].rows[0][col], "?", col);
+    assert.equal(setBlCell(rt, 1, 1, 0, col, "").bl["1-1"].rows[0][col], null, col);
+  }
 });
