@@ -223,6 +223,12 @@ type RtLike = { art?: unknown } | null | undefined;
 
 const artRowsOf = (rt: RtLike): ArtRow[] => (Array.isArray(rt?.art) ? (rt.art as unknown[]) : []).map(normalizeArtRow);
 
+/** Kolom pertama yang disebut pesan sebagai "kolom (n)"; null bila tidak ada atau bukan kolom ART. */
+function targetColumn(message: string): ArtColumn | null {
+  const col = `k${/kolom \((\d+)\)/.exec(message)?.[1]}`;
+  return COLUMN_SET.has(col) ? (col as ArtColumn) : null;
+}
+
 /**
  * Memeriksa satu RT. Urutan: tingkat RT (row null) dahulu, lalu baris naik; di dalam satu baris:
  * domain, aturan JSON sesuai urutan file, lalu TAK-TERBACA.
@@ -235,7 +241,7 @@ export function evaluate(ruleSet: RuleSet, rt: RtLike): Finding[] {
     if (rule.per !== "rt") continue;
     const when = rule.when === undefined ? true : evalRtCond(rows, rule.when);
     if (when === true && evalRtCond(rows, rule.expect) === false) {
-      findings.push({ key: `${rule.id}#-`, ruleId: rule.id, level: rule.level, row: null, message: rule.pesan });
+      findings.push({ key: `${rule.id}#-`, ruleId: rule.id, level: rule.level, row: null, col: targetColumn(rule.pesan), message: rule.pesan });
     }
   }
 
@@ -249,6 +255,7 @@ export function evaluate(ruleSet: RuleSet, rt: RtLike): Finding[] {
           ruleId: `${DOMAIN_PREFIX}${col}`,
           level: "error",
           row: index,
+          col: col as ArtColumn,
           message: `Baris ${no}: kolom (${col.slice(1)}) bernilai ${cell}, di luar batas ${min}-${max}.`,
         });
       }
@@ -262,6 +269,7 @@ export function evaluate(ruleSet: RuleSet, rt: RtLike): Finding[] {
           ruleId: rule.id,
           level: rule.level,
           row: index,
+          col: targetColumn(rule.pesan),
           message: rule.pesan.replaceAll("{no}", String(no)),
         });
       }
@@ -273,6 +281,7 @@ export function evaluate(ruleSet: RuleSet, rt: RtLike): Finding[] {
           ruleId: RESERVED_ID,
           level: "warning",
           row: index,
+          col,
           message: `Baris ${no}: kolom (${col.slice(1)}) belum terbaca atau tidak sah, isi manual.`,
         });
       }

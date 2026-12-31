@@ -204,6 +204,35 @@ for (const [id, { bad, good }] of Object.entries(FIXTURES)) {
   });
 }
 
+// Kolom tujuan saat temuan diketuk (T-094): "kolom (n)" pertama yang disebut pesan.
+const KOLOM_TUJUAN: Record<string, string> = {
+  "S4-KRT-BARIS-1": "k3",
+  "S4-KRT-TEPAT-1": "k3",
+  "S4-WAJIB-3-6": "k3",
+  "S4-SEKOLAH-ISI": "k7",
+  "S4-SEKOLAH-BALITA": "k7",
+  "S4-JENJANG-IJAZAH-ISI": "k7",
+  "S4-SEKOLAH-SARANA": "k7",
+  "S4-SEKOLAH-SARANA-KOSONG": "k7",
+  "S4-IJAZAH-JENJANG": "k9",
+  "S4-KERJA-ISI": "k12",
+  "S4-KERJA-ANAK": "k12",
+  "S4-KERJA-2": "k12",
+  "S4-KERJA-1": "k12",
+  "S4-JENJANG-UMUR": "k8",
+  "S4-KAWIN-UMUR": "k6",
+  "DOM-k3": "k3",
+};
+
+test("temuan memuat kolom tujuan untuk semua aturan, domain, dan TAK-TERBACA", () => {
+  const rules = real();
+  assert.deepEqual(Object.keys(KOLOM_TUJUAN).sort(), Object.keys(FIXTURES).sort());
+  for (const [id, { bad }] of Object.entries(FIXTURES)) {
+    assert.equal(evaluate(rules, bad).find((f) => f.ruleId === id)!.col, KOLOM_TUJUAN[id], id);
+  }
+  assert.equal(evaluate(rules, rt(R({ k8: "?" }))).find((f) => f.ruleId === "TAK-TERBACA")!.col, "k8");
+});
+
 test("tingkat temuan sesuai tabel: error kecuali dua warning", () => {
   const rules = real();
   const level = (id: string, rtData: Parameters<typeof evaluate>[1]) => evaluate(rules, rtData).find((f) => f.ruleId === id)!.level;
@@ -405,9 +434,9 @@ test("ref: perbandingan antarkolom", () => {
 // --- applyDismissed dan summarize ---
 test("applyDismissed: hanya warning yang bisa ditandai sudah dicek; error tidak", () => {
   const findings: Finding[] = [
-    { key: "A#0", ruleId: "A", level: "warning", row: 0, message: "a" },
-    { key: "B#0", ruleId: "B", level: "error", row: 0, message: "b" },
-    { key: "C#1", ruleId: "C", level: "warning", row: 1, message: "c" },
+    { key: "A#0", ruleId: "A", level: "warning", row: 0, col: null, message: "a" },
+    { key: "B#0", ruleId: "B", level: "error", row: 0, col: null, message: "b" },
+    { key: "C#1", ruleId: "C", level: "warning", row: 1, col: null, message: "c" },
   ];
   const out = applyDismissed(findings, ["A#0", "B#0"]);
   assert.deepEqual(out.map((f) => f.dicek), [true, false, false]);

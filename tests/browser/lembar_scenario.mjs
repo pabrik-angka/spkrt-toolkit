@@ -2751,6 +2751,84 @@ export async function run({ page, context, baseUrl, timeout }) {
     },
   );
 
+  // ---------- K4 (T-094): ketuk temuan memfokuskan sel ART terkait ----------
+  await group(
+    "K4",
+    [
+      "daftar Temuan ART: ketuk S4-KERJA-1 baris 1 memfokuskan ART 1 kolom (12), terlihat di bawah judul sticky",
+      "temuan dijalankan dengan keyboard, >= 44 px, nama memuat pesan, 'Sudah dicek' tidak bersarang; ketuk ulang tetap fokus",
+      "temuan tingkat RT menuju baris 1; tabel kosong: temuan tidak bisa diketuk",
+      "Ringkasan (halaman ART belum pernah dibuka): ketuk temuan membuka ART dan memfokuskan sel",
+      "membuka ART lewat menu sesudahnya tidak memindahkan fokus",
+    ],
+    async () => {
+      const KEY = '[data-key="S4-KERJA-1#0"]';
+      const active = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+      const focused = (label) => until(async () => (await active()) === label);
+      const inView = () =>
+        until(() =>
+          page.evaluate(() => {
+            const r = document.activeElement.getBoundingClientRect();
+            const title = document.querySelector('[data-role="panel-art"] [data-role="page-title"]').getBoundingClientRect();
+            return r.top >= title.bottom && r.bottom <= window.innerHeight;
+          }),
+        );
+      const go = () => page.locator(`${role("s-finding")}${KEY} ${role("s-finding-go")}`);
+
+      await page.setViewportSize({ width: 390, height: 640 });
+      await openApp("K4");
+      await addRt("1");
+      await openRtFromList("01");
+      await at("s-art-add").click({ timeout: ACT });
+      await fillRow(0, { k3: "1", k4: "1", k5: "30", k6: "2", k7: "1", k12: "1" });
+      await go().click({ timeout: ACT });
+      const tap = await focused("ART 1 kolom (12)");
+      const visible = tap && (await inView());
+
+      const box = await go().boundingBox();
+      const name = await go().innerText();
+      const nested = await page.locator(`${role("s-finding-go")} button`).count();
+      await go().focus();
+      await page.keyboard.press("Enter");
+      const byKey = await focused("ART 1 kolom (12)");
+      await page.evaluate(() => document.activeElement.blur());
+      await go().click({ timeout: ACT });
+      const again = await focused("ART 1 kolom (12)");
+
+      await cell(0, "k3").fill("2");
+      await page.locator(`${role("s-finding")}[data-key="S4-KRT-BARIS-1#-"] ${role("s-finding-go")}`).click({ timeout: ACT });
+      const rtLevel = await focused("ART 1 kolom (3)");
+      await cell(0, "k3").fill("1");
+      await page.waitForTimeout(800);
+
+      await reloadApp();
+      await openDrawer();
+      await page.locator(`${role("nav-ruta")}[data-nomor="01"]`).click({ timeout: ACT });
+      await at("nav-ringkasan").click({ timeout: ACT });
+      await page.locator(`${role("ringkasan-finding")}${KEY} ${role("ringkasan-finding-go")}`).click({ timeout: ACT });
+      const fromSummary = await focused("ART 1 kolom (12)");
+      const summaryVisible = fromSummary && (await inView());
+
+      await openDashboard();
+      await openRtFromList("01");
+      await page.waitForTimeout(500);
+      const after = await active();
+
+      await addRt("2");
+      await openRtFromList("02");
+      await at("s-finding").first().waitFor({ state: "visible", timeout: ACT });
+      const emptyButtons = await at("s-finding-go").count();
+      await page.setViewportSize({ width: 390, height: 844 });
+      return [
+        [tap && visible, `fokus=${tap} terlihat=${visible}`],
+        [box.height >= 43.5 && /kolom \(13\)/.test(name) && nested === 0 && byKey && again, `tinggi=${box.height} bersarang=${nested} enter=${byKey} ulang=${again}`],
+        [rtLevel && emptyButtons === 0, `rt=${rtLevel} tombolKosong=${emptyButtons}`],
+        [fromSummary && summaryVisible, `fokus=${fromSummary} terlihat=${summaryVisible}`],
+        [!/^ART \d+ kolom/.test(after), `aktif="${after}"`],
+      ];
+    },
+  );
+
   // ---------- G1: sinyal browser ----------
   const iconDecodes = await page
     .evaluate(async (urls) => {

@@ -14,4 +14,4 @@ export {
   openIdbBackend,
 } from "./data/rt-store"
 export { parseNomorRuta, TAHUN } from "./domain/ruta"
-export type { Finding } from "./domain/types"
+export type { ArtTarget, Finding } from "./domain/types"

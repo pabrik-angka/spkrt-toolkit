@@ -63,6 +63,15 @@ export interface Finding {
   ruleId: string;
   level: Level;
   row: number | null;
+  /** Kolom tujuan saat temuan diketuk; null bila pesan aturan tidak menyebut "kolom (n)". */
+  col: ArtColumn | null;
   message: string;
   dicek?: boolean;
+}
+
+/** Sel tabel ART yang dituju dari sebuah temuan. */
+export interface ArtTarget {
+  rtId: string;
+  row: number;
+  col: ArtColumn;
 }

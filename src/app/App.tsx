@@ -11,6 +11,7 @@ import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   CadanganPanel,
+  type ArtTarget,
   createFallbackBackend,
   createLocalStorageBackend,
   createRt,
@@ -100,6 +101,12 @@ function Dashboard({ onNavigate }: { onNavigate: (route: Route) => void }) {
   )
 }
 
+/** Navigasi dari temuan Ringkasan ke sel ART tetap lewat guard draf. */
+function RingkasanPage({ onOpenFinding }: { onOpenFinding: (target: ArtTarget) => void }) {
+  const lembar = useLembar()
+  return <Ringkasan onOpenFinding={(target) => lembar.guard(() => onOpenFinding(target))} />
+}
+
 function ScanButton({ onClick }: { onClick: () => void }) {
   return (
     <Button type="button" data-role="dokumen-scan" className="self-center" onClick={onClick}>
@@ -131,6 +138,8 @@ function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [route, setRoute] = useState<Route>({ view: "cari" })
   const [artMounted, setArtMounted] = useState(false)
+  const [artTarget, setArtTarget] = useState<ArtTarget | null>(null)
+  const clearArtTarget = useCallback(() => setArtTarget(null), [])
   const [scanOpen, setScanOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
@@ -299,7 +308,7 @@ function AppShell() {
         </Panel>
         <Panel view="art" active={route.view === "art"}>
           <div id="app-keterangan-art" className="px-3 pb-3">
-            {artMounted ? <KeteranganArt /> : null}
+            {artMounted ? <KeteranganArt target={artTarget} onTargetDone={clearArtTarget} /> : null}
           </div>
         </Panel>
         <Panel view="lk" active={route.view === "lk"}>
@@ -329,7 +338,16 @@ function AppShell() {
           </div>
         </Panel>
         <Panel view="ringkasan" active={route.view === "ringkasan"}>
-          <div className="px-3 pb-3">{route.view === "ringkasan" ? <Ringkasan /> : null}</div>
+          <div className="px-3 pb-3">
+            {route.view === "ringkasan" ? (
+              <RingkasanPage
+                onOpenFinding={(target) => {
+                  setArtTarget(target)
+                  handleNavigate({ view: "art", nomor: route.nomor })
+                }}
+              />
+            ) : null}
+          </div>
         </Panel>
       </main>
 

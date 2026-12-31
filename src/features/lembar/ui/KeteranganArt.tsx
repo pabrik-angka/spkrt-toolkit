@@ -12,10 +12,11 @@ import { ART_COLUMNS, UNREADABLE } from "../domain/art-model"
 import { readArt as readArtDefault } from "../domain/art-reader"
 import { computeRekap, summarize } from "../domain/rules"
 import { TAHUN } from "../domain/ruta"
-import type { ArtCell, ArtColumn, ArtRow, RtDoc } from "../domain/types"
+import type { ArtCell, ArtColumn, ArtRow, ArtTarget, RtDoc } from "../domain/types"
 import { ArtScan } from "./ArtScan"
 import { ArtTable } from "./ArtTable"
 import { useLembarInternal } from "./LembarProvider"
+import { FindingText } from "./Ringkasan"
 import { RtConflict } from "./RtConflict"
 import { SaveStatus } from "./SaveStatus"
 
@@ -39,13 +40,33 @@ export function PageTitle({ className, children }: { className?: string; childre
 export interface KeteranganArtProps {
   readArt?: typeof readArtDefault
   keyStore?: ReturnType<typeof createKeyStore>
+  /** Sel yang diminta dari halaman lain (Ringkasan); dipakai sekali lalu dilaporkan lewat onTargetDone. */
+  target?: ArtTarget | null
+  onTargetDone?: () => void
+}
+
+/** Fokus ke satu sel tabel ART dan gulir ke tengah layar agar lolos dari header dan judul sticky. */
+function focusArtCell(root: HTMLElement | null, row: number, col: ArtColumn) {
+  const cell = root?.querySelector<HTMLElement>(
+    `[data-role="s-art-row"][data-row="${row}"] [data-role="s-cell-${col}"]`,
+  )
+  if (!cell) return
+  cell.focus({ preventScroll: true })
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  cell.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" })
 }
 
 /** Hasil scan yang belum dikonfirmasi: hanya di memori layar (D-054), tidak pernah ditulis sebelum disimpan. */
 type Draft = { id: string; art: ArtRow[]; failed: boolean }
 
-export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp }: KeteranganArtProps) {
+export function KeteranganArt({
+  readArt = readArtDefault,
+  keyStore: keyStoreProp,
+  target,
+  onTargetDone,
+}: KeteranganArtProps) {
   const lembar = useLembarInternal()
+  const rootRef = useRef<HTMLDivElement>(null)
   const {
     triwulan,
     rts,
@@ -161,6 +182,13 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
     [mutateShown],
   )
 
+  // Berjalan sesudah tabel ada di DOM, juga saat halaman ini baru pertama kali dipasang.
+  useEffect(() => {
+    if (!target) return
+    if (target.rtId === currentId) focusArtCell(rootRef.current, target.row, target.col)
+    onTargetDone?.()
+  }, [target, currentId, onTargetDone])
+
   function handleDownloadConflict(rt: RtDoc) {
     downloadText(`lembar-bantu-cadangan-${rt.id}.json`, buildExport([rt], lembar.now))
   }
@@ -186,7 +214,7 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
   ]
 
   return (
-    <div className="flex flex-col gap-4 py-2 text-foreground">
+    <div ref={rootRef} className="flex flex-col gap-4 py-2 text-foreground">
       <PageTitle className="-mx-3">Keterangan ART (Blok IV.1)</PageTitle>
 
       <SaveStatus
@@ -355,6 +383,7 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
                     ) : (
                       orderedFindings.map((finding) => {
                         const isError = finding.level === "error"
+                        const { col } = finding
                         return (
                           <Alert
                             key={finding.key}
@@ -368,10 +397,15 @@ export function KeteranganArt({ readArt = readArtDefault, keyStore: keyStoreProp
                             )}
                           >
                             <AlertDescription className="flex flex-wrap items-center gap-2 text-foreground">
-                              <Badge variant={isError ? "destructive" : "warning"}>
-                                {LEVEL_LABEL[finding.level] ?? finding.level}
-                              </Badge>
-                              <span>{finding.message}</span>
+                              <FindingText
+                                finding={finding}
+                                goRole="s-finding-go"
+                                onGo={
+                                  col && (shownRt?.art.length ?? 0) > 0
+                                    ? () => focusArtCell(rootRef.current, finding.row ?? 0, col)
+                                    : undefined
+                                }
+                              />
                             </AlertDescription>
                             {!isError ? (
                               <Button
