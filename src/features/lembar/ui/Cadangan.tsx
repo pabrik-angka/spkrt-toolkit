@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useLembarInternal } from "./LembarProvider"
@@ -50,10 +51,17 @@ export function CadanganPanel() {
             if (file) lembar.guard(() => runImport(file))
           }}
         />
-        {importBlockReason ? (
-          <p data-role="s-import-reason" className="text-sm text-muted-foreground">
+        {importBlockReason === "Sedang mengimpor..." ? (
+          <p data-role="s-import-reason" role="status" className="text-sm text-muted-foreground">
             {importBlockReason}
           </p>
+        ) : importBlockReason ? (
+          <Alert data-role="s-import-reason" role="status" variant="warning">
+            <AlertDescription className="flex flex-wrap items-center gap-2 text-foreground">
+              <Badge variant="warning">Peringatan</Badge>
+              <span>{importBlockReason}</span>
+            </AlertDescription>
+          </Alert>
         ) : null}
         {importResult ? (
           <Alert

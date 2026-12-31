@@ -227,9 +227,12 @@ export function KeteranganArt({
       />
 
       {lembar.exportReminder ? (
-        <p data-role="s-export-reminder" role="status" className="text-sm text-muted-foreground">
-          Ekspor cadangan agar data tidak hilang (tombol Cadangan di menu).
-        </p>
+        <Alert data-role="s-export-reminder" role="status" variant="warning">
+          <AlertDescription className="flex flex-wrap items-center gap-2 text-foreground">
+            <Badge variant="warning">{LEVEL_LABEL.warning}</Badge>
+            <span>Ekspor cadangan agar data tidak hilang (tombol Cadangan di menu).</span>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {nomorBentrok.length > 0 ? (

@@ -2829,6 +2829,85 @@ export async function run({ page, context, baseUrl, timeout }) {
     },
   );
 
+  // ---------- K5 (T-095): peringatan yang tadinya teks biasa memakai Alert warning berlabel ----------
+  // Kontras teks terhadap tumpukan latar leluhurnya (latar badge boleh tembus pandang); nilai terendah dari dua tema.
+  const warningBox = async (locator) => {
+    await locator.waitFor({ state: "visible", timeout: ACT });
+    await drainAnimations(locator);
+    const info = await locator.evaluate((node) => ({
+      alert: node.matches('[data-slot="alert"]') && node.classList.contains("text-warning"),
+      role: node.getAttribute("role"),
+      badge: node.querySelector('[data-slot="badge"]')?.textContent.trim() ?? null,
+    }));
+    const ratios = [];
+    for (const dark of [false, true]) {
+      await page.evaluate((value) => document.documentElement.classList.toggle("dark", value), dark);
+      await page.waitForTimeout(300);
+      ratios.push(
+        await locator.evaluate((node) => {
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const paint = (color) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+          };
+          const lum = () => {
+            const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map((v) =>
+              (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+            );
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const targets = [node.querySelector('[data-slot="badge"]'), node.querySelector('[data-slot="badge"] + span')];
+          if (targets.some((t) => !t)) return 0;
+          return Math.min(
+            ...targets.map((target) => {
+              const chain = [];
+              for (let n = target; n; n = n.parentElement) chain.unshift(n);
+              ctx.clearRect(0, 0, 1, 1);
+              paint("white");
+              for (const n of chain) paint(getComputedStyle(n).backgroundColor);
+              const bg = lum();
+              paint(getComputedStyle(target).color);
+              const fg = lum();
+              return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+            }),
+          );
+        }),
+      );
+    }
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    const ok = info.alert && info.role === "status" && info.badge === "Peringatan" && ratios.every((r) => r >= 4.5);
+    return [ok, JSON.stringify({ ...info, ratios })];
+  };
+
+  await group("K5", ["s-export-reminder: Alert warning role=status berlabel 'Peringatan', kontras >= 4,5:1"], async () => {
+    await openApp("K5");
+    await pick(1);
+    await addRt("03");
+    return [await warningBox(at("s-export-reminder"))];
+  });
+
+  await group("K6", ["s-import-reason: Alert warning berlabel 'Peringatan', kontras >= 4,5:1"], async () => {
+    await openConflict("K6");
+    await openCadangan();
+    return [await warningBox(at("s-import-reason"))];
+  });
+
+  await group("K7", ["aturan gagal dimuat di Ringkasan: Alert warning berlabel 'Peringatan', kontras >= 4,5:1"], async () => {
+    const rulesUrl = `${baseUrl}/rules/blok-iv1.json`;
+    await page.route(rulesUrl, (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{rusak" }));
+    try {
+      await openApp("K7");
+      await addRt("1");
+      await reloadApp();
+      await openDrawer();
+      await page.locator(`${role("nav-ruta")}[data-nomor="01"]`).click({ timeout: ACT });
+      await at("nav-ringkasan").click({ timeout: ACT });
+      return [await warningBox(at("ringkasan-rules-error"))];
+    } finally {
+      await page.unroute(rulesUrl);
+    }
+  });
+
   // ---------- G1: sinyal browser ----------
   const iconDecodes = await page
     .evaluate(async (urls) => {

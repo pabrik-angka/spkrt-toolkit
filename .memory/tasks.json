@@ -92,5 +92,5 @@
 {"id":"T-091","task":"memory.mjs: step note, resume menampilkan catatan dan perubahan file, step done menolak bukti di luar format tmp (D-101)","owner":"Coder","status":"done","handoff":"Inbox coder T-091"},
 {"id":"T-093","task":"Dashboard: kartu seragam, Skeleton Jadwal, kalender selebar kartu (dari T-092)","owner":"Coder","status":"done","handoff":"Lihat inbox coder T-093"},
 {"id":"T-094","task":"Keterangan ART: ketuk temuan memfokuskan baris dan kolom terkait (review uji perangkat)","owner":"Coder","status":"done","handoff":"Lihat inbox coder T-094"},
-{"id":"T-095","task":"Peringatan yang masih teks biasa memakai gaya warning (dari T-092)","owner":"Coder","status":"todo","handoff":"Lihat inbox coder T-095"}
+{"id":"T-095","task":"Peringatan yang masih teks biasa memakai gaya warning (dari T-092)","owner":"Coder","status":"done","handoff":"Lihat inbox coder T-095"}
 ]

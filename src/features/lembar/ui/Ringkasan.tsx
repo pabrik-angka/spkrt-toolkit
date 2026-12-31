@@ -53,10 +53,15 @@ export function Ringkasan({ onOpenFinding }: { onOpenFinding?: (target: ArtTarge
     <div className="flex flex-col gap-3 py-2 text-foreground">
       <h2 className="font-heading text-base font-semibold">{`Ringkasan RUTA ${rt.nomorRt}`}</h2>
       <FindingBadges {...summarize(all)} />
-      {!ruleSet ? (
-        <p className="text-sm text-muted-foreground">
-          {rulesError ? "Aturan pemeriksaan gagal dimuat. Muat ulang halaman." : "Memuat aturan..."}
-        </p>
+      {!ruleSet && rulesError ? (
+        <Alert data-role="ringkasan-rules-error" role="status" variant="warning">
+          <AlertDescription className="flex flex-wrap items-center gap-2 text-foreground">
+            <Badge variant="warning">Peringatan</Badge>
+            <span>Aturan pemeriksaan gagal dimuat. Muat ulang halaman.</span>
+          </AlertDescription>
+        </Alert>
+      ) : !ruleSet ? (
+        <p className="text-sm text-muted-foreground">Memuat aturan...</p>
       ) : ordered.length === 0 ? (
         <p className="text-sm text-muted-foreground">Tidak ada temuan.</p>
       ) : (
