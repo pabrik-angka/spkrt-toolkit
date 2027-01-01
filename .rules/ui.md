@@ -30,7 +30,7 @@ Dibaca saat task menyentuh tampilan, komponen UI. Satu-satunya acuan UI/UX (`D-0
 2. Warna: selalu token semantik (`bg-background`, `text-foreground`, `text-muted-foreground`, `primary`, `success`, `warning`, `destructive`). Status tidak pernah hanya warna; label teks selalu ada.
 3. Jarak & tipografi: pakai `flex`/`grid` dengan `gap-*` (tanpa `space-x-*`/`space-y-*`): `gap-1`-`gap-2` sebaris, `gap-3`-`gap-4` antargrup, `gap-6`-`gap-8` antarbagian. Teks `text-sm` body, `text-xs` meta, tidak lebih kecil.
 4. Gerak: komponen terpasang sudah beranimasi, jangan diatur ulang. Milik sendiri: hover `transition-colors`; reveal `duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`; hanya `transform` dan `opacity`; tanpa `transition-all`, bounce, atau stagger pada daftar 20+; maksimal 1 animasi masuk per layar; hormati `prefers-reduced-motion` (`motion-reduce:`).
-5. Tiap area data: keadaan kosong dengan aksi (`Empty`), `Skeleton` saat memuat, galat di tempat dengan tombol coba ulang (`Alert`).
+5. Tiap area data: keadaan kosong dengan aksi (`Empty`), `Skeleton` saat memuat, galat di tempat dengan tombol coba ulang (`Notice` level `error`, `D-116`).
 
 ## Animate UI (`D-096`)
 Berlaku untuk animasi tambahan; bila berbeda dengan butir 4 di atas atau skill `.agents/skills/animate-ui/SKILL.md`, bagian ini menang.
@@ -39,6 +39,16 @@ Berlaku untuk animasi tambahan; bila berbeda dengan butir 4 di atas atau skill `
 3. Wajib menghormati `prefers-reduced-motion`: tanpa perpindahan.
 4. Komponen `src/components/ui/` tidak diganti ke primitif Animate UI, apalagi massal (`animate all`), tanpa persetujuan USER per komponen.
 5. Bar progres RUTA di Dashboard tetap menurut `D-095` butir 1-4.
+
+## Pesan, error, dan peringatan (`D-116`)
+Komponen `src/components/common/Notice.tsx` dibuat di `T-099`; pemakaian `Alert` lama dimigrasi di `T-099` dan `T-100`.
+1. Pesan yang menetap di halaman atau sheet memakai `Notice`, bukan `Alert` langsung atau teks berwarna.
+2. Tingkat: `error` (token `destructive`, ikon `OctagonXIcon`, `role="alert"`), `warning` (token `warning`, ikon `TriangleAlertIcon`, `role="status"`), `info` (netral, ikon `InfoIcon`, `role="status"`). Border ikut warna tingkat.
+3. Wajib ikon, judul singkat berisi akibat (mis. "Belum bisa disimpan", "Periksa sebelum menyimpan"), lalu penjelasan dan cara memperbaiki. Warna bukan satu-satunya penanda.
+4. Satu `Notice` per tingkat di satu tempat; beberapa pesan menjadi daftar; `error` di atas `warning`.
+5. Bila ada perbaikan satu ketuk yang pasti benar, tampilkan tombol aksi di dalam `Notice` (tinggi >= 44 px). Tidak pernah berjalan otomatis.
+6. Pesan sesaat memakai toast, galat isian di dekat kolom, tanda per baris memakai `Badge`. Ikon dan warna tingkatnya sama dengan butir 2.
+7. Cari komponen yang sudah ada sebelum membuat varian baru.
 
 ## Target sentuh 44 px
 Ukuran bawaan komponen (mis. `h-8` = 32 px) terlalu kecil untuk petugas lapangan. Ubah ukuran **sekali di file komponen** (`src/components/ui/`), bukan menambal di tiap layar. `shadcn add --overwrite` mengembalikan nilai bawaan: selalu periksa `git diff` sesudah menambah atau memperbarui komponen.
