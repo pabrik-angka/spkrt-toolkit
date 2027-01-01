@@ -83,6 +83,40 @@ export async function findCandidates(db: MatchDb, { jenis, kualitas }: { jenis?:
   return candidates;
 }
 
+/**
+ * Memeriksa kode 10 digit yang terbaca dari formulir terhadap DB (spec scan simpan 5.1).
+ * `auto` hanya bila ada kata (>= 3 huruf) pada `jenis` yang ada di nama atau kualitas, atau `jenis` kosong;
+ * bila bertentangan, calonnya dikembalikan di `extra` tanpa pengisian otomatis.
+ */
+export async function verifyScannedCode(
+  db: MatchDb,
+  kodeTerbaca: string,
+  jenis: string,
+): Promise<{ auto: Candidate | null; extra: Candidate[] }> {
+  const none = { auto: null, extra: [] };
+  if (!/^\d{10}$/.test(kodeTerbaca)) return none;
+  for (const row of await db.search(kodeTerbaca.slice(0, 7), 20)) {
+    for (const q of await db.getKualitas(row.id)) {
+      if (buildKode(row.kode_kom, q.kode_kual) !== kodeTerbaca) continue;
+      const namaKual = q.nama_kual ?? "";
+      const have = words(`${row.nama} ${namaKual}`);
+      const match = !jenis.trim() || words(jenis).some((w) => w.length >= 3 && have.includes(w));
+      const card = formatCommodityCard(row);
+      const candidate: Candidate = {
+        kode: kodeTerbaca,
+        nama: row.nama,
+        namaKual,
+        lk: card.lk,
+        s: card.s,
+        score: nameScore(row.nama, jenis),
+        exact: false,
+      };
+      return match ? { auto: candidate, extra: [] } : { auto: null, extra: [candidate] };
+    }
+  }
+  return none;
+}
+
 /** Saring daftar calon: tiap kata harus muncul di kode, nama, atau namaKual (tanpa beda huruf besar). */
 export function filterCandidates<T extends Partial<Candidate>>(candidates: T[], query: unknown): T[] {
   const tokens = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);

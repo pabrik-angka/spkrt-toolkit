@@ -30,6 +30,7 @@ import { DashboardPage } from "@/features/dashboard"
 import { cn } from "@/lib/utils"
 import { createDbClient } from "@/services/db/db"
 import { createSyncManager } from "@/services/sync/sync"
+import { KELOMPOK_LK } from "@/lib/kelompok"
 
 interface SearchStartOptions {
   fetchImpl?: typeof fetch
@@ -57,16 +58,6 @@ declare global {
 }
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
-
-// D-091: nama mengikuti data/hierarchy.json; belum tersambung ke isian (T-084).
-const KELOMPOK_LK = [
-  ["011", "01.1 Makanan"],
-  ["012", "01.2 Minuman yang tidak beralkohol"],
-  ["013", "01.3 Minuman beralkohol"],
-  ["014", "01.4 Rokok dan tembakau"],
-  ["015", "01.5 Jasa pengolahan makanan dan minuman yang tidak beralkohol"],
-  ["101", "10.1 Jasa pelayanan makanan dan minuman"],
-]
 
 function BelumTersedia() {
   return (

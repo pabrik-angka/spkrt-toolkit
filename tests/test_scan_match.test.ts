@@ -113,6 +113,27 @@ test("findCandidates: tanpa batas 5 calon/30 komoditas dan db.search berbatas 10
   assert.ok(searchCalls.length > 0 && searchCalls.every(([, limit]) => limit === 1000));
 });
 
+test("verifyScannedCode: cocok terisi, bertentangan hanya calon teratas, tak ada di DB kosong", async () => {
+  const bca = {
+    async search(term: string) {
+      return term === "0742001" ? [{ id: 9, kode_kom: "0742001", nama: "ADMINISTRASI BANK", matchedKualitas: [] }] : [];
+    },
+    async getKualitas() {
+      return [{ kode_kual: "8", nama_kual: "BCA" }];
+    },
+  } as unknown as MatchDb;
+  const ok = await match.verifyScannedCode(bca, "0742001008", "BCA");
+  assert.equal(ok.auto?.kode, "0742001008");
+  assert.deepEqual([ok.auto?.nama, ok.auto?.namaKual], ["ADMINISTRASI BANK", "BCA"]);
+  assert.equal((await match.verifyScannedCode(bca, "0742001008", "")).auto?.kode, "0742001008");
+  const clash = await match.verifyScannedCode(bca, "0742001008", "SABUN MANDI");
+  assert.equal(clash.auto, null);
+  assert.equal(clash.extra[0].kode, "0742001008");
+  for (const kode of ["0742001999", "0999999001", "123", ""]) {
+    assert.deepEqual(await match.verifyScannedCode(bca, kode, "BCA"), { auto: null, extra: [] });
+  }
+});
+
 test("filterCandidates: menyaring semua kata di kode/nama/kualitas, tak peka huruf besar, urutan tetap", () => {
   const list = [
     { kode: "0111001001", nama: "BERAS", namaKual: "IR 64" },

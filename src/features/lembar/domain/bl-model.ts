@@ -1,7 +1,7 @@
 // src/features/lembar/domain/bl-model.ts — model baris BL dan lembar BL di dokumen RT (D-056, D-103). Tanpa DOM.
 // Nilai tak sah menjadi null (angka) atau "" (teks). Kolom Keterangan, nama responden, dan alamat tidak disimpan.
 
-import { parseAngka, parseRupiah, RIBUAN, splitJumlah } from "./hr-model.ts";
+import { parseAngka, parseRupiah, RIBUAN, splitJumlah } from "../../../lib/angka.ts";
 import type { BlCell, BlData, BlRow, BulanBl, RtDoc } from "./types.ts";
 
 export type { BlCell, BlData, BlLembar, BlRow, BulanBl } from "./types.ts";

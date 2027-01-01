@@ -18,6 +18,9 @@ const LABELS: Record<Exclude<TextField, "no">, string> = {
   nilai: "Nilai (Rp)",
   cara: "Cara perolehan",
   pasar: "Jenis pasar",
+  tgl: "Tanggal",
+  harga: "Harga per satuan (Rp)",
+  kodeTerbaca: "Kode terbaca",
 }
 const HEADERS = ["", "No", "Jenis", "Kualitas", "Kode", "Hal LK", "Hal S"]
 

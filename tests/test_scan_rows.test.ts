@@ -130,6 +130,41 @@ test("store: saveDraft lalu loadDraft tidak menyimpan candidates dan mengembalik
   assert.deepEqual(store.loadDraft(), [{ ...row, candidates: [] }]);
 });
 
+test("createRow: kode Gemini masuk kodeTerbaca, sumber masuk detectedSource", () => {
+  const row = createRow({ kode: "0742001008", sumber: "bl" });
+  assert.equal(row.kodeTerbaca, "0742001008");
+  assert.equal(row.kode, null);
+  assert.equal(row.detectedSource, "bl");
+  assert.equal(createRow({ sumber: "lain" }).detectedSource, null);
+  assert.deepEqual([row.tgl, row.harga, row.masterNama, row.masterKual], ["", "", "", ""]);
+});
+
+test("chooseCode menyimpan nama master; jenis/kualitas membatalkannya, kolom BL tidak", () => {
+  const done = chooseCode(createRow(READ), { ...CHOICE, nama: "BERAS", namaKual: "LAHAP LELE" });
+  assert.deepEqual([done.masterNama, done.masterKual], ["BERAS", "LAHAP LELE"]);
+  for (const field of ["tgl", "harga", "kodeTerbaca"]) assert.equal(editField(done, field, "9").kode, CHOICE.kode);
+  for (const field of ["jenis", "kualitas"]) {
+    const edited = editField(done, field, "X");
+    assert.deepEqual([edited.kode, edited.masterNama, edited.masterKual], [null, "", ""]);
+  }
+});
+
+test("needsAttention: baris BL tidak mewajibkan kualitas, baris HR mewajibkan", () => {
+  const base = { ...READ, kualitas: "" };
+  assert.equal(needsAttention(chooseCode(createRow({ ...base, sumber: "bl" }), CHOICE)), false);
+  assert.equal(needsAttention(chooseCode(createRow({ ...base, sumber: "hr" }), CHOICE)), true);
+});
+
+test("draf mempertahankan kolom baru", () => {
+  const store = createStore(memory());
+  const row = chooseCode(createRow({ ...READ, tgl: "5", harga: "500", kode: "0742001008", sumber: "bl" }), {
+    ...CHOICE, nama: "BERAS", namaKual: "LAHAP",
+  });
+  store.saveDraft([row]);
+  assert.deepEqual(store.loadDraft(), [{ ...row, candidates: [] }]);
+  assert.equal(store.loadDraft()[0].kodeTerbaca, "0742001008");
+});
+
 test("store: loadDraft mengosongkan candidates meskipun ada di storage lama", () => {
   const good = { kode: "0111001236", nama: "BERAS", namaKual: "LAHAP", lk: { label: "a" }, s: { label: "b" } };
   const storage = memory();

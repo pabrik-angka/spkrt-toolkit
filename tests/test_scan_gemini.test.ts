@@ -275,6 +275,18 @@ test("readTable meneruskan spec ke permintaan dan ke parseResponse", async () =>
   assert.deepEqual(rows, [{ a: "1", b: "2" }]);
 });
 
+test("SCAN_DOC_SPEC: beku, 11 kolom, prompt membedakan HR dan BL serta mengabaikan Keterangan", () => {
+  const spec = geminiModule.SCAN_DOC_SPEC;
+  assert.ok(spec, "SCAN_DOC_SPEC harus diekspor");
+  assert.ok(Object.isFrozen(spec));
+  assert.deepEqual(spec.fields, ["sumber", "tgl", "no", "kode", "jenis", "kualitas", "jumlah", "harga", "nilai", "cara", "pasar"]);
+  assert.match(spec.prompt, /abaikan kolom Keterangan/i);
+  assert.match(spec.prompt, /HR/);
+  assert.match(spec.prompt, /BL/);
+  assert.deepEqual((spec.schema as { properties: { rows: { items: { required: string[] } } } }).properties.rows.items.required, [...spec.fields]);
+  assert.equal(JSON.stringify(buildRequest("AAA")), KOMODITAS_SNAPSHOT);
+});
+
 test("readTable tanpa spec tetap mengirim permintaan komoditas yang sama persis", async () => {
   let body;
   await readTable({

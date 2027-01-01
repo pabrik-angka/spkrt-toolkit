@@ -8,24 +8,45 @@ const PROMPT =
   "tanpa memperbaiki ejaan atau menebak. Kolom: no (Nomor Urut), jenis (Jenis Barang), " +
   "kualitas (Kualitas/Merek), jumlah (Jumlah dan Satuan), nilai (Nilai Rp), " +
   "cara (kode Cara Perolehan), pasar (kode Jenis Pasar). Sel kosong diisi string kosong.";
-const SCHEMA = {
+const rowsSchema = (fields: readonly string[]) => ({
   type: "object",
   properties: {
     rows: {
       type: "array",
       items: {
         type: "object",
-        properties: Object.fromEntries(FIELDS.map((f) => [f, { type: "string" }])),
-        required: [...FIELDS],
+        properties: Object.fromEntries(fields.map((f) => [f, { type: "string" }])),
+        required: [...fields],
       },
     },
   },
   required: ["rows"],
-};
+});
+const SCHEMA = rowsSchema(FIELDS);
 
 // Spesifikasi tabel yang dibaca: daftar kolom, prompt, dan skema jawaban. Bawaan = tabel komoditas (D-032);
 // spesifikasi lain (mis. ART Blok IV.1, D-054) diberikan lewat parameter `spec` tanpa mengubah jalur komoditas.
 export const KOMODITAS_SPEC = Object.freeze({ fields: FIELDS, prompt: PROMPT, schema: SCHEMA });
+
+// Kolom gabungan Dokumen HR dan Dokumen BL (D-089, spec scan simpan 5.1).
+export const SCAN_DOC_FIELDS = Object.freeze(
+  ["sumber", "tgl", "no", "kode", "jenis", "kualitas", "jumlah", "harga", "nilai", "cara", "pasar"],
+);
+const SCAN_DOC_PROMPT =
+  "Gambar ini tabel tulisan tangan, salah satu dari dua jenis. Salin setiap baris yang terisi, apa adanya, " +
+  "tanpa memperbaiki ejaan atau menebak. " +
+  "Jenis HR, kolom: no, jenis, kualitas, jumlah, nilai, cara (kode 1-2), pasar (kode 1-5); " +
+  "isi sumber dengan \"hr\" serta tgl, harga, dan kode dengan string kosong. " +
+  "Jenis BL (Blok V), kolom: tgl, no, kode (10 digit bila ada), jenis (Jenis Barang/Jasa), " +
+  "jumlah (Jumlah dan Satuan), harga (Harga per Satuan), nilai, cara (kode 1-6), pasar (kode 1-5); " +
+  "abaikan kolom Keterangan, isi sumber dengan \"bl\" dan kualitas dengan string kosong. " +
+  "Bila jenis formulir tidak jelas, isi sumber dengan string kosong. Sel kosong diisi string kosong. " +
+  "Jangan menyalin identitas responden.";
+export const SCAN_DOC_SPEC: Readonly<TableSpec> = Object.freeze({
+  fields: SCAN_DOC_FIELDS,
+  prompt: SCAN_DOC_PROMPT,
+  schema: rowsSchema(SCAN_DOC_FIELDS),
+});
 
 export type ScanErrorKind = "key" | "offline" | "busy" | "bad-response" | "http";
 export interface TableSpec {

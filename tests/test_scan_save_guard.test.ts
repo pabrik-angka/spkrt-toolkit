@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createRow } from "../src/features/scan/domain/rows.ts";
+import { detectBatchSource, evaluateSaveGuard, isBlGroupCode, isHrGroupCode } from "../src/features/scan/domain/save-guard.ts";
+import type { ScanRow, ScanSource } from "../src/features/scan/domain/types.ts";
+
+const row = (over: Partial<ScanRow> = {}): ScanRow => ({ ...createRow({}), ...over });
+const HR = row({ kode: "0111001001", jenis: "BERAS", jumlah: "1 kg", nilai: "8.000", cara: "1" });
+const BL = row({ kode: "0742001008", tgl: "5", harga: "15.000", cara: "3" });
+
+const guard = (rows: ScanRow[], source: ScanSource | null, over: { detectedSource?: ScanSource | null; targetBlocked?: boolean } = {}) =>
+  evaluateSaveGuard({ rows, source, detectedSource: null, targetBlocked: false, nomorRt: 2, ...over });
+
+test("detectBatchSource: sepakat, campur, tebakan BL, dan label sebagian", () => {
+  assert.equal(detectBatchSource([row({ detectedSource: "bl" }), row({ detectedSource: "bl" })]), "bl");
+  assert.equal(detectBatchSource([row({ detectedSource: "hr" })]), "hr");
+  assert.equal(detectBatchSource([row({ detectedSource: "hr" }), row({ detectedSource: "bl" })]), null);
+  assert.equal(detectBatchSource([row({ tgl: "3" })]), "bl");
+  assert.equal(detectBatchSource([row({ harga: "500" })]), "bl");
+  assert.equal(detectBatchSource([row({ kodeTerbaca: "0742001008" })]), "bl");
+  assert.equal(detectBatchSource([row({ jenis: "BERAS" })]), null);
+  assert.equal(detectBatchSource([row({ detectedSource: "bl" }), row({ tgl: "3" })]), null);
+  assert.equal(detectBatchSource([]), null);
+});
+
+test("kelompok kode HR dan BL", () => {
+  for (const kode of ["0111001001", "0151001001", "1011001001"]) {
+    assert.equal(isHrGroupCode(kode), true);
+    assert.equal(isBlGroupCode(kode), false);
+  }
+  for (const kode of ["0211001001", "0742001008", "0911001001", "1111001001", "1211001001"]) {
+    assert.equal(isBlGroupCode(kode), true);
+    assert.equal(isHrGroupCode(kode), false);
+  }
+  assert.equal(isBlGroupCode("1311001001"), false);
+});
+
+test("guard: baris lengkap boleh disimpan tanpa peringatan", () => {
+  assert.deepEqual(guard([HR], "hr"), { blockers: [], warnings: [], canSave: true });
+  assert.deepEqual(guard([BL], "bl"), { blockers: [], warnings: [], canSave: true });
+});
+
+test("guard: penahan keras", () => {
+  assert.deepEqual(guard([HR], null).blockers, ["Pilih sumber dokumen (HR atau BL) terlebih dahulu."]);
+  assert.deepEqual(guard([HR, row()], "hr").blockers, ["1 baris belum punya kode 10 digit. Periksa tabel sebelum menyimpan."]);
+  for (const kode of ["0111001001", "1011001001"]) {
+    assert.deepEqual(guard([row({ ...BL, kode })], "bl").blockers, [
+      "1 baris berkode kelompok 01/10 yang tidak masuk Dokumen BL. Periksa pilihan HR/BL atau koreksi kode.",
+    ]);
+  }
+  assert.deepEqual(guard([row({ ...HR, kode: "0742001008" })], "hr").blockers, [
+    "1 baris berkode di luar kelompok Dokumen HR (011–015, 101). Periksa pilihan HR/BL atau koreksi kode.",
+  ]);
+  const blocked = guard([HR], "hr", { targetBlocked: true });
+  assert.equal(blocked.canSave, false);
+  assert.deepEqual(blocked.blockers, ["RUTA 2 sedang bentrok versi atau terkunci. Selesaikan di Lembar Bantu."]);
+});
+
+test("guard: sumber berbeda dari deteksi hanya peringatan", () => {
+  const result = guard([HR], "hr", { detectedSource: "bl" });
+  assert.equal(result.canSave, true);
+  assert.deepEqual(result.warnings, ["Hasil scan terbaca seperti Dokumen BL. Pastikan pilihan Dokumen HR sudah benar."]);
+});
+
+test("guard: sel wajib HR atau BL tak lengkap hanya peringatan", () => {
+  const hr = [{ cara: "3" }, { jumlah: "secukupnya" }, { jumlah: "2" }, { jenis: " " }, { nilai: "" }];
+  const bl = [{ tgl: "" }, { tgl: "32" }, { tgl: "1.5" }, { harga: "" }, { cara: "7" }];
+  for (const over of hr) {
+    const result = guard([row({ ...HR, ...over })], "hr");
+    assert.equal(result.canSave, true);
+    assert.equal(result.warnings.length, 1, JSON.stringify(over));
+  }
+  for (const over of bl) {
+    const result = guard([row({ ...BL, ...over })], "bl");
+    assert.equal(result.canSave, true);
+    assert.equal(result.warnings.length, 1, JSON.stringify(over));
+  }
+});
