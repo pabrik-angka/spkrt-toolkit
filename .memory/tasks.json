@@ -95,5 +95,5 @@
 {"id":"T-095","task":"Peringatan yang masih teks biasa memakai gaya warning (dari T-092)","owner":"Coder","status":"done","handoff":"Lihat inbox coder T-095"},
 {"id":"T-096","task":"Perbaikan parser HR (temuan review T-081, D-106): `hr-model.ts`: `splitJumlah` angka ganda tidak ditebak, teks berangka tanpa huruf tidak hilang (termasuk lewat `normalizeLk`), `parseRupiah` menolak pemisah ribuan campuran","owner":"Coder","status":"done","handoff":"Entri T-096 di inbox coder. Prasyarat: T-081 done. Dikerjakan sebelum T-085"},
 {"id":"T-097","task":"parseJumlah di bl-model.ts membaca titik ribuan seperti splitJumlah (D-111): \"1.500\" menjadi 1500; \"1.5\", \"1,5\", \"0.500\" tetap desimal; tambah tes di tests/test_lembar_bl_model.test.ts","owner":"Coder","status":"done","handoff":"Prasyarat: T-086 done. Handoff belum dikirim."},
-{"id":"T-098","task":"Tambahan T-087: pertegas save-guard.ts (baris kosong, rows kosong, format nomor RUTA) sesuai D-113","owner":"Coder","status":"todo","handoff":"Susulan T-087, dikerjakan sesudah T-087 done. D-113."}
+{"id":"T-098","task":"Tambahan T-087: pertegas save-guard.ts (baris kosong, rows kosong, format nomor RUTA) sesuai D-113","owner":"Coder","status":"done","handoff":"Susulan T-087, dikerjakan sesudah T-087 done. D-113."}
 ]

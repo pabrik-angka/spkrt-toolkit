@@ -1,14 +1,16 @@
 // src/features/scan/domain/save-guard.ts — guard simpan hasil scan ke Dokumen HR/BL (D-089, spec scan simpan 5.3). Fungsi murni.
 import { parseRupiah, splitJumlah } from "../../../lib/angka.ts";
 import { KELOMPOK_LK } from "../../../lib/kelompok.ts";
-import type { ScanRow, ScanSource } from "./types.ts";
+import { SCAN_TEXT_FIELDS } from "./rows.ts";
+import type { ScanRow, ScanSource, TextField } from "./types.ts";
 
 const BL_GROUPS = ["02", "03", "04", "05", "06", "07", "08", "09", "11", "12"];
 const NAMA_SUMBER: Record<ScanSource, string> = { hr: "HR", bl: "BL" };
 
 export function detectBatchSource(
-  rows: readonly Pick<ScanRow, "detectedSource" | "tgl" | "harga" | "kodeTerbaca">[],
+  allRows: readonly Pick<ScanRow, TextField | "kode" | "detectedSource">[],
 ): ScanSource | null {
+  const rows = allRows.filter((r) => r.kode || SCAN_TEXT_FIELDS.some((f) => r[f as TextField].trim()));
   const first = rows[0]?.detectedSource ?? null;
   if (rows.every((r) => r.detectedSource === first)) {
     if (first) return first;
@@ -41,6 +43,7 @@ export function evaluateSaveGuard({ rows, source, detectedSource, targetBlocked,
   const blockers: string[] = [];
   const warnings: string[] = [];
 
+  if (!rows.length) blockers.push("Tidak ada baris untuk disimpan.");
   if (!source) blockers.push("Pilih sumber dokumen (HR atau BL) terlebih dahulu.");
   const tanpaKode = rows.filter((r) => !r.kode).length;
   if (tanpaKode) blockers.push(`${tanpaKode} baris belum punya kode 10 digit. Periksa tabel sebelum menyimpan.`);
@@ -69,7 +72,10 @@ export function evaluateSaveGuard({ rows, source, detectedSource, targetBlocked,
     }
   }
 
-  if (targetBlocked) blockers.push(`RUTA ${nomorRt} sedang bentrok versi atau terkunci. Selesaikan di Lembar Bantu.`);
+  if (targetBlocked) {
+    const nomor = String(nomorRt).padStart(2, "0");
+    blockers.push(`RUTA ${nomor} sedang bentrok versi atau terkunci. Selesaikan di Lembar Bantu.`);
+  }
 
   return { blockers, warnings, canSave: blockers.length === 0 };
 }

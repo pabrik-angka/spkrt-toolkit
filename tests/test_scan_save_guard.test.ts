@@ -12,15 +12,32 @@ const guard = (rows: ScanRow[], source: ScanSource | null, over: { detectedSourc
   evaluateSaveGuard({ rows, source, detectedSource: null, targetBlocked: false, nomorRt: 2, ...over });
 
 test("detectBatchSource: sepakat, campur, tebakan BL, dan label sebagian", () => {
-  assert.equal(detectBatchSource([row({ detectedSource: "bl" }), row({ detectedSource: "bl" })]), "bl");
-  assert.equal(detectBatchSource([row({ detectedSource: "hr" })]), "hr");
-  assert.equal(detectBatchSource([row({ detectedSource: "hr" }), row({ detectedSource: "bl" })]), null);
+  const labeled = (detectedSource: ScanSource) => row({ jenis: "BERAS", detectedSource });
+  assert.equal(detectBatchSource([labeled("bl"), labeled("bl")]), "bl");
+  assert.equal(detectBatchSource([labeled("hr")]), "hr");
+  assert.equal(detectBatchSource([labeled("hr"), labeled("bl")]), null);
   assert.equal(detectBatchSource([row({ tgl: "3" })]), "bl");
   assert.equal(detectBatchSource([row({ harga: "500" })]), "bl");
   assert.equal(detectBatchSource([row({ kodeTerbaca: "0742001008" })]), "bl");
   assert.equal(detectBatchSource([row({ jenis: "BERAS" })]), null);
-  assert.equal(detectBatchSource([row({ detectedSource: "bl" }), row({ tgl: "3" })]), null);
+  assert.equal(detectBatchSource([labeled("bl"), row({ tgl: "3" })]), null);
   assert.equal(detectBatchSource([]), null);
+});
+
+test("detectBatchSource mengabaikan baris tanpa teks dan tanpa kode", () => {
+  const bl = row({ jenis: "GULA", detectedSource: "bl" });
+  assert.equal(detectBatchSource([bl, bl, row()]), "bl");
+  assert.equal(detectBatchSource([row(), bl]), "bl");
+  assert.equal(detectBatchSource([row({ jenis: "  " }), bl]), "bl");
+  assert.equal(detectBatchSource([row()]), null);
+  // baris berkode tetap dihitung walau teksnya kosong
+  assert.equal(detectBatchSource([bl, row({ kode: "0742001008" })]), null);
+});
+
+test("guard: tanpa baris tidak bisa disimpan", () => {
+  const result = guard([], "bl");
+  assert.equal(result.canSave, false);
+  assert.deepEqual(result.blockers, ["Tidak ada baris untuk disimpan."]);
 });
 
 test("kelompok kode HR dan BL", () => {
@@ -53,7 +70,7 @@ test("guard: penahan keras", () => {
   ]);
   const blocked = guard([HR], "hr", { targetBlocked: true });
   assert.equal(blocked.canSave, false);
-  assert.deepEqual(blocked.blockers, ["RUTA 2 sedang bentrok versi atau terkunci. Selesaikan di Lembar Bantu."]);
+  assert.deepEqual(blocked.blockers, ["RUTA 02 sedang bentrok versi atau terkunci. Selesaikan di Lembar Bantu."]);
 });
 
 test("guard: sumber berbeda dari deteksi hanya peringatan", () => {
