@@ -134,12 +134,13 @@ Run: `git add -- src/features/lembar/domain/scan-apply.ts src/features/lembar/do
 ### Task 3: `SCAN_DOC_SPEC`, Perluasan `ScanRow`, Verifikasi `kodeTerbaca`, dan Modul Murni `save-guard.ts`
 
 **Files:**
-- Create: `src/features/scan/domain/save-guard.ts`, `tests/test_scan_save_guard.test.ts`, `src/lib/kelompok.ts`
-- Modify: `src/services/gemini/gemini.ts`, `src/features/scan/domain/types.ts`, `src/features/scan/domain/rows.ts`, `src/features/scan/domain/match.ts`, `src/features/scan/data/store.ts`, `src/features/scan/ui/ResultTable.tsx`, `tests/test_scan_gemini.test.ts`, `tests/test_scan_rows.test.ts`, `tests/test_scan_match.test.ts`, `src/app/App.tsx`
+- Create: `src/features/scan/domain/save-guard.ts`, `tests/test_scan_save_guard.test.ts`, `src/lib/kelompok.ts`, `src/lib/angka.ts`
+- Modify: `src/services/gemini/gemini.ts`, `src/features/scan/domain/types.ts`, `src/features/scan/domain/rows.ts`, `src/features/scan/domain/match.ts`, `src/features/scan/data/store.ts`, `src/features/scan/ui/ResultTable.tsx`, `src/features/lembar/domain/hr-model.ts`, `src/features/lembar/domain/bl-model.ts`, `tests/test_scan_gemini.test.ts`, `tests/test_scan_rows.test.ts`, `tests/test_scan_match.test.ts`, `src/app/App.tsx`
 
 **Interfaces:**
 - Consumes: `FIELDS`, `type TableSpec` (`gemini.ts`); `buildKode`, `formatCommodityCard` (`lib/kode.ts`, `lib/format.ts`).
 - Produces:
+  - `lib/angka.ts` (`D-112`): `normalizeSatuan`, `teksSatuan`, `RIBUAN`, `parseAngka`, `splitJumlah`, `parseRupiah` beserta konstanta pendukungnya, dipindah apa adanya dari `hr-model.ts` (tanpa perubahan perilaku). `hr-model.ts` mengimpornya dan tetap mengekspor ulang `splitJumlah`, `parseRupiah`, `normalizeSatuan`. `bl-model.ts` mengimpor `parseAngka`, `parseRupiah`, `RIBUAN`, `splitJumlah` dari `lib/angka.ts`. Semua impor relatif berakhiran `.ts`.
   - `gemini.ts`: `SCAN_DOC_FIELDS = Object.freeze(["sumber", "tgl", "no", "kode", "jenis", "kualitas", "jumlah", "harga", "nilai", "cara", "pasar"])`, `SCAN_DOC_SPEC: Readonly<TableSpec>`.
   - `scan/domain/types.ts`: `ScanSource = "hr" | "bl"`; `TextField` yang sudah ada diperluas dengan `"tgl" | "harga" | "kodeTerbaca"` (nama tipe tetap); `CodeChoice` menambah `nama?: string; namaKual?: string`; `ScanRow` menambah `masterNama: string; masterKual: string; detectedSource: ScanSource | null`.
     - `SaveTargetRtSummary = { nomorRt: number; blocked: boolean; hariRows: Partial<Record<number, number>>; bulanLembar: Partial<Record<number, number>> }`
@@ -156,7 +157,13 @@ Run: `git add -- src/features/lembar/domain/scan-apply.ts src/features/lembar/do
     - `detectBatchSource(rows: readonly Pick<ScanRow, "detectedSource" | "tgl" | "harga" | "kodeTerbaca">[]): ScanSource | null`
     - `isHrGroupCode(kode: string): boolean` (`011`–`015`, `101`), membaca `KELOMPOK_LK`
     - `isBlGroupCode(kode: string): boolean` (`02`–`09`, `11`, `12`)
-    - `evaluateSaveGuard(input: { rows: readonly ScanRow[]; source: ScanSource | null; detectedSource: ScanSource | null; targetBlocked: boolean }): { blockers: string[]; warnings: string[]; canSave: boolean }`
+    - `evaluateSaveGuard(input: { rows: readonly ScanRow[]; source: ScanSource | null; detectedSource: ScanSource | null; targetBlocked: boolean; nomorRt: number }): { blockers: string[]; warnings: string[]; canSave: boolean }`. Teks blocker dan warning mengikuti spec butir 5.3.
+
+**Aturan `save-guard.ts`:**
+- `detectBatchSource`: ada label `"hr"` dan `"bl"` sekaligus -> `null`; semua baris berlabel sama -> label itu; tidak ada label sama sekali tetapi ada `tgl`, `harga`, atau `kodeTerbaca` terisi -> `"bl"`; selain itu (termasuk label hanya sebagian) -> `null`.
+- Peringatan HR: `jenis` kosong, `splitJumlah` memberi `jumlah` null atau `satuan` kosong, `parseRupiah(nilai)` null, atau `cara` bukan `1`/`2`.
+- Peringatan BL: `tgl` bukan bilangan bulat 1-31, `parseRupiah(harga)` null, atau `cara` bukan `1`-`6`.
+- `splitJumlah` dan `parseRupiah` diimpor dari `lib/angka.ts`; `save-guard.ts` tidak mengimpor fitur `lembar`.
 
 - [ ] **Step 1: Tulis tes unit merah**
 
@@ -182,7 +189,9 @@ Run: `git add -- src/features/lembar/domain/scan-apply.ts src/features/lembar/do
 Run: `node --test tests/test_scan_gemini.test.ts tests/test_scan_rows.test.ts tests/test_scan_match.test.ts tests/test_scan_save_guard.test.ts`
 Expected: tes lama PASS, tes baru FAIL.
 
-- [ ] **Step 3: Implementasikan `gemini.ts`, `types.ts`, `rows.ts`, `match.ts`, `store.ts`, dan `save-guard.ts`**
+- [ ] **Step 3: Pindahkan parser ke `lib/angka.ts`, lalu implementasikan `gemini.ts`, `types.ts`, `rows.ts`, `match.ts`, `store.ts`, dan `save-guard.ts`**
+
+Sesudah pemindahan, `node --test tests/test_lk_model.test.ts tests/test_lembar_bl_model.test.ts` harus tetap PASS tanpa mengubah tesnya.
 
 - Di `match.ts`, pastikan `verifyScannedCode` mencari prefix 7 digit `kodeTerbaca.slice(0, 7)` lewat `db.search(kodeKom, 20)`, mencari kualitas ber-`buildKode` sama, lalu memeriksa kecocokan kata (>= 3 karakter) antara `jenis` dan `${row.nama} ${kual.nama_kual}`.
 
@@ -193,7 +202,7 @@ Expected: `typecheck` exit 0; seluruh `tests/*.test.ts` PASS.
 
 - [ ] **Step 5: Stage berkas Task 3**
 
-Run: `git add -- src/lib/kelompok.ts src/app/App.tsx src/services/gemini/gemini.ts src/features/scan/domain/types.ts src/features/scan/domain/rows.ts src/features/scan/domain/match.ts src/features/scan/domain/save-guard.ts src/features/scan/data/store.ts src/features/scan/ui/ResultTable.tsx tests/test_scan_gemini.test.ts tests/test_scan_rows.test.ts tests/test_scan_match.test.ts tests/test_scan_save_guard.test.ts`
+Run: `git add -- src/lib/angka.ts src/lib/kelompok.ts src/app/App.tsx src/services/gemini/gemini.ts src/features/lembar/domain/hr-model.ts src/features/lembar/domain/bl-model.ts src/features/scan/domain/types.ts src/features/scan/domain/rows.ts src/features/scan/domain/match.ts src/features/scan/domain/save-guard.ts src/features/scan/data/store.ts src/features/scan/ui/ResultTable.tsx tests/test_scan_gemini.test.ts tests/test_scan_rows.test.ts tests/test_scan_match.test.ts tests/test_scan_save_guard.test.ts`
 
 ---
 
