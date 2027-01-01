@@ -44,13 +44,24 @@ test("parseInteger membuang pemisah ribuan", () => {
   for (const text of ["-3", "abc", "1.5x", "?"]) assert.equal(parseInteger(text), "?", text);
 });
 
-test("parseJumlah: satu titik atau koma adalah desimal", () => {
+test("parseJumlah: titik atau koma tunggal adalah desimal", () => {
   assert.equal(parseJumlah("1"), 1);
   assert.equal(parseJumlah("1,5"), 1.5);
   assert.equal(parseJumlah("1.5"), 1.5);
   assert.equal(parseJumlah("0,25"), 0.25);
   assert.equal(parseJumlah(""), null);
   for (const text of ["1,5,2", "kg", "-1", "?"]) assert.equal(parseJumlah(text), "?", text);
+});
+
+test("parseJumlah: titik ribuan dibaca seperti splitJumlah (D-111)", () => {
+  assert.equal(parseJumlah("1.500"), 1500);
+  assert.equal(parseJumlah("1.500.000"), 1500000);
+  assert.equal(parseJumlah("1.500,5"), 1500.5);
+  assert.equal(parseJumlah("1,500"), 1.5);
+  assert.equal(parseJumlah("1,125"), 1.125);
+  assert.equal(parseJumlah("0.500"), 0.5);
+  assert.equal(parseJumlah("01.500"), 1.5);
+  for (const text of ["1.50.0", "1,500.5"]) assert.equal(parseJumlah(text), "?", text);
 });
 
 test("parseKode dan normalizeSatuan", () => {

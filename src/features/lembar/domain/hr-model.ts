@@ -42,9 +42,9 @@ function teksSatuan(text: string): string {
 const ANGKA_GANDA = /(^|[^a-z0-9])\d|(^|[^a-z])x\s*\d/i;
 
 // Titik ribuan hanya bila angka depannya bukan 0, supaya "0.500" tetap desimal.
-const RIBUAN = /^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
+export const RIBUAN = /^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
 
-function parseAngka(text: string): number {
+export function parseAngka(text: string): number {
   const baku = RIBUAN.test(text) ? text.replace(/\./g, "") : text;
   return Number(baku.replace(",", "."));
 }

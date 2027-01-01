@@ -1,7 +1,7 @@
 // src/features/lembar/domain/bl-model.ts — model baris BL dan lembar BL di dokumen RT (D-056, D-103). Tanpa DOM.
 // Nilai tak sah menjadi null (angka) atau "" (teks). Kolom Keterangan, nama responden, dan alamat tidak disimpan.
 
-import { parseRupiah, splitJumlah } from "./hr-model.ts";
+import { parseAngka, parseRupiah, RIBUAN, splitJumlah } from "./hr-model.ts";
 import type { BlCell, BlData, BlRow, BulanBl, RtDoc } from "./types.ts";
 
 export type { BlCell, BlData, BlLembar, BlRow, BulanBl } from "./types.ts";
@@ -34,12 +34,12 @@ export function parseInteger(text: unknown): BlCell {
   return /^\d+$/.test(clean) && Number.isSafeInteger(value) ? value : "?";
 }
 
-/** Satu titik atau koma adalah pemisah desimal. */
+/** Titik ribuan dibaca seperti splitJumlah (D-111); selain itu satu titik atau koma adalah pemisah desimal. */
 export function parseJumlah(text: unknown): BlCell {
   const clean = textOf(text).replace(/\s/g, "");
   if (clean === "") return null;
-  if (!/^\d+([.,]\d+)?$/.test(clean)) return "?";
-  const value = Number(clean.replace(",", "."));
+  if (!RIBUAN.test(clean) && !/^\d+([.,]\d+)?$/.test(clean)) return "?";
+  const value = parseAngka(clean);
   return Number.isFinite(value) ? value : "?";
 }
 
