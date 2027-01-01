@@ -210,7 +210,20 @@ Run: `git add -- src/lib/angka.ts src/lib/kelompok.ts src/app/App.tsx src/servic
 
 **Files:**
 - Create: `src/features/scan/ui/SaveScanSheet.tsx`, `src/app/ScanSaveBridge.tsx`
-- Modify: `src/features/scan/ui/ResultTable.tsx`, `src/features/scan/ui/ScanDialog.tsx`, `src/features/scan/index.ts`, `src/app/App.tsx`, `tests/test_scan_view.test.ts`, `tests/browser/scan_scenario.mjs`
+- Modify: `src/features/scan/ui/ResultTable.tsx`, `src/features/scan/ui/ScanDialog.tsx`, `src/features/scan/index.ts`, `src/app/App.tsx`, `tests/test_scan_view.test.ts`, `tests/browser/scan_scenario.mjs`, `src/features/scan/domain/save-guard.ts`, `tests/test_scan_save_guard.test.ts`, `src/features/scan/domain/rows.ts`, `tests/test_scan_rows.test.ts`
+
+**Baris kosong (D-114, D-115):**
+- Baris kosong = tanpa kode terpilih dan semua kolom teks selain `no` kosong.
+- `save-guard.ts` mengekspor satu penyaring baris non-kosong, dipakai `detectBatchSource`, `evaluateSaveGuard` (semua pemeriksaan dan hitungan), jumlah baris di header `SaveScanSheet`, dan baris yang dikirim ke `save`. `toHrEntries`/`toBlRows` tidak diubah.
+- Baris kosong tetap tampil di tabel dan draf. Bila ada baris kosong yang berisi `no`, `warnings` memuat `{n} baris hanya berisi nomor urut dan tidak ikut disimpan.`.
+- Tes merah di Step 1: satu baris valid + satu baris kosong -> `canSave: true` tanpa blocker kode; hanya baris kosong -> blocker `Tidak ada baris untuk disimpan.`; satu baris valid + satu baris hanya `no` -> `canSave: true` dengan peringatan di atas.
+
+**Tambah baris (D-115):**
+- Tombol `Tambah baris` (`data-role="scan-row-add"`, `min-h-11`) di bawah tabel saat `rows.length > 0`; nonaktif pada 200 baris.
+- Baris baru ditaruh di akhir, detailnya langsung terbuka, disimpan ke draf, dan kodenya dipilih lewat `Pilih kode` seperti baris lain.
+- `detectedSource` baris baru = label bersama seluruh baris non-kosong; bila tidak seragam atau tanpa label: `null`. Fungsi pembuatnya ada di `rows.ts`.
+- Tes merah di Step 1: tes unit pewarisan label di `test_scan_rows.test.ts`; cek `S24` di `scan_scenario.mjs`: tambah baris, isi jenis dan pilih kode, sumber tetap terdeteksi, baris ikut tersimpan. `S24` ikut dalam Expected Step 2 dan Step 4.
+- Step 5 ikut men-stage `src/features/scan/domain/save-guard.ts`, `src/features/scan/domain/rows.ts`, `tests/test_scan_save_guard.test.ts`, dan `tests/test_scan_rows.test.ts`.
 
 **Interfaces:**
 - Consumes: `Sheet`, `SheetContent`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetFooter` (`@/components/ui/sheet`); `NativeSelect`, `NativeSelectOption` (`@/components/ui/native-select`); `Button` (`@/components/ui/button`); `Alert`, `AlertDescription` (`@/components/ui/alert`); `Badge` (`@/components/ui/badge`); `evaluateSaveGuard`, `detectBatchSource` (`../domain/save-guard`); tipe `SaveScanContext`, `SaveScanInput` (`../domain/types`). `SaveScanSheet` TIDAK mengimpor `@/features/lembar`; `useLembar`, `toHrEntries`, `toBlRows` hanya dipakai di `src/app/ScanSaveBridge.tsx`.
