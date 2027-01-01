@@ -16,6 +16,7 @@ export async function run({ page, context, baseUrl }) {
   const requests = [];
   let mode = "ok";
   let release = null;
+  let reply = OK;
   page.on("pageerror", (e) => errors.push(e.message));
 
   const gemini = async (route) => {
@@ -25,7 +26,7 @@ export async function run({ page, context, baseUrl }) {
     if (mode === "abort") return route.abort();
     if (mode === "hold") await new Promise((resolve) => (release = resolve));
     if (mode === "badkey") return route.fulfill({ status: 400, headers: CORS, body: "API key not valid" });
-    return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: OK });
+    return route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: reply });
   };
   await context.route("https://generativelanguage.googleapis.com/**", gemini);
 
@@ -904,6 +905,237 @@ export async function run({ page, context, baseUrl }) {
     await tap("crop-send");
     await page.getByText("Draf tidak tersimpan di perangkat.").waitFor({ timeout: ACT });
     return [(await at("scan-row").count()) === 4, "baris tampil, pemberitahuan ada"];
+  });
+
+  // S18-S24: simpan hasil scan. Halaman baru agar init script S17 (setItem gagal) tidak terbawa.
+  await page.close();
+  page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const asReply = (rows) => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ rows }) }] } }] });
+  const HR_ROW = { sumber: "hr", tgl: "", no: "1", kode: "", jenis: "ALPUKAT", kualitas: "MENTEGA", jumlah: "1 kg", harga: "", nilai: "1000", cara: "1", pasar: "1" };
+  const BL_ROW = { sumber: "bl", tgl: "5", no: "1", kode: "0742001008", jenis: "BCA", kualitas: "", jumlah: "1 BULAN", harga: "15.000", nilai: "15.000", cara: "1", pasar: "3" };
+  const fresh = async () => {
+    await page.goto("about:blank");
+    const session = await context.newCDPSession(page);
+    await session.send("Storage.clearDataForOrigin", { origin: baseUrl, storageTypes: "all" });
+    await session.detach();
+    await page.goto(`${baseUrl}/index.html`);
+    await page.evaluate(() => localStorage.setItem("spkrt-gemini-key", "k-uji"));
+    await page.reload();
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
+    await tap("scan-button");
+    await see("scan-dialog");
+  };
+  const scan = async (rows) => {
+    reply = asReply(rows);
+    await pick();
+    await tap("crop-send");
+    await at("scan-row").nth(rows.length - 1).waitFor({ timeout: ACT });
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('[data-role="row-kode"]')].every((n) => /^\d{10}$/.test(n.textContent)),
+      null,
+      { timeout: 30000 },
+    );
+  };
+  const openSave = async () => {
+    await tap("scan-save-open");
+    await see("save-scan-sheet");
+  };
+  const sheetGone = () => at("save-scan-sheet").waitFor({ state: "detached", timeout: ACT });
+  const ruta = (n) => at("save-ruta").selectOption(String(n), { timeout: ACT });
+  const pressed = async (value) => (await at(value).getAttribute("aria-pressed", { timeout: ACT })) === "true";
+  const stored = async (nomor) => {
+    await page.reload();
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
+    return page.evaluate(async (n) => {
+      const lembar = window.__lembar;
+      const store = lembar.createRtStore(await lembar.openIdbBackend(), { now: () => new Date() });
+      return (await store.list()).find((rt) => Number(rt.nomorRt) === n) ?? null;
+    }, nomor);
+  };
+
+  await check("S18", async () => {
+    await fresh();
+    await scan([HR_ROW]);
+    await openSave();
+    await tap("save-source-bl");
+    await see("save-guard");
+    const disabled = await at("save-and-close").isDisabled();
+    await tap("save-source-hr");
+    const enabled = await at("save-and-close").isEnabled();
+    await ruta(2);
+    await tap("save-hari-1");
+    await tap("save-and-rescan");
+    await sheetGone();
+    const left = await at("scan-row").count();
+    const open = await at("scan-dialog").count();
+    return [disabled && enabled && left === 0 && open === 1, `nonaktif=${disabled} aktif=${enabled} baris=${left} dialog=${open}`];
+  });
+
+  await check("S19", async () => {
+    await scan([HR_ROW]);
+    await openSave();
+    const remembered = (await pressed("save-source-hr")) && (await pressed("save-hari-1")) && (await at("save-ruta").inputValue()) === "2";
+    const modes = (await at("save-mode-append").count()) + (await at("save-mode-replace").count());
+    await tap("save-mode-append");
+    await tap("save-and-close");
+    await at("scan-dialog").waitFor({ state: "detached", timeout: ACT });
+    const rt = await stored(2);
+    const total = rt?.lk?.hari?.["1"]?.length ?? 0;
+    return [remembered && modes === 2 && total === 2, `ingat=${remembered} opsi=${modes} hari1=${total}`];
+  });
+
+  await check("S20", async () => {
+    await fresh();
+    await scan([BL_ROW]);
+    const kode = await at("row-kode").first().textContent();
+    await at("row-toggle").first().click({ timeout: ACT });
+    const detail = (await at("detail-tgl").first().inputValue()) === "5" && (await at("detail-harga").first().inputValue()) === "15.000";
+    await openSave();
+    const auto = await pressed("save-source-bl");
+    await ruta(2);
+    await tap("save-bulan-1");
+    await tap("save-and-rescan");
+    await sheetGone();
+    await scan([BL_ROW]);
+    await openSave();
+    const append = await at("save-mode-append").count();
+    await tap("save-and-close");
+    await at("scan-dialog").waitFor({ state: "detached", timeout: ACT });
+    const rt = await stored(2);
+    const keys = Object.keys(rt?.bl ?? {}).sort().join(",");
+    return [kode === "0742001008" && detail && auto && append === 1 && keys === "1-1,1-2", `kode=${kode} detail=${detail} auto=${auto} tambah=${append} bl=${keys}`];
+  });
+
+  await check("S21", async () => {
+    await fresh();
+    await scan([BL_ROW]);
+    await openSave();
+    await tap("save-source-hr");
+    const text = await at("save-guard").innerText();
+    return [text.includes("terbaca seperti Dokumen BL"), text.replaceAll("\n", " ")];
+  });
+
+  await check("S22", async () => {
+    await fresh();
+    await scan(Array.from({ length: 24 }, (_, i) => ({ ...BL_ROW, no: String(i + 1) })));
+    await at("scan-dialog").evaluate((n) => (n.scrollTop = n.scrollHeight / 2));
+    const sticky = await at("scan-dialog").evaluate((dialog) => {
+      const box = dialog.getBoundingClientRect();
+      const heads = [...dialog.querySelectorAll('[data-role="result-head"]')].filter((n) => n.offsetParent);
+      const inside = (n) => n && n.getBoundingClientRect().top >= box.top - 1 && n.getBoundingClientRect().bottom <= box.bottom + 1;
+      return {
+        scrolled: dialog.scrollTop > 0,
+        heads: heads.length,
+        headOneLine: heads.length === 1 && heads[0].getBoundingClientRect().height < 40,
+        head: inside(heads[0]),
+        save: inside(dialog.querySelector('[data-role="scan-save-open"]')),
+        clear: inside(dialog.querySelector('[data-role="scan-clear"]')),
+      };
+    });
+    // Header dan bilah aksi harus menempel di tepi dialog: tanpa celah, tanpa baris yang bisa diketuk di luarnya.
+    const gaps = () => at("scan-dialog").evaluate((dialog) => {
+      const head = [...dialog.querySelectorAll('[data-role="result-head"]')].find((n) => n.offsetParent).parentElement;
+      const bar = dialog.querySelector('[data-role="scan-clear"]').parentElement;
+      dialog.scrollTop = 0;
+      dialog.scrollTop = head.getBoundingClientRect().top - dialog.getBoundingClientRect().top + 150;
+      const box = dialog.getBoundingClientRect();
+      const hits = (from, to) => {
+        let n = 0;
+        for (let y = from; y < to; y += 2) {
+          for (let x = box.left + 24; x < box.right - 16; x += 24) {
+            if (document.elementFromPoint(x, y)?.closest("ul")) n += 1;
+          }
+        }
+        return n;
+      };
+      const h = head.getBoundingClientRect();
+      const b = bar.getBoundingClientRect();
+      return {
+        celahAtas: Math.round(h.top - box.top),
+        celahBawah: Math.round(box.bottom - b.bottom),
+        tembusAtas: hits(box.top + 1, h.top),
+        tembusBawah: hits(b.bottom + 1, box.bottom),
+      };
+    });
+    const flush = (g) => Object.values(g).every((v) => v === 0);
+    const mobile = await gaps();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await drainAnimations(at("scan-dialog"));
+    const desktop = await gaps();
+    await at("scan-dialog").evaluate((n) => (n.scrollTop = 0));
+    const closable = await at("scan-close").click({ trial: true, timeout: ACT }).then(() => true, () => false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await drainAnimations(at("scan-dialog"));
+    await openSave();
+    await tap("save-and-rescan");
+    await sheetGone();
+    await scan([BL_ROW]);
+    await openSave();
+    const roles = ["save-source-hr", "save-source-bl", "save-ruta", "save-bulan-1", "save-bulan-2", "save-mode-append", "save-mode-replace", "save-and-rescan", "save-and-close"];
+    const heights = {};
+    const ratios = {};
+    const measure = async (list) => {
+      for (const value of list) {
+        heights[value] = Math.round((await at(value).boundingBox()).height);
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+          ratios[`${value}:${theme}`] = await contrast(at(value)).catch(() => contrast(at(value), at("save-scan-sheet")));
+        }
+      }
+    };
+    await measure(roles);
+    await tap("save-source-hr");
+    await measure([1, 2, 3, 4, 5, 6, 7].map((n) => `save-hari-${n}`));
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    const fits = await at("save-scan-sheet").evaluate((n) => n.scrollWidth <= n.clientWidth);
+    const short = Object.entries(heights).filter(([, h]) => h < 44);
+    const dim = Object.entries(ratios).filter(([, r]) => r < 4.5);
+    return [
+      sticky.scrolled && sticky.headOneLine && sticky.head && sticky.save && sticky.clear && flush(mobile) && flush(desktop) && closable && fits && !short.length && !dim.length,
+      `sticky=${JSON.stringify(sticky)} hp=${JSON.stringify(mobile)} desktop=${JSON.stringify(desktop)} tutup=${closable} muat=${fits} pendek=${JSON.stringify(short)} pudar=${JSON.stringify(dim)}`,
+    ];
+  });
+
+  await check("S23", async () => {
+    let hits = 0;
+    const count = (request) => request.url().includes("/rules/blok-iv1.json") && hits++;
+    await page.goto("about:blank");
+    context.on("request", count);
+    await page.goto(`${baseUrl}/index.html`);
+    await page.waitForFunction(() => window.__ready === true, null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const before = hits;
+    await tap("scan-button");
+    await see("scan-dialog");
+    await page.waitForTimeout(1500);
+    context.off("request", count);
+    return [before === 0 && hits > 0, `sebelum=${before} sesudah=${hits}`];
+  });
+
+  await check("S24", async () => {
+    await fresh();
+    await scan([BL_ROW]);
+    await tap("scan-row-add");
+    const rows = await at("scan-row").count();
+    const opened = await at("detail-jenis").nth(1).isVisible();
+    const height = Math.round((await at("scan-row-add").boundingBox()).height);
+    // "BCA" hanya nama kualitas; baris tambahan dicocokkan lewat nama komoditas.
+    await at("detail-jenis").nth(1).fill("BIAYA ADMINISTRASI KARTU ATM", { timeout: ACT });
+    await at("row-kode").nth(1).click({ timeout: ACT });
+    await see("cand-option");
+    await at("cand-filter").count();
+    await at("cand-option").first().click({ timeout: ACT });
+    await at("cand-sheet").waitFor({ state: "detached", timeout: ACT });
+    await openSave();
+    const auto = await pressed("save-source-bl");
+    await ruta(3);
+    await tap("save-and-close");
+    await at("scan-dialog").waitFor({ state: "detached", timeout: ACT });
+    const rt = await stored(3);
+    const saved = rt?.bl?.["1-1"]?.rows?.length ?? 0;
+    return [rows === 2 && opened && height >= 44 && auto && saved === 2, `baris=${rows} terbuka=${opened} tinggi=${height} sumber=${auto} tersimpan=${saved}`];
   });
 
   log.push(`${errors.length ? "FAIL" : "PASS"} G1 tanpa pageerror | ${errors.join(" ; ")}`);

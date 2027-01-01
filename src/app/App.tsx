@@ -4,6 +4,7 @@ import { ScanLineIcon } from "lucide-react"
 import { AppDrawer } from "@/app/AppDrawer"
 import { AppHeader } from "@/app/AppHeader"
 import { AppProviders, useServices } from "@/app/providers"
+import { ScanSaveBridge } from "@/app/ScanSaveBridge"
 import type { Route } from "@/app/routes"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -24,7 +25,7 @@ import {
   Ringkasan,
   useLembar,
 } from "@/features/lembar"
-import { ScanDialog } from "@/features/scan"
+import { ScanDialog, type SaveScanContext } from "@/features/scan"
 import { SearchPage, type PickChoice } from "@/features/search"
 import { DashboardPage } from "@/features/dashboard"
 import { cn } from "@/lib/utils"
@@ -132,6 +133,10 @@ function AppShell() {
   const [artTarget, setArtTarget] = useState<ArtTarget | null>(null)
   const clearArtTarget = useCallback(() => setArtTarget(null), [])
   const [scanOpen, setScanOpen] = useState(false)
+  // LembarProvider baru diaktifkan sesudah Scan pernah dibuka.
+  const [scanSeen, setScanSeen] = useState(false)
+  if (scanOpen && !scanSeen) setScanSeen(true)
+  const [saveContext, setSaveContext] = useState<SaveScanContext>()
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
   const pickerResolverRef = useRef<((choice: PickChoice | null) => void) | null>(null)
@@ -349,7 +354,10 @@ function AppShell() {
         onNavigate={handleNavigate}
       />
 
+      {scanSeen ? <ScanSaveBridge onContext={setSaveContext} /> : null}
+
       <ScanDialog
+        saveContext={saveContext}
         open={scanOpen}
         onClose={() => setScanOpen(false)}
         openPicker={openPicker}

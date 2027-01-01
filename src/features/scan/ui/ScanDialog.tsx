@@ -8,14 +8,16 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { createDbClient } from "@/services/db/db"
-import { readTable as readTableDefault, type ReadTableOptions, type TableRow } from "@/services/gemini/gemini"
+import { readTable as readTableDefault, SCAN_DOC_SPEC, type ReadTableOptions, type TableRow } from "@/services/gemini/gemini"
 import { createSyncManager } from "@/services/sync/sync"
 import { createStore, type KeyValueStorage } from "../data/store"
-import { findCandidates, pickAuto } from "../domain/match"
-import { chooseCode, createRow, editField } from "../domain/rows"
-import type { Candidate, CodeChoice, ScanRow, TextField } from "../domain/types"
+import { findCandidates, pickAuto, verifyScannedCode } from "../domain/match"
+import { chooseCode, createAddedRow, createRow, editField } from "../domain/rows"
+import { detectBatchSource, nonEmptyRows } from "../domain/save-guard"
+import type { Candidate, CodeChoice, SaveScanContext, ScanRow, TextField } from "../domain/types"
 import { CodeSheet } from "./CodeSheet"
 import { ResultTable } from "./ResultTable"
+import { SaveScanSheet, type SaveSelection } from "./SaveScanSheet"
 
 const UNSAVED = "Draf tidak tersimpan di perangkat."
 const CLEAR_TEXT = "Hapus semua"
@@ -48,6 +50,8 @@ export interface ScanDialogProps {
   ensureDb?: () => Promise<unknown>
   storage?: KeyValueStorage
   readTable?: (options: ReadTableOptions) => Promise<TableRow[]>
+  /** Tanpa ini tombol Simpan ke RUTA tidak tampil. */
+  saveContext?: SaveScanContext
   children?: ReactNode
 }
 
@@ -60,6 +64,7 @@ export function ScanDialog({
   ensureDb: ensureDbProp,
   storage: storageProp,
   readTable = readTableDefault,
+  saveContext,
   children,
 }: ScanDialogProps) {
   const fallbackDb = useMemo(() => (dbProp ? null : createDbClient()), [dbProp])
@@ -86,6 +91,8 @@ export function ScanDialog({
   const [sheetIndex, setSheetIndex] = useState<number | null>(null)
   const [sheetCandidates, setSheetCandidates] = useState<Candidate[] | null>(null)
   const [sheetError, setSheetError] = useState("")
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [lastSelection, setLastSelection] = useState<SaveSelection | null>(null)
 
   const rowsRef = useRef(rows)
   rowsRef.current = rows
@@ -124,13 +131,16 @@ export function ScanDialog({
       try {
         await ensureDb()
         for (let i = 0; i < initialRows.length && !stale(); i += 1) {
-          const { jenis, kualitas } = rowsRef.current[i] ?? initialRows[i]
-          const candidates = await findCandidates(dbClient, { jenis, kualitas })
+          const { jenis, kualitas, kodeTerbaca } = rowsRef.current[i] ?? initialRows[i]
+          const verified = await verifyScannedCode(dbClient, kodeTerbaca, jenis)
+          const found = await findCandidates(dbClient, { jenis, kualitas })
+          const scanned = verified.auto ? [verified.auto] : verified.extra
+          const candidates = [...scanned, ...found.filter((c) => !scanned.some((s) => s.kode === c.kode))]
           const currentRow = rowsRef.current[i]
           if (stale() || !currentRow || currentRow.jenis !== jenis || currentRow.kualitas !== kualitas || currentRow.kode) {
             continue
           }
-          const auto = pickAuto(candidates)
+          const auto = verified.auto ?? pickAuto(found)
           const updatedRow = { ...(auto ? chooseCode(currentRow, auto) : currentRow), candidates }
           const nextRows = rowsRef.current.map((r, idx) => (idx === i ? updatedRow : r))
           rowsRef.current = nextRows
@@ -162,7 +172,7 @@ export function ScanDialog({
       setBusy(true)
       setStatusText("")
       try {
-        const read = await readTable({ imageBase64, apiKey })
+        const read = await readTable({ imageBase64, apiKey, spec: SCAN_DOC_SPEC })
         if (destroyedRef.current) return
         const nextRows = read.map(createRow)
         rowsRef.current = nextRows
@@ -229,6 +239,27 @@ export function ScanDialog({
     rowsRef.current = []
     setRows([])
     persist([])
+  }
+
+  function clearDraftAfterSave() {
+    disarmClear()
+    roundRef.current += 1
+    lastImageRef.current = null
+    setMatching(false)
+    setSheetIndex(null)
+    setStatusText("")
+    setErrorMsg("")
+    setCanRetry(false)
+    rowsRef.current = []
+    setRows([])
+    persist([])
+  }
+
+  function handleAddRow() {
+    const nextRows = [...rowsRef.current, createAddedRow(nonEmptyRows(rowsRef.current))]
+    rowsRef.current = nextRows
+    setRows(nextRows)
+    persist(nextRows)
   }
 
   function handleEditField(index: number, field: TextField, value: string) {
@@ -454,12 +485,37 @@ export function ScanDialog({
             matching={matching}
             onEditField={handleEditField}
             onOpenCodeSheet={(index) => void handleOpenCodeSheet(index)}
+            onAddRow={handleAddRow}
           />
 
           {rows.length > 0 ? (
-            <Button type="button" variant="outline" data-role="scan-clear" className="self-start" onClick={handleClear}>
-              {clearArmed ? "Yakin hapus?" : CLEAR_TEXT}
-            </Button>
+            <div className="sticky -bottom-4 z-10 -mb-4 flex flex-wrap justify-between gap-2 border-t border-border bg-background pt-2 pb-4">
+              <Button type="button" variant="outline" data-role="scan-clear" onClick={handleClear}>
+                {clearArmed ? "Yakin hapus?" : CLEAR_TEXT}
+              </Button>
+              {saveContext ? (
+                <Button type="button" data-role="scan-save-open" className="min-h-11" onClick={() => setSaveOpen(true)}>
+                  Simpan ke RUTA
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {saveOpen && saveContext ? (
+            <SaveScanSheet
+              open
+              rows={rows}
+              detectedSource={detectBatchSource(rows)}
+              saveContext={saveContext}
+              lastSelection={lastSelection}
+              onSelectionChange={setLastSelection}
+              onSaved={(keepOpenForNext) => {
+                setSaveOpen(false)
+                clearDraftAfterSave()
+                if (!keepOpenForNext) onClose()
+              }}
+              onClose={() => setSaveOpen(false)}
+            />
           ) : null}
 
           <CodeSheet

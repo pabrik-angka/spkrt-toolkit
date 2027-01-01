@@ -21,6 +21,14 @@ export const createRow = (read: Record<string, unknown> | null | undefined): Sca
   candidates: [],
 });
 
+export const MAX_ROWS = 200;
+
+/** Baris manual: label sumber mengikuti label bersama baris non-kosong (D-115). */
+export const createAddedRow = (nonEmpty: readonly Pick<ScanRow, "detectedSource">[]): ScanRow => {
+  const first = nonEmpty[0]?.detectedSource ?? null;
+  return { ...createRow({}), detectedSource: nonEmpty.every((r) => r.detectedSource === first) ? first : null };
+};
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const KODE_PATTERN = /^\d{10}$/;

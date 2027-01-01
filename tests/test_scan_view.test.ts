@@ -86,3 +86,13 @@ test("store.loadDraft membaca draf format lama (T-018) dan mengembalikan [] untu
   map.set(DRAFT_NAME, "{}");
   assert.deepEqual(store.loadDraft(), []);
 });
+
+test("SaveScanSheet dan save-guard ada; fitur scan tidak mengimpor fitur lembar", () => {
+  assert.equal(fs.existsSync(path.join(ROOT, "src/features/scan/ui/SaveScanSheet.tsx")), true);
+  assert.equal(fs.existsSync(path.join(ROOT, "src/features/scan/domain/save-guard.ts")), true);
+  for (const f of fs.readdirSync(path.join(ROOT, "src/features/scan"), { recursive: true })) {
+    if (!/\.[jt]sx?$/.test(String(f))) continue;
+    const src = fs.readFileSync(path.join(ROOT, "src/features/scan", String(f)), "utf8");
+    assert.doesNotMatch(src, /@\/features\/lembar|\.\.\/lembar/, String(f));
+  }
+});

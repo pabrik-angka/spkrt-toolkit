@@ -7,10 +7,14 @@ import type { ScanRow, ScanSource, TextField } from "./types.ts";
 const BL_GROUPS = ["02", "03", "04", "05", "06", "07", "08", "09", "11", "12"];
 const NAMA_SUMBER: Record<ScanSource, string> = { hr: "HR", bl: "BL" };
 
+/** Baris kosong: tanpa kode dan semua kolom teks selain `no` kosong (D-114, D-115). */
+export const nonEmptyRows = <T extends Pick<ScanRow, TextField | "kode">>(rows: readonly T[]): T[] =>
+  rows.filter((r) => r.kode || SCAN_TEXT_FIELDS.some((f) => f !== "no" && r[f as TextField].trim()));
+
 export function detectBatchSource(
   allRows: readonly Pick<ScanRow, TextField | "kode" | "detectedSource">[],
 ): ScanSource | null {
-  const rows = allRows.filter((r) => r.kode || SCAN_TEXT_FIELDS.some((f) => r[f as TextField].trim()));
+  const rows = nonEmptyRows(allRows);
   const first = rows[0]?.detectedSource ?? null;
   if (rows.every((r) => r.detectedSource === first)) {
     if (first) return first;
@@ -33,7 +37,7 @@ function incompleteBl(row: ScanRow) {
     parseRupiah(row.harga) === null || !/^[1-6]$/.test(row.cara.trim());
 }
 
-export function evaluateSaveGuard({ rows, source, detectedSource, targetBlocked, nomorRt }: {
+export function evaluateSaveGuard({ rows: allRows, source, detectedSource, targetBlocked, nomorRt }: {
   rows: readonly ScanRow[];
   source: ScanSource | null;
   detectedSource: ScanSource | null;
@@ -42,6 +46,9 @@ export function evaluateSaveGuard({ rows, source, detectedSource, targetBlocked,
 }): { blockers: string[]; warnings: string[]; canSave: boolean } {
   const blockers: string[] = [];
   const warnings: string[] = [];
+  const rows = nonEmptyRows(allRows);
+  const hanyaNomor = allRows.filter((r) => r.no.trim() && !rows.includes(r)).length;
+  if (hanyaNomor) warnings.push(`${hanyaNomor} baris hanya berisi nomor urut dan tidak ikut disimpan.`);
 
   if (!rows.length) blockers.push("Tidak ada baris untuk disimpan.");
   if (!source) blockers.push("Pilih sumber dokumen (HR atau BL) terlebih dahulu.");

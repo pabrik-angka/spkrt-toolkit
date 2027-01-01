@@ -171,3 +171,15 @@ test("store: loadDraft mengosongkan candidates meskipun ada di storage lama", ()
   storage.setItem(DRAFT_NAME, JSON.stringify([{ candidates: [good] }]));
   assert.deepEqual(createStore(storage).loadDraft()[0].candidates, []);
 });
+
+test("createAddedRow mewarisi label bersama baris non-kosong (D-115)", async () => {
+  const { createAddedRow } = await import("../src/features/scan/domain/rows.ts");
+  assert.equal(createAddedRow([{ detectedSource: "bl" }, { detectedSource: "bl" }]).detectedSource, "bl");
+  assert.equal(createAddedRow([{ detectedSource: "hr" }, { detectedSource: "bl" }]).detectedSource, null);
+  assert.equal(createAddedRow([{ detectedSource: "hr" }, { detectedSource: null }]).detectedSource, null);
+  assert.equal(createAddedRow([]).detectedSource, null);
+  const added = createAddedRow([{ detectedSource: "hr" }]);
+  assert.equal(added.kode, null);
+  assert.equal(added.jenis, "");
+  assert.deepEqual(added.candidates, []);
+});

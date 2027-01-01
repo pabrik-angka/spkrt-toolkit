@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRow } from "../src/features/scan/domain/rows.ts";
-import { detectBatchSource, evaluateSaveGuard, isBlGroupCode, isHrGroupCode } from "../src/features/scan/domain/save-guard.ts";
+import { detectBatchSource, evaluateSaveGuard, isBlGroupCode, isHrGroupCode, nonEmptyRows } from "../src/features/scan/domain/save-guard.ts";
 import type { ScanRow, ScanSource } from "../src/features/scan/domain/types.ts";
 
 const row = (over: Partial<ScanRow> = {}): ScanRow => ({ ...createRow({}), ...over });
@@ -59,7 +59,7 @@ test("guard: baris lengkap boleh disimpan tanpa peringatan", () => {
 
 test("guard: penahan keras", () => {
   assert.deepEqual(guard([HR], null).blockers, ["Pilih sumber dokumen (HR atau BL) terlebih dahulu."]);
-  assert.deepEqual(guard([HR, row()], "hr").blockers, ["1 baris belum punya kode 10 digit. Periksa tabel sebelum menyimpan."]);
+  assert.deepEqual(guard([HR, row({ jenis: "TEH" })], "hr").blockers, ["1 baris belum punya kode 10 digit. Periksa tabel sebelum menyimpan."]);
   for (const kode of ["0111001001", "1011001001"]) {
     assert.deepEqual(guard([row({ ...BL, kode })], "bl").blockers, [
       "1 baris berkode kelompok 01/10 yang tidak masuk Dokumen BL. Periksa pilihan HR/BL atau koreksi kode.",
@@ -92,4 +92,15 @@ test("guard: sel wajib HR atau BL tak lengkap hanya peringatan", () => {
     assert.equal(result.canSave, true);
     assert.equal(result.warnings.length, 1, JSON.stringify(over));
   }
+});
+
+test("baris kosong dibuang dari guard (D-114, D-115)", () => {
+  const blank = row({ detectedSource: "hr" });
+  const noOnly = row({ no: "7" });
+  assert.deepEqual(nonEmptyRows([HR, blank, noOnly]), [HR]);
+  assert.deepEqual(guard([HR, blank], "hr"), { blockers: [], warnings: [], canSave: true });
+  assert.deepEqual(guard([blank], "hr").blockers, ["Tidak ada baris untuk disimpan."]);
+  const result = guard([HR, noOnly], "hr");
+  assert.equal(result.canSave, true);
+  assert.deepEqual(result.warnings, ["1 baris hanya berisi nomor urut dan tidak ikut disimpan."]);
 });
