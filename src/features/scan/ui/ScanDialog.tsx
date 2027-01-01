@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react"
-import { AlertTriangleIcon } from "lucide-react"
 import { Cropper } from "@/components/common/Cropper"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Notice } from "@/components/common/Notice"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -399,10 +398,9 @@ export function ScanDialog({
             </label>
           </div>
 
-          <Alert data-role="scan-privacy" data-variant="warning" variant="warning">
-            <AlertTriangleIcon aria-hidden="true" />
-            <AlertDescription>{PRIVACY_TEXT}</AlertDescription>
-          </Alert>
+          <Notice level="warning" title="Jaga data responden" data-role="scan-privacy">
+            {PRIVACY_TEXT}
+          </Notice>
 
           {needKey ? (
             <div className="flex flex-wrap gap-2">
@@ -444,9 +442,9 @@ export function ScanDialog({
           </p>
 
           {errorMsg ? (
-            <Alert data-role="scan-error" variant="destructive">
-              <AlertDescription>{errorMsg}</AlertDescription>
-            </Alert>
+            <Notice level="error" title="Proses scan gagal" data-role="scan-error">
+              {errorMsg}
+            </Notice>
           ) : null}
 
           {canRetry ? (
@@ -458,9 +456,9 @@ export function ScanDialog({
           {cropFile ? (
             <div className="flex flex-col gap-3 px-2 sm:px-6">
               {rows.length > 0 ? (
-                <Alert variant="warning">
-                  <AlertDescription>Baris lama akan diganti</AlertDescription>
-                </Alert>
+                <Notice level="warning" title="Hasil lama akan hilang">
+                  Baris lama akan diganti
+                </Notice>
               ) : null}
               <Cropper
                 key={cropKey}

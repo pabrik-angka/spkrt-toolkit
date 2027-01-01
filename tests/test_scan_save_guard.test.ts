@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRow } from "../src/features/scan/domain/rows.ts";
-import { detectBatchSource, evaluateSaveGuard, isBlGroupCode, isHrGroupCode, nonEmptyRows } from "../src/features/scan/domain/save-guard.ts";
+import { canSwitchToHr, detectBatchSource, evaluateSaveGuard, isBlGroupCode, isHrGroupCode, nonEmptyRows } from "../src/features/scan/domain/save-guard.ts";
 import type { ScanRow, ScanSource } from "../src/features/scan/domain/types.ts";
 
 const row = (over: Partial<ScanRow> = {}): ScanRow => ({ ...createRow({}), ...over });
@@ -77,6 +77,23 @@ test("guard: sumber berbeda dari deteksi hanya peringatan", () => {
   const result = guard([HR], "hr", { detectedSource: "bl" });
   assert.equal(result.canSave, true);
   assert.deepEqual(result.warnings, ["Hasil scan terbaca seperti Dokumen BL. Pastikan pilihan Dokumen HR sudah benar."]);
+});
+
+test("guard: kode BL di luar kelompok selain 01/10", () => {
+  assert.deepEqual(guard([row({ ...BL, kode: "1311001001" })], "bl").blockers, [
+    "1 baris berkode di luar kelompok Dokumen BL (02–09, 11, 12). Periksa pilihan HR/BL atau koreksi kode.",
+  ]);
+  assert.equal(guard([row({ ...BL, kode: "1311001001" }), row({ ...BL, kode: "0111001001" })], "bl").blockers.length, 2);
+});
+
+test("canSwitchToHr: hanya sumber BL dan semua baris berisi berkode HR", () => {
+  assert.equal(canSwitchToHr([HR, row()], "bl"), true);
+  assert.equal(canSwitchToHr([HR, row({ no: "2" })], "bl"), true);
+  assert.equal(canSwitchToHr([HR, BL], "bl"), false);
+  assert.equal(canSwitchToHr([HR, row({ jenis: "TEH" })], "bl"), false);
+  assert.equal(canSwitchToHr([HR], "hr"), false);
+  assert.equal(canSwitchToHr([HR], null), false);
+  assert.equal(canSwitchToHr([row()], "bl"), false);
 });
 
 test("guard: sel wajib HR atau BL tak lengkap hanya peringatan", () => {

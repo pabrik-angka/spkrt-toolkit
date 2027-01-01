@@ -26,6 +26,12 @@ export function detectBatchSource(
 export const isHrGroupCode = (kode: string) => KELOMPOK_LK.some(([prefix]) => kode.startsWith(prefix));
 export const isBlGroupCode = (kode: string) => BL_GROUPS.includes(kode.slice(0, 2));
 
+/** Tombol "Ganti ke Dokumen HR": hanya bila sumber BL dan semua baris berisi berkode kelompok HR (D-116). */
+export function canSwitchToHr(rows: readonly ScanRow[], source: ScanSource | null): boolean {
+  const isi = nonEmptyRows(rows);
+  return source === "bl" && isi.length > 0 && isi.every((r) => !!r.kode && isHrGroupCode(r.kode));
+}
+
 function incompleteHr(row: ScanRow) {
   const { jumlah, satuan } = splitJumlah(row.jumlah);
   return !row.jenis.trim() || jumlah === null || !satuan || parseRupiah(row.nilai) === null || !/^[12]$/.test(row.cara.trim());
@@ -57,12 +63,16 @@ export function evaluateSaveGuard({ rows: allRows, source, detectedSource, targe
 
   if (source) {
     const inGroup = source === "hr" ? isHrGroupCode : isBlGroupCode;
-    const salah = rows.filter((r) => r.kode && !inGroup(r.kode)).length;
-    if (salah) {
-      const alasan = source === "hr"
-        ? "di luar kelompok Dokumen HR (011–015, 101)"
-        : "kelompok 01/10 yang tidak masuk Dokumen BL";
-      blockers.push(`${salah} baris berkode ${alasan}. Periksa pilihan HR/BL atau koreksi kode.`);
+    const salah = rows.filter((r) => r.kode && !inGroup(r.kode));
+    const tahan = (jumlah: number, alasan: string) => {
+      if (jumlah) blockers.push(`${jumlah} baris berkode ${alasan}. Periksa pilihan HR/BL atau koreksi kode.`);
+    };
+    if (source === "hr") {
+      tahan(salah.length, "di luar kelompok Dokumen HR (011–015, 101)");
+    } else {
+      const milikHr = salah.filter((r) => /^(01|10)/.test(r.kode ?? "")).length;
+      tahan(milikHr, "kelompok 01/10 yang tidak masuk Dokumen BL");
+      tahan(salah.length - milikHr, "di luar kelompok Dokumen BL (02–09, 11, 12)");
     }
 
     if (detectedSource && detectedSource !== source) {

@@ -122,11 +122,12 @@ export async function run({ page, context, baseUrl }) {
     const privacy = at("scan-privacy");
     const note = (await privacy.count()) === 1 &&
       (await privacy.evaluate((el) => {
-        return el.getAttribute("role") === "alert" &&
+        return el.getAttribute("role") === "status" &&
           el.getAttribute("data-slot") === "alert" &&
           el.getAttribute("data-variant") === "warning" &&
           Boolean(el.querySelector("svg")) &&
-          el.textContent.trim() === "Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu." &&
+          el.textContent.includes("Jaga data responden") &&
+          el.textContent.includes("Foto akan dikirim ke Model AI. Pastikan nama dan alamat responden tidak ikut. Lakukan cropping bila perlu.") &&
           el.previousElementSibling.contains(document.querySelector('[data-role="scan-file"]'));
       }));
     await at("crop-send").evaluate((b) => (b.click(), b.click()));
@@ -207,7 +208,7 @@ export async function run({ page, context, baseUrl }) {
     await pick(Buffer.from("bukan gambar"));
     await see("scan-error");
     const message = await at("scan-error").textContent();
-    return [message === "Foto tidak bisa dibuka." && (await at("scan-file").isEnabled()), `galat="${message}"`];
+    return [message.includes("Foto tidak bisa dibuka.") && (await at("scan-file").isEnabled()), `galat="${message}"`];
   });
 
   const code = (i) => at("row-kode").nth(i).textContent({ timeout: ACT });
@@ -1139,6 +1140,20 @@ export async function run({ page, context, baseUrl }) {
   });
 
   log.push(`${errors.length ? "FAIL" : "PASS"} G1 tanpa pageerror | ${errors.join(" ; ")}`);
+  await check("S25 tombol Ganti ke Dokumen HR", async () => {
+    await fresh();
+    await scan([HR_ROW]);
+    await openSave();
+    await tap("save-source-bl");
+    await see("save-switch-hr");
+    const height = Math.round((await at("save-switch-hr").boundingBox()).height);
+    const unchanged = (await pressed("save-source-bl")) && !(await pressed("save-source-hr"));
+    await tap("save-switch-hr");
+    const switched = await pressed("save-source-hr");
+    const left = await at("save-switch-hr").count();
+    return [height >= 44 && unchanged && switched && left === 0, `tinggi=${height} sebelum=${unchanged} sesudah=${switched} tombol=${left}`];
+  });
+
   errors.length ? fail++ : pass++;
   log.push(`RESULT scan_scenario checks=${pass + fail} pass=${pass} fail=${fail}`);
   return { pass, fail, logText: log.join("\n") + "\n", allowBrowserErrors: true };

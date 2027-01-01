@@ -1,10 +1,10 @@
 import { useRef, useState } from "react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Notice } from "@/components/common/Notice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { evaluateSaveGuard, nonEmptyRows } from "../domain/save-guard"
+import { canSwitchToHr, evaluateSaveGuard, nonEmptyRows } from "../domain/save-guard"
 import type { SaveScanContext, SaveScanInput, ScanRow, ScanSource } from "../domain/types"
 
 export type SaveSelection = { source: ScanSource | null; nomorRt: number; hari: number; bulan: number }
@@ -14,6 +14,15 @@ const HARI = [1, 2, 3, 4, 5, 6, 7]
 const BULAN = [1, 2]
 const RUTA = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 const pad = (n: number) => String(n).padStart(2, "0")
+
+const messages = (texts: string[]) =>
+  texts.length > 1 ? (
+    <ul className="list-disc pl-4">
+      {texts.map((text) => <li key={text}>{text}</li>)}
+    </ul>
+  ) : (
+    texts[0]
+  )
 
 export interface SaveScanSheetProps {
   open: boolean
@@ -143,18 +152,20 @@ export function SaveScanSheet({
           {blockers.length || warnings.length ? (
             <div data-role="save-guard" className="flex flex-col gap-2">
               {blockers.length ? (
-                <Alert variant="destructive">
-                  <AlertDescription>
-                    {blockers.map((text) => <p key={text}>{text}</p>)}
-                  </AlertDescription>
-                </Alert>
+                <Notice
+                  level="error"
+                  title="Belum bisa disimpan"
+                  action={canSwitchToHr(rows, source)
+                    ? { label: "Ganti ke Dokumen HR", dataRole: "save-switch-hr", onClick: () => choose({ source: "hr" }) }
+                    : undefined}
+                >
+                  {messages(blockers)}
+                </Notice>
               ) : null}
               {warnings.length ? (
-                <Alert variant="warning">
-                  <AlertDescription>
-                    {warnings.map((text) => <p key={text}>{text}</p>)}
-                  </AlertDescription>
-                </Alert>
+                <Notice level="warning" title="Periksa sebelum menyimpan">
+                  {messages(warnings)}
+                </Notice>
               ) : null}
             </div>
           ) : null}
@@ -225,9 +236,9 @@ export function SaveScanSheet({
 
         <SheetFooter className="pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
           {saveError ? (
-            <Alert variant="destructive" data-role="save-error">
-              <AlertDescription>{saveError}</AlertDescription>
-            </Alert>
+            <Notice level="error" title="Penyimpanan gagal" data-role="save-error">
+              {saveError}
+            </Notice>
           ) : null}
           <Button
             type="button"

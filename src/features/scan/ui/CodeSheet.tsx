@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Notice } from "@/components/common/Notice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -81,9 +81,9 @@ export function CodeSheet({ open, title, candidates, error, onSelect, onManual, 
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <Notice level="error" title="Calon kode tidak tampil">
+              {error}
+            </Notice>
           ) : candidates === null ? (
             <p className="py-2 text-sm text-muted-foreground">Mencocokkan…</p>
           ) : candidates.length === 0 ? (
