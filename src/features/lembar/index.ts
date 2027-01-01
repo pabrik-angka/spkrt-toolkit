@@ -14,4 +14,6 @@ export {
   openIdbBackend,
 } from "./data/rt-store"
 export { parseNomorRuta, TAHUN } from "./domain/ruta"
-export type { ArtTarget, Finding } from "./domain/types"
+export { toBlRows } from "./domain/bl-model"
+export { toHrEntries } from "./domain/hr-model"
+export type { ArtTarget, BulanBl, Finding, Hari, SaveScanPayload, SaveScanResult } from "./domain/types"

@@ -56,6 +56,11 @@ export type RtDoc = {
   diubah: string;
 };
 
+export type SaveScanPayload =
+  | { nomorRt: number; source: "hr"; hari: Hari; mode: "append" | "replace"; entries: HrEntry[] }
+  | { nomorRt: number; source: "bl"; bulan: BulanBl; mode: "append" | "replace"; rows: BlRow[] };
+export type SaveScanResult = { ok: true; id: string } | { ok: false; reason: string };
+
 export type CompareOp = "eq" | "ne" | "gt" | "gte" | "lt" | "lte";
 export type LeafOp = CompareOp | "in" | "notIn" | "filled" | "empty";
 

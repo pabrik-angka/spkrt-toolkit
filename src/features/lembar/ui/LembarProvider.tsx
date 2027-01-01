@@ -13,11 +13,13 @@ import {
   ImportError,
   openIdbBackend,
   requestPersistence,
+  rtId,
 } from "../data/rt-store"
 import { copyText, downloadText } from "../data/transfer"
 import { applyDismissed, evaluate, loadRuleSet } from "../domain/rules"
 import { defaultTriwulan, formatNomorRuta, TAHUN, type Triwulan } from "../domain/ruta"
-import type { ArtRow, RtDoc, RuleSet } from "../domain/types"
+import { applyScanPayload } from "../domain/scan-apply"
+import type { ArtRow, RtDoc, RuleSet, SaveScanPayload, SaveScanResult } from "../domain/types"
 import type { StorageState } from "./SaveStatus"
 
 const defaultNow = () => new Date()
@@ -62,6 +64,8 @@ export interface LembarApi {
   selectRt(id: string): void
   updateRt(id: string, fn: (rt: RtDoc) => RtDoc): void
   saveRt(next: RtDoc): Promise<boolean>
+  /** Menyimpan hasil scan ke RUTA triwulan aktif; RUTA dibuat bila belum ada (D-089, D-110). */
+  saveScanToRt(payload: SaveScanPayload): Promise<SaveScanResult>
   isBlocked(id: string): boolean
   guard(run: () => void): void
   setDraftGuard(active: boolean, discard?: () => void): void
@@ -526,6 +530,56 @@ export function LembarProvider({
     }).then(() => ok)
   }
 
+  async function saveScanToRt(payload: SaveScanPayload): Promise<SaveScanResult> {
+    const tolak = (reason: string): SaveScanResult => ({ ok: false, reason })
+    const period = triwulanRef.current
+    await gate.promise
+    await refreshPromiseRef.current
+    const store = storeRef.current
+    if (!store || destroyedRef.current) return tolak("Penyimpanan belum siap. Coba lagi.")
+    const { nomorRt } = payload
+    if (!Number.isInteger(nomorRt) || nomorRt < 1 || nomorRt > 10) return tolak("Nomor RUTA harus 1 sampai 10.")
+    const nomor = formatNomorRuta(nomorRt)
+    const cari = () =>
+      [...rtMapRef.current.values()].find(
+        (rt) => rt.tahun === TAHUN && rt.triwulan === period && Number(rt.nomorRt) === nomorRt,
+      )
+    // RT yang tidak termuat (daftar gagal dibaca) bisa saja sudah tersimpan: jangan ditimpa RT kosong.
+    let tersimpan: RtDoc | null = null
+    if (!cari()) {
+      try {
+        tersimpan = await store.get(rtId(TAHUN, period, nomor))
+      } catch {
+        return tolak(`RUTA ${nomor} tidak bisa dibaca dari penyimpanan. Coba lagi.`)
+      }
+    }
+    if (destroyedRef.current) return tolak("Penyimpanan belum siap. Coba lagi.")
+    if (importingRef.current) return tolak("Sedang mengimpor. Coba lagi sesudah impor selesai.")
+    // Daftar di layar hanya memuat triwulan aktif.
+    if (period !== triwulanRef.current) return tolak("Triwulan aktif berubah. Periksa lalu simpan lagi.")
+    const ada = cari()
+    if (!ada && tersimpan) return tolak(`RUTA ${nomor} sudah ada tetapi belum termuat. Muat ulang aplikasi.`)
+    const rt = ada ?? createRt({ tahun: TAHUN, triwulan: period, nomorRt: nomor, now })
+    if (isBlocked(rt.id)) {
+      return tolak(`RUTA ${nomor} sedang bentrok versi atau terkunci. Selesaikan di Lembar Bantu.`)
+    }
+    let next: RtDoc
+    try {
+      next = applyScanPayload(rt, payload, now)
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error
+      return tolak(error.message)
+    }
+    // saveRtWith mensyaratkan RT ada di rtMapRef.
+    if (!ada) rtMapRef.current.set(rt.id, rt)
+    if (await saveRtWith(next)) return { ok: true, id: rt.id }
+    if (!ada && rtMapRef.current.get(rt.id) === rt) {
+      rtMapRef.current.delete(rt.id)
+      syncRtsFromRef()
+    }
+    return tolak(`RUTA ${nomor} gagal disimpan. Coba lagi.`)
+  }
+
   function exportTargets() {
     const ids = new Set(unsavedRef.current)
     if (currentIdRef.current) ids.add(currentIdRef.current)
@@ -681,6 +735,7 @@ export function LembarProvider({
     addRt: addRtWith,
     updateRt,
     saveRt: (next) => saveRtWith(next),
+    saveScanToRt,
     isBlocked,
     guard,
     setDraftGuard,
@@ -752,11 +807,11 @@ export function useLembarInternal(): LembarInternal {
 
 export function useLembar(): LembarApi {
   const {
-    ready, triwulan, setTriwulan, rts, findings, addRt, updateRt, saveRt, isBlocked, guard, setDraftGuard,
-    storageState, conflicts, resolve, exportAll, importFile, importBlockReason, currentId, selectRt,
+    ready, triwulan, setTriwulan, rts, findings, addRt, updateRt, saveRt, saveScanToRt, isBlocked, guard,
+    setDraftGuard, storageState, conflicts, resolve, exportAll, importFile, importBlockReason, currentId, selectRt,
   } = useLembarInternal()
   return {
-    ready, triwulan, setTriwulan, rts, findings, addRt, updateRt, saveRt, isBlocked, guard, setDraftGuard,
-    storageState, conflicts, resolve, exportAll, importFile, importBlockReason, currentId, selectRt,
+    ready, triwulan, setTriwulan, rts, findings, addRt, updateRt, saveRt, saveScanToRt, isBlocked, guard,
+    setDraftGuard, storageState, conflicts, resolve, exportAll, importFile, importBlockReason, currentId, selectRt,
   }
 }
